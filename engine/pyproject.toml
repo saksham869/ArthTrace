@@ -1,0 +1,23 @@
+[project]
+name = "arth-engine"
+version = "0.1.0"
+description = "ArthTrace engine: broker files and the AIS in, source-linked evidence and a manifest hash out."
+requires-python = ">=3.12"
+dependencies = []
+
+[project.scripts]
+arth = "arth_engine.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["arth_engine"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

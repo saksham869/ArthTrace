@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# Generated: rebuild with testpack/make_pack.py and arth run
+testpack/out/
+runs/
+
+# Real client files never live in this repository
+real/
+private/
+*.real.*
+
+# Editors and macOS
+.idea/
+.vscode/
+.DS_Store

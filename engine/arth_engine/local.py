@@ -1,0 +1,107 @@
+"""Local ports for the command line: a folder of files, the system clock and an in-memory event list.
+
+The service will supply its own ports (object storage, its clock, its event store). The engine
+cannot tell the difference.
+"""
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .errors import CaseFileError
+from .model import CaseInput, Consent
+from .ports import Ports
+
+IST = timezone(timedelta(hours=5, minutes=30))
+_TAX_YEAR = re.compile(r"(\d{4})-(\d{2})")
+_PAN = re.compile(r"[A-Za-z]{5}\d{4}[A-Za-z]")
+_NOT_DOCUMENTS = {"case.json", "expected.json"}
+
+
+class DirectoryReader:
+    def __init__(self, folder: Path):
+        self.folder = folder
+
+    def fetch(self, ref: str) -> bytes:
+        if ref in {"", ".", ".."} or "/" in ref or "\\" in ref:
+            raise CaseFileError(f"document {ref!r} must be a plain file name inside the case folder")
+        path = self.folder / ref
+        if not path.is_file():
+            raise CaseFileError(f"{ref} is listed in case.json but is not in {self.folder}")
+        return path.read_bytes()
+
+
+class SystemClock:
+    def now(self) -> str:
+        return datetime.now(IST).isoformat(timespec="seconds")
+
+
+@dataclass
+class EventList:
+    events: list[dict] = field(default_factory=list)
+
+    def emit(self, event: dict) -> None:
+        self.events.append(event)
+
+
+def local_ports(case_dir: Path) -> Ports:
+    return Ports(reader=DirectoryReader(case_dir), clock=SystemClock(), events=EventList())
+
+
+def _consent(raw, path: Path) -> Consent | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise CaseFileError(f"{path}: consent must be an object")
+    needed = ("notice_version", "purposes", "data_categories", "given_at", "channel")
+    missing = [key for key in needed if key not in raw]
+    if missing:
+        raise CaseFileError(f"{path}: consent is missing {', '.join(missing)}")
+    return Consent(
+        notice_version=str(raw["notice_version"]),
+        purposes=tuple(str(item) for item in raw["purposes"]),
+        data_categories=tuple(str(item) for item in raw["data_categories"]),
+        given_at=str(raw["given_at"]),
+        channel=str(raw["channel"]),
+        withdrawn_at=raw.get("withdrawn_at"),
+    )
+
+
+def load_case(case_dir: Path) -> CaseInput:
+    path = case_dir / "case.json"
+    if not path.is_file():
+        raise CaseFileError(f"{case_dir}: no case.json")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise CaseFileError(f"{path}: not valid JSON ({exc})") from exc
+
+    for key in ("firm_ref", "case_ref", "tax_year"):
+        if not isinstance(data.get(key), str) or not data[key].strip():
+            raise CaseFileError(f"{path}: {key} is missing")
+    if _PAN.fullmatch(data["case_ref"].strip()):
+        raise CaseFileError(f"{path}: case_ref looks like a PAN; use a client reference instead")
+    year = _TAX_YEAR.fullmatch(data["tax_year"])
+    if not year or (int(year.group(1)) + 1) % 100 != int(year.group(2)):
+        raise CaseFileError(f"{path}: tax_year must look like 2025-26")
+
+    documents = data.get("documents")
+    if documents is None:
+        documents = sorted(
+            item.name
+            for item in case_dir.iterdir()
+            if item.is_file() and not item.name.startswith(".") and item.name not in _NOT_DOCUMENTS
+        )
+    if not isinstance(documents, list) or not documents or not all(isinstance(item, str) for item in documents):
+        raise CaseFileError(f"{path}: documents must be a list of file names")
+
+    return CaseInput(
+        firm_ref=data["firm_ref"].strip(),
+        case_ref=data["case_ref"].strip(),
+        tax_year=data["tax_year"],
+        consent=_consent(data.get("consent"), path),
+        documents=tuple(documents),
+    )

@@ -1,0 +1,66 @@
+"""The manifest: one canonical JSON document whose SHA-256 is the run's fingerprint.
+
+It holds the engine identity, each check's version, each input document's SHA-256, kind and layout,
+the CA's decisions, and digests of every record and finding (Engine Spec, manifest). It holds no
+file names and no times, so the same files, rules, engine and decisions give the same hash on any
+machine, from any folder.
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from .kernel.canonical import digest
+from .model import CaseInput, Document, Finding, RawRow, Trade
+from .packs import WorkflowPack
+from .version import engine_identity
+
+FORMAT = "arthtrace.manifest/0.1"
+
+
+def _digest_of(records) -> dict[str, Any]:
+    canonical = sorted((record.to_canonical() for record in records), key=lambda item: item["id"])
+    return {"count": len(canonical), "digest": digest(canonical)}
+
+
+def build(
+    *,
+    case: CaseInput,
+    pack: WorkflowPack,
+    checks: list[dict[str, str]],
+    documents: tuple[Document, ...],
+    raw_rows: tuple[RawRow, ...],
+    trades: tuple[Trade, ...],
+    findings: tuple[Finding, ...],
+) -> tuple[dict[str, Any], str]:
+    body = {
+        "format": FORMAT,
+        "engine": engine_identity(),
+        "pack": {"id": pack.id, "version": pack.version},
+        "case": {"firm_ref": case.firm_ref, "case_ref": case.case_ref, "tax_year": case.tax_year},
+        "rules": [],  # rule IDs, versions and parameter hashes, from week 2
+        "checks": sorted(checks, key=lambda check: check["id"]),
+        "inputs": sorted((document.manifest_entry() for document in documents), key=lambda entry: entry["sha256"]),
+        "records": {
+            "raw_rows": _digest_of(raw_rows),
+            "trades": _digest_of(trades),
+        },
+        "findings": sorted((finding.to_canonical() for finding in findings), key=lambda item: item["id"]),
+        "decisions": [],  # the CA's review decisions, which count as inputs, from week 4
+        "working_paper": [],  # every schedule field, from week 3
+    }
+    return body, digest(body)
+
+
+def integrity_holds(stored: dict[str, Any]) -> tuple[bool, str]:
+    """Recompute the hash of a stored manifest. Returns (matches, recomputed hash)."""
+    recomputed = digest(stored.get("manifest"))
+    return recomputed == stored.get("manifest_sha256"), recomputed
+
+
+def differences(left: dict[str, Any], right: dict[str, Any]) -> list[str]:
+    """Top-level sections that differ between two manifests, for people to read."""
+    changed = []
+    for section in sorted(set(left) | set(right)):
+        if left.get(section) != right.get(section):
+            changed.append(section)
+    return changed
