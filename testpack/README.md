@@ -1,12 +1,32 @@
 # Test pack
 
-`make_pack.py` writes synthetic Zerodha files. Every name, ID, price and date in them is made up, and the output is byte-for-byte the same on every machine.
+`make_pack.py` writes Zerodha-style tradebooks for one made-up client year, FY 2025-26, on real NSE market data. The output is byte-for-byte the same on every machine.
 
 | Case | What it is | Must raise |
 |---|---|---|
-| `out/clean` | One synthetic client year, FY 2025-26: equity and F&O tradebooks | Nothing |
+| `out/clean` | Equity and F&O tradebooks for the year | Nothing |
 | `out/seeded` | The same year with planted problems | What `expected.json` lists |
 
-Each planted problem arrives with the file it needs. The duplicate row (E4) is in week 1's tradebooks. Contract notes and the funds ledger bring E1, E5 and E11 in week 2, the AIS brings E9 in week 3, and the GIFT worked example brings E14 in week 4.
+**Real**, from NSE's daily bhavcopy files (`market/nse-eod-2025-26.csv`): the 13 trading days, the five stocks and their ISINs, the NIFTY and BANKNIFTY contracts with NSE's own trading symbols, expiry dates and lot sizes, and every price. Each trade takes one of that day's real prices for its instrument: open, high, low, close or last.
 
-The tradebook columns copy the layout the engine expects. When the first real download shows a different layout, change both together.
+**Made up**: the client, the trade and order numbers, the quantities (always whole lots), the times, and whether a position opened with a buy or a sell.
+
+Quantity and price are written with 6 decimals, as Console's CSV writes them. fo-wrapped confirmed this for F&O; equity is assumed to match until a real file shows otherwise.
+
+Each planted problem arrives with the file it needs. The duplicate row (E4) is in the tradebooks now. Contract notes and the funds ledger bring E1, E5 and E11 in week 2, the AIS brings E9 in week 3, and the GIFT worked example brings E14 in week 4. The clean year never trades on 30 March 2026, the year's last trading day: problem 4 trades on it.
+
+## Rebuilding the market file
+
+Only needed to add days or instruments. `pick_market.py` reads NSE's "UDiFF Common Bhavcopy Final" files from a folder outside the repo and picks rows by fixed rules (its docstring lists them), so the same files always give the same output. The download commands are in `market/README.md`.
+
+```bash
+python3 testpack/pick_market.py ~/Downloads/nse-small
+```
+
+## What the real data showed
+
+1. **NSE's contract names are the symbols the engine reads.** Across all 310,993 F&O rows in the files used (every stock and index on 8 days, NIFTY and BANKNIFTY on 5 more), the engine's symbol parser agreed with NSE's own expiry date, strike and option type every time.
+2. **The holiday list is right.** The rule the first test pack used (Thursday expiries until August 2025, Tuesday from September, moved to the previous trading day for a holiday on the list) gives every NIFTY monthly expiry of the year and all 35 weekly expiries seen, including the three moved by holidays: 30 April 2025, 20 October 2025 and 2 March 2026.
+3. **NSE changed live contracts' expiry dates and lot sizes without changing their symbols.** NIFTY25SEPFUT showed an expiry of 25 September 2025 on 9 July and 30 September from 20 August, after expiries moved to Tuesdays. NIFTY26MAR25000CE showed 26 March, then 31 March, then 30 March 2026, and its lot went from 75 to 65. The engine's instrument key includes the expiry date, so a position held across such a change would get two keys. Week 2's FIFO matching has to handle this, and the first real Zerodha file will show which expiry date Console prints. Every held contract in this pack keeps one expiry date and one lot size.
+4. **Lot sizes moved during the year**: NIFTY from 75 to 65, BANKNIFTY from 30 to 35 and back to 30, each change reaching newer contracts first.
+5. **HDFC Bank went ex-bonus 1:1 on 26 August 2025**, so its price halves between 20 August and 17 September in the data. The clean year never holds a stock across a jump like this. A holding that crosses a bonus would make a good planted problem later, because the share count doubles while the price halves.

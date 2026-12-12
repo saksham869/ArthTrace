@@ -95,8 +95,13 @@ def load_case(case_dir: Path) -> CaseInput:
             for item in case_dir.iterdir()
             if item.is_file() and not item.name.startswith(".") and item.name not in _NOT_DOCUMENTS
         )
+        if not documents:
+            raise CaseFileError(
+                f"{case_dir}: no files to read yet. Put the broker files in this folder, "
+                "or list them under documents in case.json"
+            )
     if not isinstance(documents, list) or not documents or not all(isinstance(item, str) for item in documents):
-        raise CaseFileError(f"{path}: documents must be a list of file names")
+        raise CaseFileError(f"{path}: documents must be a non-empty list of file names")
 
     return CaseInput(
         firm_ref=data["firm_ref"].strip(),

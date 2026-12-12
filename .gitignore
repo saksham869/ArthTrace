@@ -7,6 +7,11 @@ __pycache__/
 build/
 dist/
 
+# Editors and macOS
+.idea/
+.vscode/
+.DS_Store
+
 # Generated: rebuild with testpack/make_pack.py and arth run
 testpack/out/
 runs/
@@ -16,7 +21,7 @@ real/
 private/
 *.real.*
 
-# Editors and macOS
-.idea/
-.vscode/
-.DS_Store
+# Raw NSE downloads stay outside the repo; only testpack/market/ is kept
+BhavCopy_NSE_*
+nse-prices/
+nse-small/

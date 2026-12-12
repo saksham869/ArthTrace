@@ -15,6 +15,6 @@ jobs:
       - name: Install
         working-directory: engine
         run: pip install -e . pytest
-      - name: Test on synthetic files only
+      - name: Test on the test pack only (never client files)
         working-directory: engine
         run: pytest -q

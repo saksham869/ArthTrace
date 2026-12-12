@@ -1,5 +1,6 @@
 import json
 import shutil
+from decimal import Decimal
 from pathlib import Path
 
 import make_pack
@@ -64,10 +65,11 @@ def test_every_trade_walks_back_to_its_source_row(packs):
         assert raw.source == trade.source
         assert trade.source.document_sha256 in names
         assert raw.cell("trade_id") == trade.trade_id
-        assert raw.cell("quantity") == str(trade.quantity)
+        assert Decimal(raw.cell("quantity")) == trade.quantity  # the file says 75.000000; the trade holds 75
+        assert Decimal(raw.cell("price")) == trade.price
 
 
-def test_synthetic_trades_and_expiries_fall_on_trading_days(packs):
+def test_trades_and_expiries_fall_on_trading_days(packs):
     from datetime import date
 
     result = run_case(packs / "clean")
@@ -130,6 +132,16 @@ def test_pan_as_case_reference_is_refused(packs, tmp_path):
     edit_case_json(copy, lambda data: data.update(case_ref="ABCDE1234F"))
     with pytest.raises(CaseFileError):
         run_case(copy)
+
+
+def test_folder_with_only_case_json_says_files_are_missing(packs, tmp_path):
+    folder = tmp_path / "empty-case"
+    folder.mkdir()
+    shutil.copy(packs / "clean" / "case.json", folder / "case.json")
+    edit_case_json(folder, lambda data: data.pop("documents"))
+    with pytest.raises(CaseFileError) as error:
+        run_case(folder)
+    assert "no files to read yet" in str(error.value)
 
 
 def test_unknown_file_is_refused_by_name(packs, tmp_path):

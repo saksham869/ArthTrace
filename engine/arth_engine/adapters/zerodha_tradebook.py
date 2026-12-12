@@ -1,9 +1,15 @@
 """Zerodha Console tradebook, CSV, for equity and F&O.
 
-Columns are mapped by header name, never by position. The two layouts below are Zerodha Console's
-tradebook export as we understand it: 13 columns for equity, plus expiry_date for F&O. Any other set
-of columns is refused. Confirm both against the first real download; if Zerodha's columns differ,
-add the real layout as a new version rather than loosening the check.
+Columns are mapped by header name, never by position. The F&O layout below is the header row the
+open-source project fo-wrapped confirmed against a real Console F&O CSV export in September 2026
+(docs/API_CONTRACT.md, section 2): the same 14 columns in the same order, quantities and prices
+written with 6 decimal places, execution times as YYYY-MM-DDTHH:MM:SS in India time with no offset,
+segment FO, exchange NSE or BSE, and expiry_date present even for weekly contracts. The equity
+layout is the same without expiry_date, which that project states for every other segment.
+
+Console's XLSX export is different (a preamble above the header, Title Case headers starting in
+column B), so download the CSV. Any other set of columns is refused; if Zerodha changes its columns,
+add the new layout as a new version rather than loosening the check.
 """
 from __future__ import annotations
 

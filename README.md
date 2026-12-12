@@ -9,7 +9,7 @@ This repository holds the engine first. The service, screens and API connect to 
 | Path | What it is |
 |---|---|
 | `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command |
-| `testpack/` | `make_pack.py`: writes synthetic Zerodha files, a clean case and a seeded case with planted problems |
+| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses |
 | `service/` | Week 4: FastAPI around `run()` |
 | `web/` | Week 4: thin Next.js screens on the same API |
 
@@ -19,6 +19,7 @@ This repository holds the engine first. The service, screens and API connect to 
 2. Numbers are exact decimals read from text. Floats are refused.
 3. Unknown file layouts are refused, never guessed.
 4. The same files, rules and engine always give the same manifest hash.
+5. The NSE rows in `testpack/market/` belong to NSE and are here only as test input. Raw NSE downloads stay outside the repo.
 
 ## Week 1 check
 
@@ -37,6 +38,8 @@ uv run pytest -q
 
 Week 1 is done when both clean runs print the same manifest hash, `verify` says the run was reproduced, and the seeded run raises one E4 for the planted duplicate row.
 
+Every trade in the test pack is at a real NSE price for its day, and `testpack/README.md` lists what the real data showed, including two things week 2 has to handle: NSE moving a live contract's expiry date, and HDFC Bank's 1:1 bonus.
+
 To walk a trade back to its source row, take any `id` from `runs/clean-a/trades.jsonl`:
 
 ```bash
@@ -49,13 +52,7 @@ Without uv: run `python3.12 -m venv .venv`, activate it, run `pip install -e . p
 
 Put a real download in a folder outside the repo with a `case.json` like the one in `testpack/out/clean/`, then run `arth run` on that folder. If `documents` is left out of `case.json`, every file in the folder is read.
 
-Download the tradebook from Console as CSV. The tradebook layouts in `engine/arth_engine/adapters/zerodha_tradebook.py` are written from Zerodha Console's export as we understand it: 13 columns for equity, plus `expiry_date` for F&O. If your file is refused, the message names the missing and unexpected columns: add the real layout as a new version rather than loosening the check.
-
-Also confirm on the first real file:
-
-- the date format (`YYYY-MM-DD`) and time format (`YYYY-MM-DDTHH:MM:SS`, read as India time);
-- the `exchange` and `segment` values on F&O rows;
-- how prices and quantities are written.
+Download the tradebook from Console as CSV; the XLSX export has a different layout. The F&O header row in `engine/arth_engine/adapters/zerodha_tradebook.py` matches the one the open-source project [fo-wrapped](https://github.com/vikaspal1704/fo-wrapped) confirmed against a real Console F&O CSV export in September 2026, and the equity layout is the same without `expiry_date`. If a file is refused, the message names the missing and unexpected columns: add the new layout as a new version rather than loosening the check.
 
 ## Next
 
