@@ -33,7 +33,8 @@ ZERO = Decimal("0")
 
 
 def rule() -> dict:
-    return {"id": ID, "version": VERSION, "params_sha256": digest(PARAMS)}
+    # No CA has confirmed this rule yet, so every value it makes is labelled that way (demo check 6).
+    return {"id": ID, "version": VERSION, "params_sha256": digest(PARAMS), "ca_confirmed": False}
 
 
 def _contract(match: Match) -> str:

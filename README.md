@@ -54,6 +54,8 @@ Without uv: run `python3.12 -m venv .venv`, activate it, run `pip install -e . p
 - **ICAI turnover on two bases**, without option premium: the trade basis adds the absolute P&L of each closing trade, and the contract basis nets each contract first. The CA firm picks one.
 - **Positions still open** at the end raise E13 (Info). A sale with no purchase in the files, such as shares bought in an earlier year, is listed with its cost unknown, never guessed.
 - `runs/.../pnl.json` holds every closed quantity with the two trades it pairs, so each figure walks back to its rows.
+- **`runs/.../working_paper.xlsx`**, the CA's working paper. Tabs: Cover, BP, CG, OS, Exceptions, Matches, Closing trades, Contracts, Trades, Contract notes, Ledger, AIS and Sources. Every BP and CG figure is a live formula (SUM, SUMIFS, IF and ROUND only) over the record tabs; every match names its two trades, and every trade names its file and row. Values from rules no CA has confirmed are labelled "awaiting CA confirmation".
+- **The formula check.** After writing the workbook, `arth run` has LibreOffice recalculate a copy and requires every schedule figure to equal the engine's value to the paisa; a mismatch fails the run. Without LibreOffice the check is skipped and says so. On a Mac: `brew install --cask libreoffice`.
 
 The test pack's `expected.json` carries the P&L and turnover worked out by `make_pack.py` from its own round trips, never by the engine, and the tests require the engine to match them to the paisa.
 
@@ -65,4 +67,6 @@ Download the tradebook from Console as CSV; the XLSX export has a different layo
 
 ## Next
 
-Week 2 (17–23 Dec): FIFO P&L and ICAI turnover are done early. Still to come: contract-note XML (Annexure A and the weighted-average table), the funds ledger and checks R1 and R8, which need a real contract note to build against, and checks R5 and R6, which compare with the Tax P&L.
+Done early: FIFO P&L and ICAI turnover (week 2), and the BP and CG figures with the Excel working paper and its formula check (week 3).
+
+Still to come in week 2 (17–23 Dec): contract-note XML (Annexure A and the weighted-average table), the funds ledger and checks R1 and R8, which need a real contract note to build against, and checks R5 and R6, which compare with the Tax P&L.

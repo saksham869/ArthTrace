@@ -13,9 +13,9 @@ from pathlib import Path
 ENGINE_NAME = "arth_engine"
 ENGINE_VERSION = "0.2.0"
 
-# Runtime dependencies whose installed versions enter the engine identity. None in week 1;
-# openpyxl and lxml join in weeks 2 and 3.
-RUNTIME_DEPENDENCIES: tuple[str, ...] = ()
+# Runtime dependencies whose installed versions enter the engine identity. openpyxl writes the
+# working paper; lxml joins with the contract-note XML.
+RUNTIME_DEPENDENCIES: tuple[str, ...] = ("openpyxl",)
 
 
 def _code_digest() -> str:

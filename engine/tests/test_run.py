@@ -141,7 +141,7 @@ def test_manifest_carries_the_rules_and_the_totals(packs):
     manifest = run_case(packs / "clean").manifest
     assert manifest["format"] == "arthtrace.manifest/0.2"
     assert [rule["id"] for rule in manifest["rules"]] == ["PNL-FIFO", "TURNOVER-ICAI"]
-    assert all(len(rule["params_sha256"]) == 64 for rule in manifest["rules"])
+    assert all(len(rule["params_sha256"]) == 64 and rule["ca_confirmed"] is False for rule in manifest["rules"])
     assert manifest["records"]["pnl_matches"]["count"] > 0
     assert set(manifest["computed"]) == {"fo", "equity_intraday", "equity_delivery"}
 
@@ -205,6 +205,7 @@ def test_cli_run_then_verify_then_catch_tampering(packs, tmp_path, capsys):
     assert cli.main(["run", str(packs / "clean"), "--out", str(out)]) == 0
     printed = capsys.readouterr().out
     assert "Profit and loss, before charges" in printed and "Open at the end: none" in printed
+    assert "Working paper: working_paper.xlsx" in printed and (out / "working_paper.xlsx").is_file()
     pnl = json.loads((out / "pnl.json").read_text(encoding="utf-8"))
     assert len(pnl["matches"]) == run_case(packs / "clean").manifest["records"]["pnl_matches"]["count"]
     assert cli.main(["verify", str(packs / "clean"), str(out)]) == 0

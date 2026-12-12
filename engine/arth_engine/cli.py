@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .errors import ArthError
+from .export import formula_check, workbook
 from .kernel.canonical import canonical_bytes
 from .kernel.ids import short
 from .local import load_case, local_ports
@@ -67,7 +68,8 @@ def _print_pnl(result: RunResult) -> None:
     if pnl is None:
         return
     totals = pnl.totals
-    print("Profit and loss, before charges")
+    awaiting = any(not rule.get("ca_confirmed") for rule in pnl.rules)
+    print("Profit and loss, before charges" + (" (rules awaiting CA confirmation)" if awaiting else ""))
     for bucket, label in (("fo", "F&O (non-speculative business)"), ("equity_intraday", "Same-day equity (speculative)")):
         part = totals[bucket]
         print(
@@ -156,6 +158,20 @@ def _command_run(args: argparse.Namespace) -> int:
     )
     _write_jsonl(out / "events.jsonl", ports.events.events)  # type: ignore[attr-defined]
     _print_result(result, case.case_ref, case.tax_year, out)
+
+    paper = out / "working_paper.xlsx"
+    checkpoints = workbook.write(result, case.firm_ref, case.case_ref, case.tax_year, paper)
+    checked = formula_check.check(paper, checkpoints)
+    print(f"Working paper: {paper.name}")
+    if checked.status == "passed":
+        print(f"  Formula check passed: {checked.checked} figures, recalculated in LibreOffice, equal the engine's to the paisa")
+    elif checked.status == "skipped":
+        print("  Formula check skipped: LibreOffice is not installed, so the formulas were not recalculated")
+    else:
+        print("  Formula check FAILED: the workbook does not recalculate to the engine's figures")
+        for problem in checked.problems[:20]:
+            print(f"    {problem}")
+        return 1
     return 0
 
 
