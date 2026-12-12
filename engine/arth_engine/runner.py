@@ -106,7 +106,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
 
     # 7. Classify: each closed quantity already sits in its default bucket; findings carry their type.
     stages.append(("classify", "F&O as non-speculative business, same-day equity as speculative, delivery as capital gains"))
-    stages.append(("review", "week 4: CA decisions"))
+    stages.append(("review", f"{len(case.decisions)} CA decisions recorded; they enter the manifest as inputs"))
 
     # 9. Export: the manifest. Files are written by the caller.
     findings_t = tuple(sorted(findings, key=lambda finding: finding.id))

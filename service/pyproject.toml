@@ -1,0 +1,32 @@
+[project]
+name = "arth-service"
+version = "0.1.0"
+description = "ArthTrace service: a small API around the engine, for the demo screens."
+requires-python = ">=3.12"
+dependencies = [
+    "arth-engine",
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+]
+
+[project.scripts]
+arth-service = "arth_service.main:serve"
+
+[tool.uv.sources]
+arth-engine = { path = "../engine", editable = true }
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["arth_service"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]

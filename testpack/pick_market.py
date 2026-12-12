@@ -26,7 +26,6 @@ import csv
 import io
 import re
 import zipfile
-from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from pathlib import Path

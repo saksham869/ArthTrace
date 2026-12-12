@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from .errors import CaseFileError
-from .model import CaseInput, Consent
+from .model import DECISIONS, CaseInput, Consent, Decision
 from .ports import Ports
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -51,7 +51,7 @@ def local_ports(case_dir: Path) -> Ports:
     return Ports(reader=DirectoryReader(case_dir), clock=SystemClock(), events=EventList())
 
 
-def _consent(raw, path: Path) -> Consent | None:
+def parse_consent(raw, path) -> Consent | None:
     if raw is None:
         return None
     if not isinstance(raw, dict):
@@ -70,6 +70,40 @@ def _consent(raw, path: Path) -> Consent | None:
     )
 
 
+def check_case_refs(firm_ref, case_ref, tax_year, where: str) -> None:
+    """The checks every case passes, from a folder or from the service."""
+    for key, value in (("firm_ref", firm_ref), ("case_ref", case_ref), ("tax_year", tax_year)):
+        if not isinstance(value, str) or not value.strip():
+            raise CaseFileError(f"{where}: {key} is missing")
+    if _PAN.fullmatch(case_ref.strip()):
+        raise CaseFileError(f"{where}: case_ref looks like a PAN; use a client reference instead")
+    year = _TAX_YEAR.fullmatch(tax_year)
+    if not year or (int(year.group(1)) + 1) % 100 != int(year.group(2)):
+        raise CaseFileError(f"{where}: tax_year must look like 2025-26")
+
+
+def parse_decisions(raw, where: str) -> tuple[Decision, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise CaseFileError(f"{where}: decisions must be a list")
+    decisions = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("exception_id"), str):
+            raise CaseFileError(f"{where}: each decision needs an exception_id")
+        if item.get("decision") not in DECISIONS:
+            raise CaseFileError(f"{where}: a decision must be one of {', '.join(DECISIONS)}")
+        decisions.append(
+            Decision(
+                exception_id=item["exception_id"],
+                decision=item["decision"],
+                note=str(item.get("note", "")),
+                reviewer_ref=str(item.get("reviewer_ref", "")),
+            )
+        )
+    return tuple(decisions)
+
+
 def load_case(case_dir: Path) -> CaseInput:
     path = case_dir / "case.json"
     if not path.is_file():
@@ -79,14 +113,7 @@ def load_case(case_dir: Path) -> CaseInput:
     except json.JSONDecodeError as exc:
         raise CaseFileError(f"{path}: not valid JSON ({exc})") from exc
 
-    for key in ("firm_ref", "case_ref", "tax_year"):
-        if not isinstance(data.get(key), str) or not data[key].strip():
-            raise CaseFileError(f"{path}: {key} is missing")
-    if _PAN.fullmatch(data["case_ref"].strip()):
-        raise CaseFileError(f"{path}: case_ref looks like a PAN; use a client reference instead")
-    year = _TAX_YEAR.fullmatch(data["tax_year"])
-    if not year or (int(year.group(1)) + 1) % 100 != int(year.group(2)):
-        raise CaseFileError(f"{path}: tax_year must look like 2025-26")
+    check_case_refs(data.get("firm_ref"), data.get("case_ref"), data.get("tax_year"), str(path))
 
     documents = data.get("documents")
     if documents is None:
@@ -107,6 +134,7 @@ def load_case(case_dir: Path) -> CaseInput:
         firm_ref=data["firm_ref"].strip(),
         case_ref=data["case_ref"].strip(),
         tax_year=data["tax_year"],
-        consent=_consent(data.get("consent"), path),
+        consent=parse_consent(data.get("consent"), path),
         documents=tuple(documents),
+        decisions=parse_decisions(data.get("decisions"), str(path)),
     )

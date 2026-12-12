@@ -1,5 +1,4 @@
 """The working paper: live formulas over source-tagged rows, recalculated to the engine's figures."""
-from decimal import Decimal
 
 import pytest
 from openpyxl import load_workbook

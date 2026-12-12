@@ -11,11 +11,9 @@ import json
 import sys
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
-from typing import Any
 
 from .errors import ArthError
-from .export import formula_check, workbook
-from .kernel.canonical import canonical_bytes
+from .outputs import write_all, write_json, write_jsonl
 from .kernel.ids import short
 from .local import load_case, local_ports
 from .manifest import differences, integrity_holds
@@ -25,13 +23,8 @@ from .runner import run
 from .version import CODE_DIGEST, ENGINE_VERSION
 
 
-def _write_json(path: Path, value: Any) -> None:
-    plain = json.loads(canonical_bytes(value))  # decimals become strings exactly as hashed
-    path.write_bytes((json.dumps(plain, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"))
-
-
-def _write_jsonl(path: Path, values: list[Any]) -> None:
-    path.write_bytes(b"".join(canonical_bytes(value) + b"\n" for value in values))
+_write_json = write_json
+_write_jsonl = write_jsonl
 
 
 def _need(path: Path) -> Path:
@@ -122,30 +115,7 @@ def _command_run(args: argparse.Namespace) -> int:
     finished = ports.clock.now()
 
     out: Path = args.out or Path("runs") / case.case_ref
-    out.mkdir(parents=True, exist_ok=True)
-    _write_json(out / "manifest.json", {"manifest": result.manifest, "manifest_sha256": result.manifest_sha256})
-    _write_jsonl(out / "trades.jsonl", [trade.to_canonical() for trade in sorted(result.trades, key=lambda t: t.id)])
-    _write_jsonl(out / "raw_rows.jsonl", [row.to_canonical() for row in sorted(result.raw_rows, key=lambda r: r.id)])
-    _write_json(out / "findings.json", [finding.to_canonical() for finding in result.findings])
-    if result.pnl is not None:
-        _write_json(
-            out / "pnl.json",
-            {
-                "note": "Realised P&L first in, first out, and ICAI turnover, before charges. Exact values.",
-                "rules": list(result.pnl.rules),
-                "totals": result.pnl.totals,
-                "matches": [match.to_canonical() for match in result.pnl.matches],
-                "open_positions": [position.to_canonical() for position in result.pnl.open_positions],
-                "unmatched_sales": [sale.to_canonical() for sale in result.pnl.unmatched_sales],
-            },
-        )
-    _write_json(
-        out / "documents.json",
-        [
-            {"name": d.name, "sha256": d.sha256, "size": d.size, "kind": d.kind, "layout": d.layout}
-            for d in result.documents
-        ],
-    )
+    checked = write_all(result, case, out)
     _write_json(
         out / "run.json",
         {
@@ -154,15 +124,12 @@ def _command_run(args: argparse.Namespace) -> int:
             "finished_at": finished,
             "stages": [{"stage": stage, "result": note} for stage, note in result.stages],
             "manifest_sha256": result.manifest_sha256,
+            "formula_check": {"status": checked.status, "checked": checked.checked, "problems": checked.problems},
         },
     )
     _write_jsonl(out / "events.jsonl", ports.events.events)  # type: ignore[attr-defined]
     _print_result(result, case.case_ref, case.tax_year, out)
-
-    paper = out / "working_paper.xlsx"
-    checkpoints = workbook.write(result, case.firm_ref, case.case_ref, case.tax_year, paper)
-    checked = formula_check.check(paper, checkpoints)
-    print(f"Working paper: {paper.name}")
+    print("Working paper: working_paper.xlsx")
     if checked.status == "passed":
         print(f"  Formula check passed: {checked.checked} figures, recalculated in LibreOffice, equal the engine's to the paisa")
     elif checked.status == "skipped":

@@ -78,7 +78,9 @@ def _contract(match) -> str:
     return f"{match.group}|{match.buy.date}" if match.bucket == INTRADAY else match.group
 
 
-def write(result: RunResult, firm_ref: str, case_ref: str, tax_year: str, path: Path) -> list[Checkpoint]:
+def write(
+    result: RunResult, firm_ref: str, case_ref: str, tax_year: str, path: Path, decisions: tuple = ()
+) -> list[Checkpoint]:
     assert result.pnl is not None
     pnl = result.pnl
     totals = pnl.totals
@@ -216,6 +218,7 @@ def write(result: RunResult, firm_ref: str, case_ref: str, tax_year: str, path: 
     os_.row(["No dividend source was supplied for this run. Dividends come from the Tax P&L or the AIS."])
 
     # Exceptions: every finding, open until the CA decides.
+    decided = {decision.exception_id: decision.decision for decision in decisions}
     exceptions.row(["Code", "Severity", "What", "Where", "Record IDs", "Status"], header=True)
     for finding in result.findings:
         detail = finding.detail
@@ -223,8 +226,9 @@ def write(result: RunResult, firm_ref: str, case_ref: str, tax_year: str, path: 
             where = "rows " + ", ".join(str(row) for row in detail["rows"])
         else:
             where = f"{detail.get('instrument_key', '')} {detail.get('side', '')} {detail.get('quantity', '')}".strip()
+        status = decided.get(finding.id, "open")
         exceptions.row([finding.code, finding.severity, detail.get("what", ""), where,
-                        ", ".join(short(record) for record in finding.record_ids), "open"])
+                        ", ".join(short(record) for record in finding.record_ids), status])
     for sale in pnl.unmatched_sales:
         exceptions.row(["", "", "sale with no purchase in these files; cost needed",
                         f"{sale.instrument_key} {sale.quantity} on {sale.date}", short(sale.trade), "open"])

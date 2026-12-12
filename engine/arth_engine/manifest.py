@@ -50,7 +50,9 @@ def build(
         },
         "computed": pnl.totals,
         "findings": sorted((finding.to_canonical() for finding in findings), key=lambda item: item["id"]),
-        "decisions": [],  # the CA's review decisions, which count as inputs, from week 4
+        "decisions": sorted(  # the CA's review decisions, which count as inputs
+            (decision.to_canonical() for decision in case.decisions), key=lambda item: item["exception_id"]
+        ),
         "working_paper": [],  # every schedule field, from week 3
     }
     return body, digest(body)

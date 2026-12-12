@@ -20,6 +20,30 @@ class Consent:
     withdrawn_at: str | None = None
 
 
+DECISIONS = ("accepted", "rejected", "noted")
+
+
+@dataclass(frozen=True)
+class Decision:
+    """A CA's decision on one exception. Decisions are inputs: a new decision makes a new run.
+
+    The time it was made is kept by the caller, outside the manifest hash.
+    """
+
+    exception_id: str  # Finding.id
+    decision: str  # one of DECISIONS
+    note: str
+    reviewer_ref: str  # a reference for the reviewer, never a name
+
+    def to_canonical(self) -> dict[str, Any]:
+        return {
+            "exception_id": self.exception_id,
+            "decision": self.decision,
+            "note": self.note,
+            "reviewer_ref": self.reviewer_ref,
+        }
+
+
 @dataclass(frozen=True)
 class CaseInput:
     firm_ref: str
@@ -27,6 +51,7 @@ class CaseInput:
     tax_year: str  # financial year, for example "2025-26"
     consent: Consent | None
     documents: tuple[str, ...]  # references the document reader can fetch
+    decisions: tuple[Decision, ...] = ()
 
 
 @dataclass(frozen=True)

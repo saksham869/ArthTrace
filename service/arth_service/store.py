@@ -1,0 +1,124 @@
+"""Where the service keeps cases and runs: plain folders under one data directory.
+
+The data directory must sit outside the repository, because client files never enter it. It
+defaults to ~/arth-private/service; set ARTH_DATA to move it. A run's folder is named after its
+manifest hash and never changes once written (Engine Spec: "a run never changes once finished").
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+DATA_ENV = "ARTH_DATA"
+REPO = Path(__file__).resolve().parents[2]
+_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ ()-]{0,150}")
+
+
+class NotFound(LookupError):
+    pass
+
+
+class Conflict(ValueError):
+    pass
+
+
+def data_dir() -> Path:
+    path = Path(os.environ.get(DATA_ENV) or Path.home() / "arth-private" / "service").expanduser().resolve()
+    if path == REPO or REPO in path.parents:
+        raise RuntimeError(f"{DATA_ENV} points inside the repository ({path}); client files never live there")
+    return path
+
+
+def _read(path: Path) -> Any:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _write(path: Path, value: Any) -> None:
+    path.write_text(json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+class Store:
+    def __init__(self, root: Path):
+        self.root = root
+        self.cases = root / "cases"
+        self.runs = root / "runs"
+        self.cases.mkdir(parents=True, exist_ok=True)
+        self.runs.mkdir(parents=True, exist_ok=True)
+
+    # Cases
+
+    def case_folder(self, case_id: str) -> Path:
+        folder = self.cases / case_id
+        if not re.fullmatch(r"[0-9a-f]{16}", case_id) or not (folder / "case.json").is_file():
+            raise NotFound(f"no case {case_id}")
+        return folder
+
+    def create_case(self, firm_ref: str, case_ref: str, tax_year: str, origin: str) -> dict:
+        case_id = hashlib.sha256(f"{firm_ref}|{case_ref}|{tax_year}".encode("utf-8")).hexdigest()[:16]
+        folder = self.cases / case_id
+        if (folder / "case.json").is_file():
+            return self.load_case(case_id)
+        (folder / "documents").mkdir(parents=True)
+        case = {
+            "id": case_id,
+            "firm_ref": firm_ref,
+            "case_ref": case_ref,
+            "tax_year": tax_year,
+            "origin": origin,
+            "consent": None,
+            "documents": [],
+            "decisions": [],
+            "runs": [],
+        }
+        _write(folder / "case.json", case)
+        return case
+
+    def load_case(self, case_id: str) -> dict:
+        return _read(self.case_folder(case_id) / "case.json")
+
+    def save_case(self, case: dict) -> None:
+        _write(self.case_folder(case["id"]) / "case.json", case)
+
+    def add_document(self, case_id: str, name: str, blob: bytes) -> dict:
+        case = self.load_case(case_id)
+        name = Path(name).name
+        if not _SAFE_NAME.fullmatch(name) or name == "case.json":
+            raise Conflict(f"{name!r} is not a plain file name")
+        sha = hashlib.sha256(blob).hexdigest()
+        for document in case["documents"]:
+            if document["sha256"] == sha:
+                raise Conflict(f"{name} is the same file as {document['name']}; upload it once")
+            if document["name"] == name:
+                raise Conflict(f"a different file named {name} is already in this case")
+        (self.case_folder(case_id) / "documents" / name).write_bytes(blob)
+        entry = {"name": name, "sha256": sha, "size": len(blob)}
+        case["documents"].append(entry)
+        self.save_case(case)
+        return entry
+
+    # Runs
+
+    def run_folder(self, run_id: str) -> Path:
+        folder = self.runs / run_id
+        if not re.fullmatch(r"[0-9a-f]{16}", run_id) or not (folder / "service_run.json").is_file():
+            raise NotFound(f"no run {run_id}")
+        return folder
+
+    def load_run(self, run_id: str) -> dict:
+        return _read(self.run_folder(run_id) / "service_run.json")
+
+    def read_output(self, run_id: str, name: str) -> Any:
+        path = self.run_folder(run_id) / name
+        if name.endswith(".jsonl"):
+            return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        return _read(path)
+
+    def all_runs(self) -> list[str]:
+        return sorted(path.name for path in self.runs.iterdir() if (path / "service_run.json").is_file())
+
+    def save_run(self, run_id: str, meta: dict) -> None:
+        _write(self.runs / run_id / "service_run.json", meta)
