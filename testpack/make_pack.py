@@ -15,6 +15,10 @@ from NSE's daily bhavcopy files by pick_market.py (see market/README.md).
 
 Quantity and price are written with 6 decimals, as Zerodha Console's tradebook CSV writes them.
 
+expected.json also carries the P&L and turnover the engine must reach, worked out here from the round
+trips this script made, never from the engine. A stock is in at most one position at a time, so
+first-in-first-out pairing has exactly one answer.
+
 The output is byte-for-byte the same on every run and every machine. This script does not import the
 engine, so it cannot share the engine's mistakes.
 """
@@ -264,10 +268,13 @@ def trade_row(quote: Quote, side: str, quantity: int, price: Decimal, order: int
     return row
 
 
-def round_trip(rng: random.Random, made: Orders, entry: Quote, exit_: Quote, lots: int, opening: str) -> list[dict]:
+def round_trip(
+    rng: random.Random, made: Orders, entry: Quote, exit_: Quote, lots: int, opening: str
+) -> tuple[list[dict], dict]:
     """Open a position at one of the entry day's real prices and close it at one of the exit day's.
 
     lots counts NSE lots; a stock's lot is one share. The opening order may fill in two parts.
+    Returns the rows and the trip: what the engine must make of it.
     """
     closing = "sell" if opening == "buy" else "buy"
     first, second = rng.choice(OPENING_KINDS), rng.choice(CLOSING_KINDS)
@@ -285,10 +292,30 @@ def round_trip(rng: random.Random, made: Orders, entry: Quote, exit_: Quote, lot
     rows.append(
         trade_row(exit_, closing, lots * entry.lot, exit_.price(second), made.next_order(), made.next_row(), closed)
     )
-    return rows
+    if opening == "buy":
+        buy, sell = (entry, entry.price(first)), (exit_, exit_.price(second))
+    else:
+        buy, sell = (exit_, exit_.price(second)), (entry, entry.price(first))
+    if entry.segment == "FO":
+        bucket, contract = "fo", entry.symbol
+    elif entry.day == exit_.day:
+        bucket, contract = "equity_intraday", f"{entry.symbol}|{entry.day}"
+    else:
+        bucket, contract = "equity_delivery", entry.symbol
+    trip = {
+        "bucket": bucket,
+        "contract": contract,
+        "units": lots * entry.lot,
+        "fills": len(fills),
+        "buy_price": buy[1],
+        "sell_price": sell[1],
+        "bought": buy[0].day,
+        "sold": sell[0].day,
+    }
+    return rows, trip
 
 
-def holding_days(book: dict, days: list[date], symbol: str, start: int) -> list[int]:
+def sellable_days(book: dict, days: list[date], symbol: str, start: int) -> list[int]:
     """Later market days a delivery holding can be sold on without crossing a price jump."""
     reachable = []
     for end in range(start + 1, min(start + 1 + HOLD_UP_TO, len(days))):
@@ -300,28 +327,41 @@ def holding_days(book: dict, days: list[date], symbol: str, start: int) -> list[
     return reachable
 
 
-def equity_rows(rng: random.Random, made: Orders, quotes: list[Quote]) -> list[dict]:
+def equity_rows(rng: random.Random, made: Orders, quotes: list[Quote]) -> tuple[list[dict], list[dict]]:
+    """Stock round trips, at most one position per stock at a time (days counted inclusive)."""
     days = clean_days(quotes)
     book = {(quote.symbol, quote.day): quote for quote in quotes if quote.segment == "CM"}
     stocks = sorted({quote.symbol for quote in quotes if quote.segment == "CM"})
+    busy: dict[str, list[tuple[int, int]]] = defaultdict(list)
     rows: list[dict] = []
-    for _ in range(EQUITY_ROUND_TRIPS):
+    trips: list[dict] = []
+    for _ in range(10_000):
+        if len(trips) == EQUITY_ROUND_TRIPS:
+            break
         symbol = rng.choice(stocks)
         start = rng.randrange(len(days))
-        later = holding_days(book, days, symbol, start)
+        later = sellable_days(book, days, symbol, start)
         end = start if not later or rng.random() < 0.5 else rng.choice(later)
+        if any(start <= taken_end and taken_start <= end for taken_start, taken_end in busy[symbol]):
+            continue
+        busy[symbol].append((start, end))
         shares = rng.randint(1, 50)
-        rows += round_trip(rng, made, book[(symbol, days[start])], book[(symbol, days[end])], shares, "buy")
-    return rows
+        trip_rows, trip = round_trip(rng, made, book[(symbol, days[start])], book[(symbol, days[end])], shares, "buy")
+        rows += trip_rows
+        trips.append(trip)
+    if len(trips) != EQUITY_ROUND_TRIPS:
+        raise SystemExit(f"placed {len(trips)} stock round trips without overlap; expected {EQUITY_ROUND_TRIPS}")
+    return rows, trips
 
 
-def derivative_rows(rng: random.Random, made: Orders, quotes: list[Quote]) -> list[dict]:
+def derivative_rows(rng: random.Random, made: Orders, quotes: list[Quote]) -> tuple[list[dict], list[dict]]:
     """One round trip per contract in the market file: same day if it is there once, held if twice."""
     contracts: dict[str, list[Quote]] = defaultdict(list)
     for quote in quotes:
         if quote.segment == "FO" and quote.day < LAST_TRADING_DAY:
             contracts[quote.symbol].append(quote)
     rows: list[dict] = []
+    trips: list[dict] = []
     for symbol in sorted(contracts, key=lambda name: (min(quote.day for quote in contracts[name]), name)):
         days = sorted(contracts[symbol], key=lambda quote: quote.day)
         if len(days) not in (1, 2):
@@ -332,8 +372,52 @@ def derivative_rows(rng: random.Random, made: Orders, quotes: list[Quote]) -> li
         else:
             lots = rng.randint(1, 3 if entry.underlying == "BANKNIFTY" else 4)
         opening = "buy" if rng.random() < 0.75 else "sell"
-        rows += round_trip(rng, made, entry, exit_, lots, opening)
-    return rows
+        trip_rows, trip = round_trip(rng, made, entry, exit_, lots, opening)
+        rows += trip_rows
+        trips.append(trip)
+    return rows, trips
+
+
+def money(value: Decimal) -> str:
+    return f"{value:.2f}"
+
+
+def expected_pnl(trips: list[dict]) -> dict:
+    """The P&L and turnover the engine must reach, from this script's own round trips.
+
+    Each trip has one closing trade, so the trade basis adds up the trips. The contract basis nets each
+    contract first: an F&O symbol over the year, a stock on one day for same-day trades.
+    """
+
+    def pnl(trip: dict) -> Decimal:
+        return (trip["sell_price"] - trip["buy_price"]) * trip["units"]
+
+    def business(chosen: list[dict]) -> dict:
+        by_contract: dict[str, Decimal] = defaultdict(Decimal)
+        for trip in chosen:
+            by_contract[trip["contract"]] += pnl(trip)
+        return {
+            "realised_pnl": money(sum((pnl(trip) for trip in chosen), Decimal(0))),
+            "turnover_trade_basis": money(sum((abs(pnl(trip)) for trip in chosen), Decimal(0))),
+            "turnover_contract_basis": money(sum((abs(value) for value in by_contract.values()), Decimal(0))),
+            "closing_trades": len(chosen),
+            "matches": sum(trip["fills"] for trip in chosen),
+        }
+
+    delivery = [trip for trip in trips if trip["bucket"] == "equity_delivery"]
+    for trip in delivery:  # every holding here is short term; the engine's 12-month rule must agree
+        assert (trip["sold"] - trip["bought"]).days < 365, trip
+    return {
+        "fo": business([trip for trip in trips if trip["bucket"] == "fo"]),
+        "equity_intraday": business([trip for trip in trips if trip["bucket"] == "equity_intraday"]),
+        "equity_delivery": {
+            "short_term_gain": money(sum((pnl(trip) for trip in delivery), Decimal(0))),
+            "long_term_gain": money(Decimal(0)),
+            "sale_value": money(sum((trip["sell_price"] * trip["units"] for trip in delivery), Decimal(0))),
+            "cost": money(sum((trip["buy_price"] * trip["units"] for trip in delivery), Decimal(0))),
+            "matches": sum(trip["fills"] for trip in delivery),
+        },
+    }
 
 
 def in_time_order(rows: list[dict]) -> list[dict]:
@@ -353,7 +437,7 @@ def to_json(value) -> bytes:
     return (json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def write_case(folder: Path, eq: list[dict], fo: list[dict], planted: list[dict]) -> None:
+def write_case(folder: Path, eq: list[dict], fo: list[dict], planted: list[dict], pnl: dict) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     # write_bytes, never write_text: the bytes are hashed, so line endings must not change by platform
     (folder / EQ_FILE).write_bytes(to_csv(EQ_COLUMNS, eq))
@@ -366,19 +450,21 @@ def write_case(folder: Path, eq: list[dict], fo: list[dict], planted: list[dict]
         "documents": [EQ_FILE, FO_FILE],
     }
     (folder / "case.json").write_bytes(to_json(case))
-    (folder / "expected.json").write_bytes(to_json({"case_ref": CASE_REF, "planted": planted}))
+    (folder / "expected.json").write_bytes(to_json({"case_ref": CASE_REF, "planted": planted, "pnl": pnl}))
 
 
 def build(out: Path) -> None:
     quotes = load_market()
     rng = random.Random(SEED)
     made = Orders()
-    eq = in_time_order(equity_rows(rng, made, quotes))
-    fo = in_time_order(derivative_rows(rng, made, quotes))
+    eq_rows, eq_trips = equity_rows(rng, made, quotes)
+    fo_rows, fo_trips = derivative_rows(rng, made, quotes)
+    eq, fo = in_time_order(eq_rows), in_time_order(fo_rows)
     Ids(rng, first_trade=20_000_000, order_prefix="10000000").number(eq)
     Ids(rng, first_trade=10_000_000, order_prefix="11000000").number(fo)
+    pnl = expected_pnl(eq_trips + fo_trips)
 
-    write_case(out / "clean", eq, fo, planted=[])
+    write_case(out / "clean", eq, fo, planted=[], pnl=pnl)
 
     # Problem 2: a duplicate row. Row 10 of the F&O file appears twice.
     index = 9
@@ -398,7 +484,8 @@ def build(out: Path) -> None:
         {"problem": number, "what": what, "must_raise": code, "status": status}
         for number, what, code, status in LATER
     ]
-    write_case(out / "seeded", eq, seeded_fo, planted=sorted(planted, key=lambda item: item["problem"]))
+    # The duplicate is counted once, so the seeded P&L is the clean P&L.
+    write_case(out / "seeded", eq, seeded_fo, planted=sorted(planted, key=lambda item: item["problem"]), pnl=pnl)
 
 
 def main() -> None:

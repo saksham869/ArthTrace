@@ -48,6 +48,15 @@ uv run arth show ../runs/clean-a <first 12 characters of the id>
 
 Without uv: run `python3.12 -m venv .venv`, activate it, run `pip install -e . pytest`, then drop `uv run` from the commands above.
 
+## What a run computes
+
+- **Realised profit and loss, first in, first out, before charges.** F&O is non-speculative business income; equity bought and sold the same day is speculative; delivery equity is capital gains, short or long term (held more than 12 months). Charges arrive with the contract notes.
+- **ICAI turnover on two bases**, without option premium: the trade basis adds the absolute P&L of each closing trade, and the contract basis nets each contract first. The CA firm picks one.
+- **Positions still open** at the end raise E13 (Info). A sale with no purchase in the files, such as shares bought in an earlier year, is listed with its cost unknown, never guessed.
+- `runs/.../pnl.json` holds every closed quantity with the two trades it pairs, so each figure walks back to its rows.
+
+The test pack's `expected.json` carries the P&L and turnover worked out by `make_pack.py` from its own round trips, never by the engine, and the tests require the engine to match them to the paisa.
+
 ## Your own files
 
 Put a real download in a folder outside the repo with a `case.json` like the one in `testpack/out/clean/`, then run `arth run` on that folder. If `documents` is left out of `case.json`, every file in the folder is read.
@@ -56,4 +65,4 @@ Download the tradebook from Console as CSV; the XLSX export has a different layo
 
 ## Next
 
-Week 2 (17–23 Dec): contract-note XML (Annexure A and the weighted-average table), the funds ledger, checks R1, R2 and R8, FIFO P&L, ICAI turnover on both bases, and checks R5 and R6.
+Week 2 (17–23 Dec): FIFO P&L and ICAI turnover are done early. Still to come: contract-note XML (Annexure A and the weighted-average table), the funds ledger and checks R1 and R8, which need a real contract note to build against, and checks R5 and R6, which compare with the Tax P&L.

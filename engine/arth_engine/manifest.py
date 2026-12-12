@@ -1,20 +1,20 @@
 """The manifest: one canonical JSON document whose SHA-256 is the run's fingerprint.
 
-It holds the engine identity, each check's version, each input document's SHA-256, kind and layout,
-the CA's decisions, and digests of every record and finding (Engine Spec, manifest). It holds no
-file names and no times, so the same files, rules, engine and decisions give the same hash on any
-machine, from any folder.
+It holds the engine identity, each check's and rule's version, each input document's SHA-256, kind
+and layout, the CA's decisions, digests of every record and computed value, the findings, and the
+computed totals (Engine Spec, manifest). It holds no file names and no times, so the same files,
+rules, engine and decisions give the same hash on any machine, from any folder.
 """
 from __future__ import annotations
 
 from typing import Any
 
 from .kernel.canonical import digest
-from .model import CaseInput, Document, Finding, RawRow, Trade
+from .model import CaseInput, Document, Finding, PnlResult, RawRow, Trade
 from .packs import WorkflowPack
 from .version import engine_identity
 
-FORMAT = "arthtrace.manifest/0.1"
+FORMAT = "arthtrace.manifest/0.2"
 
 
 def _digest_of(records) -> dict[str, Any]:
@@ -31,19 +31,24 @@ def build(
     raw_rows: tuple[RawRow, ...],
     trades: tuple[Trade, ...],
     findings: tuple[Finding, ...],
+    pnl: PnlResult,
 ) -> tuple[dict[str, Any], str]:
     body = {
         "format": FORMAT,
         "engine": engine_identity(),
         "pack": {"id": pack.id, "version": pack.version},
         "case": {"firm_ref": case.firm_ref, "case_ref": case.case_ref, "tax_year": case.tax_year},
-        "rules": [],  # rule IDs, versions and parameter hashes, from week 2
+        "rules": sorted(pnl.rules, key=lambda rule: rule["id"]),
         "checks": sorted(checks, key=lambda check: check["id"]),
         "inputs": sorted((document.manifest_entry() for document in documents), key=lambda entry: entry["sha256"]),
         "records": {
             "raw_rows": _digest_of(raw_rows),
             "trades": _digest_of(trades),
+            "pnl_matches": _digest_of(pnl.matches),
+            "open_positions": _digest_of(pnl.open_positions),
+            "unmatched_sales": _digest_of(pnl.unmatched_sales),
         },
+        "computed": pnl.totals,
         "findings": sorted((finding.to_canonical() for finding in findings), key=lambda item: item["id"]),
         "decisions": [],  # the CA's review decisions, which count as inputs, from week 4
         "working_paper": [],  # every schedule field, from week 3

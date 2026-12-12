@@ -1,6 +1,6 @@
 """arth: the engine from the command line.
 
-    arth run CASE_DIR [--out OUT_DIR]   run a case; write its records, findings and manifest
+    arth run CASE_DIR [--out OUT_DIR]   run a case; write its records, findings, P&L and manifest
     arth verify CASE_DIR OUT_DIR        recompute a stored manifest's hash, then re-run and compare
     arth show OUT_DIR ID                walk a trade (or raw row) back to its source file and row
 """
@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any
 
@@ -48,6 +49,41 @@ def _rows_phrase(rows: list[int]) -> str:
     return "rows " + ", ".join(str(row) for row in rows[:-1]) + f" and {rows[-1]}"
 
 
+def _rupees(value: Decimal) -> str:
+    """For people: paise, Indian digit grouping. The files and the manifest keep the exact value."""
+    text = f"{abs(value.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)):.2f}"
+    whole, paise = text.split(".")
+    if len(whole) > 3:
+        head, groups = whole[:-3], [whole[-3:]]
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        whole = ",".join(([head] if head else []) + groups)
+    return f"{'-' if value < 0 else ''}₹{whole}.{paise}"
+
+
+def _print_pnl(result: RunResult) -> None:
+    pnl = result.pnl
+    if pnl is None:
+        return
+    totals = pnl.totals
+    print("Profit and loss, before charges")
+    for bucket, label in (("fo", "F&O (non-speculative business)"), ("equity_intraday", "Same-day equity (speculative)")):
+        part = totals[bucket]
+        print(
+            f"  {label:<31} realised {_rupees(part['realised_pnl'])}; turnover {_rupees(part['turnover_trade_basis'])}"
+            f" (trade basis), {_rupees(part['turnover_contract_basis'])} (contract basis)"
+        )
+    delivery = totals["equity_delivery"]
+    print(
+        f"  {'Delivery equity (capital gains)':<31} short-term {_rupees(delivery['short_term_gain'])},"
+        f" long-term {_rupees(delivery['long_term_gain'])}, on sales of {_rupees(delivery['sale_value'])}"
+    )
+    print(f"  Open at the end: {len(pnl.open_positions) or 'none'}")
+    if pnl.unmatched_sales:
+        print(f"  Sales with no purchase in these files: {len(pnl.unmatched_sales)}; their cost is needed")
+
+
 def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) -> None:
     print(f"ArthTrace engine {ENGINE_VERSION} (code {short(CODE_DIGEST)})")
     pack = result.manifest["pack"]
@@ -68,7 +104,10 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         line = f"  {finding.code} {finding.severity}  {detail.get('what', '')}"
         if "trade_id" in detail:
             line += f": trade {detail['trade_id']} on {detail['trade_date']}, {_rows_phrase(rows)}; row {rows[0]} counted"
+        elif "instrument_key" in detail:
+            line += f": {detail['instrument_key']}, {detail['side']} {detail['quantity']}"
         print(line)
+    _print_pnl(result)
     print(f"Manifest hash: {result.manifest_sha256}")
     print(f"Outputs in {out}")
 
@@ -86,6 +125,18 @@ def _command_run(args: argparse.Namespace) -> int:
     _write_jsonl(out / "trades.jsonl", [trade.to_canonical() for trade in sorted(result.trades, key=lambda t: t.id)])
     _write_jsonl(out / "raw_rows.jsonl", [row.to_canonical() for row in sorted(result.raw_rows, key=lambda r: r.id)])
     _write_json(out / "findings.json", [finding.to_canonical() for finding in result.findings])
+    if result.pnl is not None:
+        _write_json(
+            out / "pnl.json",
+            {
+                "note": "Realised P&L first in, first out, and ICAI turnover, before charges. Exact values.",
+                "rules": list(result.pnl.rules),
+                "totals": result.pnl.totals,
+                "matches": [match.to_canonical() for match in result.pnl.matches],
+                "open_positions": [position.to_canonical() for position in result.pnl.open_positions],
+                "unmatched_sales": [sale.to_canonical() for sale in result.pnl.unmatched_sales],
+            },
+        )
     _write_json(
         out / "documents.json",
         [

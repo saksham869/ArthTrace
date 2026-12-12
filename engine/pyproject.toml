@@ -1,6 +1,6 @@
 [project]
 name = "arth-engine"
-version = "0.1.0"
+version = "0.2.0"
 description = "ArthTrace engine: broker files and the AIS in, source-linked evidence and a manifest hash out."
 requires-python = ">=3.12"
 dependencies = []

@@ -10,10 +10,10 @@ contracts are written NIFTY25APR..., weekly ones NIFTY25417... (year, month code
 NSE's own contract names; the parser agreed with NSE's expiry, strike and type on all 310,993 F&O
 rows of the bhavcopy files behind the test pack.
 
-Open for week 2: NSE can move a live contract's expiry date without renaming it. NIFTY25SEPFUT
-showed 25 September 2025 on 9 July and 30 September from 20 August, when expiries moved to
-Tuesdays. A position held across such a move gets two keys here, so FIFO matching must decide how
-to join them once a real Zerodha file shows which expiry date Console prints. See testpack/README.md.
+NSE can move a live contract's expiry date without renaming it. NIFTY25SEPFUT showed 25 September
+2025 on 9 July and 30 September from 20 August, when expiries moved to Tuesdays. A position held
+across such a move gets two keys here, so FIFO (compute/fifo.py) pairs F&O by exchange and trading
+symbol instead. A real Zerodha file will show which expiry date Console prints. See testpack/README.md.
 """
 from __future__ import annotations
 

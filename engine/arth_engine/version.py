@@ -11,7 +11,7 @@ from importlib import metadata
 from pathlib import Path
 
 ENGINE_NAME = "arth_engine"
-ENGINE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.2.0"
 
 # Runtime dependencies whose installed versions enter the engine identity. None in week 1;
 # openpyxl and lxml join in weeks 2 and 3.

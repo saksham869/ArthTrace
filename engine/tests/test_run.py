@@ -110,6 +110,42 @@ def test_seeded_pack_lists_all_six_planted_problems(packs):
     assert [problem["must_raise"] for problem in expected["planted"]] == ["E1", "E4", "E5", "E11", "E9", "E14"]
 
 
+# Week 2, done when (in part): P&L and turnover equal the values worked out without the engine.
+
+
+def assert_pnl_matches_expected(case_dir: Path) -> None:
+    expected = json.loads((case_dir / "expected.json").read_text(encoding="utf-8"))["pnl"]
+    totals = run_case(case_dir).pnl.totals
+    assert set(totals) == set(expected)
+    for bucket, figures in expected.items():
+        for name, value in figures.items():
+            assert Decimal(str(totals[bucket][name])) == Decimal(str(value)), f"{bucket} {name}"
+
+
+def test_clean_pack_pnl_and_turnover_equal_the_generators_own_figures(packs):
+    assert_pnl_matches_expected(packs / "clean")
+
+
+def test_seeded_pack_counts_the_duplicate_row_once_in_pnl(packs):
+    assert_pnl_matches_expected(packs / "seeded")
+    assert run_case(packs / "seeded").pnl.totals == run_case(packs / "clean").pnl.totals
+
+
+def test_clean_pack_leaves_nothing_open_and_no_sale_without_a_purchase(packs):
+    pnl = run_case(packs / "clean").pnl
+    assert pnl.open_positions == () and pnl.unmatched_sales == ()
+    assert {match.bucket for match in pnl.matches} == {"fo", "equity_intraday", "equity_delivery"}
+
+
+def test_manifest_carries_the_rules_and_the_totals(packs):
+    manifest = run_case(packs / "clean").manifest
+    assert manifest["format"] == "arthtrace.manifest/0.2"
+    assert [rule["id"] for rule in manifest["rules"]] == ["PNL-FIFO", "TURNOVER-ICAI"]
+    assert all(len(rule["params_sha256"]) == 64 for rule in manifest["rules"])
+    assert manifest["records"]["pnl_matches"]["count"] > 0
+    assert set(manifest["computed"]) == {"fo", "equity_intraday", "equity_delivery"}
+
+
 # The run stops, and says why
 
 
@@ -167,6 +203,10 @@ def test_same_file_twice_is_refused(packs, tmp_path):
 def test_cli_run_then_verify_then_catch_tampering(packs, tmp_path, capsys):
     out = tmp_path / "out"
     assert cli.main(["run", str(packs / "clean"), "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert "Profit and loss, before charges" in printed and "Open at the end: none" in printed
+    pnl = json.loads((out / "pnl.json").read_text(encoding="utf-8"))
+    assert len(pnl["matches"]) == run_case(packs / "clean").manifest["records"]["pnl_matches"]["count"]
     assert cli.main(["verify", str(packs / "clean"), str(out)]) == 0
     assert "reproduced" in capsys.readouterr().out
 

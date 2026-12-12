@@ -1,16 +1,18 @@
 """run(): the nine stages, in order.
 
 Pure: the same case, pack, rule versions and engine version give the same result. Each stage reads
-only what earlier stages produced and never edits it. Week 1 builds intake, parse, standardise,
-validate and export; match, compute, classify and review arrive in weeks 2 to 4.
+only what earlier stages produced and never edits it. Built so far: intake, parse, standardise,
+validate, compute (FIFO P&L and ICAI turnover), classify and export. Match arrives with the contract
+notes in week 2, and review with the CA's decisions in week 4.
 """
 from __future__ import annotations
 
+from . import compute
 from . import manifest as manifest_module
 from . import registry
 from .errors import ConsentMissing, DuplicateDocument, InputNotUsed, InvariantBroken, MissingInput
 from .kernel.ids import document_id, short
-from .model import CaseInput, Document, Finding, RawRow, RunResult, Trade
+from .model import CaseInput, Document, Finding, RawRow, RunResult, Trade, excluded_trade_ids
 from .packs import WorkflowPack
 from .ports import Ports
 
@@ -86,10 +88,24 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         checks_run.append({"id": check.ID, "version": check.VERSION})
     stages.append(("validate", f"{len(findings)} findings from {', '.join(pack.checks) or 'no checks'}"))
 
-    # 5 to 8 arrive in later weeks.
+    # 5. Match: R1 and R8 against the contract notes, from week 2.
     stages.append(("match", "week 2: R1 and R8 against contract notes"))
-    stages.append(("compute", "week 2: FIFO P&L and ICAI turnover"))
-    stages.append(("classify", "findings already carry their exception type"))
+
+    # 6. Compute: FIFO P&L, open positions and ICAI turnover, on the trades that count.
+    excluded = excluded_trade_ids(findings)
+    counted = tuple(trade for trade in trades_t if trade.id not in excluded)
+    pnl = compute.run(counted, case.tax_year)
+    findings.extend(compute.findings(pnl))
+    stages.append(
+        (
+            "compute",
+            f"{len(pnl.matches)} closed quantities, {len(pnl.open_positions)} positions open, "
+            f"{len(pnl.unmatched_sales)} sales with no purchase in the files",
+        )
+    )
+
+    # 7. Classify: each closed quantity already sits in its default bucket; findings carry their type.
+    stages.append(("classify", "F&O as non-speculative business, same-day equity as speculative, delivery as capital gains"))
     stages.append(("review", "week 4: CA decisions"))
 
     # 9. Export: the manifest. Files are written by the caller.
@@ -103,6 +119,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         raw_rows=raw_rows_t,
         trades=trades_t,
         findings=findings_t,
+        pnl=pnl,
     )
     stages.append(("export", f"manifest {short(sha)}"))
 
@@ -138,4 +155,5 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         manifest=body,
         manifest_sha256=sha,
         stages=tuple(stages),
+        pnl=pnl,
     )
