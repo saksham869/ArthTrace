@@ -25,3 +25,8 @@ private/
 BhavCopy_NSE_*
 nse-prices/
 nse-small/
+
+# Web build output and packages
+node_modules/
+.next/
+web/next-env.d.ts

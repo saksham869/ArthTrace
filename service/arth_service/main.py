@@ -279,6 +279,8 @@ def create_app(root: Path | None = None) -> FastAPI:
             chosen = [match for match in pnl["matches"] if match["bucket"] == bucket]
             if name in ("short_term_gain", "long_term_gain"):
                 chosen = [match for match in chosen if match["term"] == name.split("_")[0]]
+            # Oldest closing first: the order a CA reads a year in.
+            chosen.sort(key=lambda m: (max(m["buy"]["date"], m["sell"]["date"]), m["instrument_key"], m["id"]))
             return {
                 "value": {"id": value_id, "field": what, "label": label, "amount": pnl["totals"][bucket][name]},
                 "rule": rules[rule_id],

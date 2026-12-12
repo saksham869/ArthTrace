@@ -11,7 +11,8 @@ This repository holds the engine first. The service, screens and API connect to 
 | `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command |
 | `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses |
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
-| `web/` | Week 4: thin Next.js screens on the same API |
+| `web/` | Thin Next.js screens on the service API (see `web/README.md`) |
+| `demo.sh` | Starts the service and the screens for the demo |
 
 ## Rules
 
@@ -67,6 +68,6 @@ Download the tradebook from Console as CSV; the XLSX export has a different layo
 
 ## Next
 
-Done early: FIFO P&L and ICAI turnover (week 2), the BP and CG figures with the Excel working paper and its formula check (week 3), and the service API with CA decisions as inputs (week 4).
+Done early: FIFO P&L and ICAI turnover (week 2), the BP and CG figures with the Excel working paper and its formula check (week 3), the service API with CA decisions as inputs, and the screens with two-click evidence (week 4). Run `./demo.sh` and open http://localhost:3000.
 
 Still to come in week 2 (17–23 Dec): contract-note XML (Annexure A and the weighted-average table), the funds ledger and checks R1 and R8, which need a real contract note to build against, and checks R5 and R6, which compare with the Tax P&L.
