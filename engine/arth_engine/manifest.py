@@ -1,12 +1,15 @@
 """The manifest: one canonical JSON document whose SHA-256 is the run's fingerprint.
 
 It holds the engine identity, each check's and rule's version, each input document's SHA-256, kind
-and layout, the CA's decisions, digests of every record and computed value, the findings, and the
-computed totals (Engine Spec, manifest). It holds no file names and no times, so the same files,
+and layout, each reference file's kind and SHA-256, the CA's decisions, digests of every record and
+computed value, the findings, and the computed totals (Engine Spec, manifest). It holds no file names and no times, so the same files,
 rules, engine and decisions give the same hash on any machine, from any folder.
 
 The record groups and computed totals come from the pack: its mapped records under the pack's own
 name for them (trades, for ITR-3 F&O), then whatever groups its computation hands back.
+
+Format 0.3 adds the reference files (step 4 of the shared-engine plan): a run that read a different
+rate file has a different hash, even where the figures come out the same.
 """
 from __future__ import annotations
 
@@ -14,11 +17,11 @@ from typing import Any
 
 from .errors import InvariantBroken
 from .kernel.canonical import digest
-from .model import CaseInput, Document, Finding, RawRow
+from .model import CaseInput, Document, Finding, RawRow, ReferenceFile
 from .version import engine_identity
 from .workflow import Computation, WorkflowPack
 
-FORMAT = "arthtrace.manifest/0.2"
+FORMAT = "arthtrace.manifest/0.3"
 
 
 def _digest_of(records) -> dict[str, Any]:
@@ -45,6 +48,7 @@ def build(
     records: tuple[Any, ...],
     findings: tuple[Finding, ...],
     computation: Computation,
+    references: tuple[ReferenceFile, ...] = (),
 ) -> tuple[dict[str, Any], str]:
     body = {
         "format": FORMAT,
@@ -54,6 +58,7 @@ def build(
         "rules": sorted(computation.rules, key=lambda rule: rule["id"]),
         "checks": sorted(checks, key=lambda check: check["id"]),
         "inputs": sorted((document.manifest_entry() for document in documents), key=lambda entry: entry["sha256"]),
+        "references": sorted((file.manifest_entry() for file in references), key=lambda entry: entry["kind"]),
         "records": _record_groups(pack, raw_rows, records, computation),
         "computed": computation.totals,
         "findings": sorted((finding.to_canonical() for finding in findings), key=lambda item: item["id"]),

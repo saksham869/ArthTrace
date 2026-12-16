@@ -8,6 +8,7 @@ Tax P&L and the AIS join in weeks 2 and 3, each as a new input and new checks he
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from arth_engine.export import formula_check
 from arth_engine.model import CaseInput, RunResult
@@ -20,8 +21,9 @@ from .capital_markets.checks import r2_duplicates
 from .capital_markets.model import Trade
 
 
-def compute_pnl(trades: tuple[Trade, ...], case: CaseInput) -> Computation:
-    """Stage 6: FIFO P&L, open positions and ICAI turnover, on the trades that count."""
+def compute_pnl(trades: tuple[Trade, ...], case: CaseInput, references: dict[str, Any]) -> Computation:
+    """Stage 6: FIFO P&L, open positions and ICAI turnover, on the trades that count. This workflow
+    reads no reference data yet."""
     pnl = compute.run(trades, case.tax_year)
     return Computation(
         result=pnl,

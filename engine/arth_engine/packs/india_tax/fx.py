@@ -101,3 +101,13 @@ def convert(
         inputs=inputs,
         last_published=True,
     )
+
+
+class SbiTtRates:
+    """Reference data for a run: a file of SBI telegraphic transfer buying rates, in the rate-file
+    format of kernel/fx.py (date,currency,rate)."""
+
+    kind = "sbi.tt_buying_rates"
+
+    def read(self, blob: bytes, name: str) -> fx.RateTable:
+        return fx.read_rates(blob, name, quote=INTO, kind=RATE_KIND)

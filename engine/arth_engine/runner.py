@@ -2,8 +2,8 @@
 
 Pure: the same case, pack, rule versions and engine version give the same result. Each stage reads
 only what earlier stages produced and never edits it. The kernel runs the stages and keeps the
-evidence; the pack supplies the adapters, checks, computation and exports (workflow.py), and this
-module calls only what the pack declares. Match and review gain their own steps as packs need them.
+evidence; the pack supplies the adapters, reference data, checks, computation and exports
+(workflow.py), and this module calls only what the pack declares. Match and review gain their own steps as packs need them.
 """
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ from typing import Any
 
 from . import manifest as manifest_module
 from . import registry
-from .errors import ConsentMissing, DuplicateDocument, InputNotUsed, InvariantBroken, MissingInput
+from .errors import CaseFileError, ConsentMissing, DuplicateDocument, InputNotUsed, InvariantBroken, MissingInput
 from .kernel.ids import document_id, short
-from .model import CaseInput, Document, Finding, RawRow, RunResult, excluded_record_ids
+from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, RunResult, excluded_record_ids
 from .ports import Ports
 from .workflow import WorkflowPack
 
@@ -38,6 +38,30 @@ def _check_sources(records: tuple[Any, ...], raw_rows: tuple[RawRow, ...]) -> No
             raise InvariantBroken(f"record {short(record.id)} has no source row; the run is stopped")
 
 
+def _read_references(
+    case: CaseInput, pack: WorkflowPack, ports: Ports
+) -> tuple[tuple[ReferenceFile, ...], dict[str, Any]]:
+    """Reference data, such as a rate file: every kind the pack declares, and no other. It is not
+    client data, so consent does not cover it, but each file's hash enters the manifest."""
+    readers = {reader.kind: reader for reader in pack.references}
+    files: list[ReferenceFile] = []
+    parsed: dict[str, Any] = {}
+    for kind, ref in case.references:
+        reader = readers.get(kind)
+        if reader is None:
+            raise InputNotUsed(f"{ref} is given as {kind} reference data, which the {pack.id} workflow does not use")
+        if kind in parsed:
+            raise CaseFileError(f"{kind} reference data is given twice; give one file")
+        blob = ports.reader.fetch(ref)
+        parsed[kind] = reader.read(blob, ref)
+        files.append(ReferenceFile(kind=kind, name=ref, sha256=document_id(blob), size=len(blob)))
+    missing = sorted(set(readers) - set(parsed))
+    if missing:
+        needed = ", ".join(missing)
+        raise MissingInput(f"the {pack.id} workflow needs reference data ({needed}); list it under references")
+    return tuple(files), parsed
+
+
 def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     """Pure: same case, pack, rule versions and engine version give the same result."""
     stages: list[tuple[str, str]] = []
@@ -53,7 +77,9 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
             raise DuplicateDocument(f"{ref} and {seen[sha]} are the same file (sha256 {short(sha)}); supply it once")
         seen[sha] = ref
         received.append((ref, blob, sha))
-    stages.append(("intake", f"consent checked; {len(received)} documents hashed"))
+    reference_files, references = _read_references(case, pack, ports)
+    hashed = f"{len(received)} documents" + (f" and {len(reference_files)} reference files" if reference_files else "")
+    stages.append(("intake", f"consent checked; {hashed} hashed"))
 
     # 2. Parse: each file detected by its contents and read as raw rows, untouched.
     documents: list[Document] = []
@@ -95,7 +121,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     # 6. Compute: the pack's rules, on the records that count.
     excluded = excluded_record_ids(findings)
     counted = tuple(record for record in records_t if record.id not in excluded)
-    computation = pack.compute(counted, case)
+    computation = pack.compute(counted, case, references)
     findings.extend(computation.findings)
     stages.append(("compute", computation.note))
 
@@ -115,6 +141,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         records=records_t,
         findings=findings_t,
         computation=computation,
+        references=reference_files,
     )
     stages.append(("export", f"manifest {short(sha)}"))
 
@@ -152,4 +179,5 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         stages=tuple(stages),
         pack=pack,
         computed=computation.result,
+        references=reference_files,
     )

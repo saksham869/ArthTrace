@@ -35,7 +35,8 @@ from arth_engine.version import CODE_DIGEST
 
 CASES = ("clean", "seeded")
 
-# Pinned on 16 Dec 2026 from engine 0.2.0 at commit b09d1e5, openpyxl 3.1.5.
+# Pinned on 16 Dec 2026 from engine 0.2.0 at commit b09d1e5, openpyxl 3.1.5. Re-pinned on 17 Dec 2026
+# for manifest format 0.3, which adds the reference files: only format and references changed.
 SECTIONS: dict[str, dict[str, str]] = {
     "clean": {
         "case": "8b46a1a91e9f",
@@ -43,10 +44,11 @@ SECTIONS: dict[str, dict[str, str]] = {
         "computed": "5624d5b2ecfd",
         "decisions": "4f53cda18c2b",
         "findings": "4f53cda18c2b",
-        "format": "000072fbce4a",
+        "format": "55c78478cea8",
         "inputs": "b39a7cd637e6",
         "pack": "735ba2fd653e",
         "records": "e6e7ef093e60",
+        "references": "4f53cda18c2b",
         "rules": "0b5dfde61df5",
         "working_paper": "4f53cda18c2b",
     },
@@ -56,10 +58,11 @@ SECTIONS: dict[str, dict[str, str]] = {
         "computed": "5624d5b2ecfd",
         "decisions": "4f53cda18c2b",
         "findings": "b30debf58594",
-        "format": "000072fbce4a",
+        "format": "55c78478cea8",
         "inputs": "1da34513db05",
         "pack": "735ba2fd653e",
         "records": "4eeb1786ee07",
+        "references": "4f53cda18c2b",
         "rules": "0b5dfde61df5",
         "working_paper": "4f53cda18c2b",
     },

@@ -140,7 +140,8 @@ def test_clean_pack_leaves_nothing_open_and_no_sale_without_a_purchase(packs):
 
 def test_manifest_carries_the_rules_and_the_totals(packs):
     manifest = run_case(packs / "clean").manifest
-    assert manifest["format"] == "arthtrace.manifest/0.2"
+    assert manifest["format"] == "arthtrace.manifest/0.3"
+    assert manifest["references"] == []  # this workflow reads no reference data
     assert [rule["id"] for rule in manifest["rules"]] == ["PNL-FIFO", "TURNOVER-ICAI"]
     assert all(len(rule["params_sha256"]) == 64 and rule["ca_confirmed"] is False for rule in manifest["rules"])
     assert manifest["records"]["pnl_matches"]["count"] > 0
@@ -167,8 +168,8 @@ def test_a_pack_cannot_reuse_a_kernel_record_group_name(packs):
 
 
 def test_a_computation_cannot_reuse_the_records_group_name(packs):
-    def compute(trades, case):
-        return replace(ITR3_FNO.compute(trades, case), groups={"trades": ()})
+    def compute(trades, case, references):
+        return replace(ITR3_FNO.compute(trades, case, references), groups={"trades": ()})
 
     with pytest.raises(InvariantBroken):
         run(load_case(packs / "clean"), replace(ITR3_FNO, compute=compute), local_ports(packs / "clean"))

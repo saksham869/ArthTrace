@@ -1,6 +1,7 @@
 """arth: the engine from the command line.
 
-    arth run CASE_DIR [--out OUT_DIR]   run a case; write its records, findings, P&L and manifest
+    arth run CASE_DIR [--out OUT_DIR] [--pack ID]
+                                        run a case; write its records, findings, figures and manifest
     arth verify CASE_DIR OUT_DIR        recompute a stored manifest's hash, then re-run and compare
     arth show OUT_DIR ID                walk a trade (or raw row) back to its source file and row
 """
@@ -18,7 +19,7 @@ from .kernel.ids import short
 from .local import load_case, local_ports
 from .manifest import differences, integrity_holds
 from .model import RunResult
-from .packs import ITR3_FNO
+from .packs import ITR3_FNO, PACKS
 from .runner import run
 from .version import CODE_DIGEST, ENGINE_VERSION
 
@@ -79,6 +80,17 @@ def _print_pnl(result: RunResult) -> None:
         print(f"  Sales with no purchase in these files: {len(pnl.unmatched_sales)}; their cost is needed")
 
 
+def _print_dividends(result: RunResult) -> None:
+    totals = result.computed.totals["dividends"]
+    awaiting = any(not rule.get("ca_confirmed") for rule in result.computed.rules)
+    print("Dividends from abroad, at SBI TT buying rates" + (" (rules awaiting CA confirmation)" if awaiting else ""))
+    for country, figures in totals["by_country"].items():
+        print(f"  {country}: {figures['count']} dividends, {_rupees(figures['gross_inr'])}")
+    print(f"  Total: {totals['count']} dividends, {_rupees(totals['gross_inr'])}")
+    if totals["rates_from_an_earlier_date"]:
+        print(f"  {totals['rates_from_an_earlier_date']} used the last SBI rate before their date (none published for it)")
+
+
 def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) -> None:
     print(f"ArthTrace engine {ENGINE_VERSION} (code {short(CODE_DIGEST)})")
     pack = result.manifest["pack"]
@@ -91,7 +103,9 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
     for document in result.documents:
         rows = rows_per_document.get(document.sha256, 0)
         print(f"  {document.name:<{width}}  {document.layout}  {rows:>4} rows  sha256 {short(document.sha256)}")
-    print(f"Trades: {len(result.records)}, each tied to its source row")
+    for file in result.references:
+        print(f"  {file.name}  reference data: {file.kind}  sha256 {short(file.sha256)}")
+    print(f"{result.pack.record_group.capitalize()}: {len(result.records)}, each tied to its source row")
     print(f"Findings: {len(result.findings)}")
     for finding in result.findings:
         detail = finding.detail
@@ -102,7 +116,10 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         elif "instrument_key" in detail:
             line += f": {detail['instrument_key']}, {detail['side']} {detail['quantity']}"
         print(line)
-    _print_pnl(result)
+    if result.pack is ITR3_FNO:
+        _print_pnl(result)
+    elif result.pack.id == "fsi_dividends":
+        _print_dividends(result)
     print(f"Manifest hash: {result.manifest_sha256}")
     print(f"Outputs in {out}")
 
@@ -111,7 +128,7 @@ def _command_run(args: argparse.Namespace) -> int:
     case = load_case(args.case_dir)
     ports = local_ports(args.case_dir)
     started = ports.clock.now()
-    result = run(case, ITR3_FNO, ports)
+    result = run(case, PACKS[args.pack], ports)
     finished = ports.clock.now()
 
     out: Path = args.out or Path("runs") / case.case_ref
@@ -142,6 +159,14 @@ def _command_run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _stored_pack(stored: dict):
+    """The workflow a stored manifest names, so verify and show re-use the same one."""
+    pack_id = ((stored.get("manifest") or {}).get("pack") or {}).get("id")
+    if pack_id not in PACKS:
+        raise ArthError(f"the stored manifest names the workflow {pack_id!r}, which this engine does not have")
+    return PACKS[pack_id]
+
+
 def _command_verify(args: argparse.Namespace) -> int:
     stored = json.loads(_need(args.out_dir / "manifest.json").read_text(encoding="utf-8"))
     intact, recomputed = integrity_holds(stored)
@@ -154,7 +179,8 @@ def _command_verify(args: argparse.Namespace) -> int:
         print(f"  contents hash  {recomputed}")
 
     case = load_case(args.case_dir)
-    result = run(case, ITR3_FNO, local_ports(args.case_dir))
+    pack = _stored_pack(stored)
+    result = run(case, pack, local_ports(args.case_dir))
     reproduced = result.manifest_sha256 == claimed
     if reproduced:
         print(f"Re-run: reproduced, same hash {claimed}")
@@ -172,7 +198,8 @@ def _command_show(args: argparse.Namespace) -> int:
     if len(prefix) < 6:
         print("Give at least the first 6 characters of the ID.", file=sys.stderr)
         return 1
-    trades = _read_jsonl(args.out_dir / "trades.jsonl")
+    pack = _stored_pack(json.loads(_need(args.out_dir / "manifest.json").read_text(encoding="utf-8")))
+    trades = _read_jsonl(args.out_dir / f"{pack.record_group}.jsonl")
     raw_rows = {row["id"]: row for row in _read_jsonl(args.out_dir / "raw_rows.jsonl")}
     documents = json.loads(_need(args.out_dir / "documents.json").read_text(encoding="utf-8"))
     names = {document["sha256"]: document["name"] for document in documents}
@@ -184,7 +211,16 @@ def _command_show(args: argparse.Namespace) -> int:
         print(f"{found} records start with {prefix}; give more characters." if found else f"No record starts with {prefix}.")
         return 1
 
-    if matches:
+    if matches and pack is not ITR3_FNO:
+        record = matches[0]
+        print(f"{pack.record_group.rstrip('s').capitalize()} {short(record['id'])}")
+        for key, value in record.items():
+            if key not in ("id", "raw_row_id", "source"):
+                if isinstance(value, dict) and "currency" in value:
+                    value = f"{value['amount']} {value['currency']}"
+                print(f"  {key}: {value}")
+        raw = raw_rows[record["raw_row_id"]]
+    elif matches:
         trade = matches[0]
         print(f"Trade {short(trade['id'])}")
         print(f"  {trade['instrument_key']}")
@@ -211,6 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     run_parser = commands.add_parser("run", help="run a case and write its outputs and manifest")
     run_parser.add_argument("case_dir", type=Path, help="folder holding case.json and the files")
     run_parser.add_argument("--out", type=Path, default=None, help="output folder (default: runs/<case_ref>)")
+    run_parser.add_argument("--pack", choices=sorted(PACKS), default=ITR3_FNO.id, help="workflow (default: itr3_fno)")
 
     verify_parser = commands.add_parser("verify", help="check a manifest, then re-run and compare hashes")
     verify_parser.add_argument("case_dir", type=Path)
@@ -218,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
 
     show_parser = commands.add_parser("show", help="walk a record back to its source row")
     show_parser.add_argument("out_dir", type=Path)
-    show_parser.add_argument("id", help="the first 6 or more characters of a trade or raw-row ID")
+    show_parser.add_argument("id", help="the first 6 or more characters of a record or raw-row ID")
 
     args = parser.parse_args(argv)
     handlers = {"run": _command_run, "verify": _command_verify, "show": _command_show}

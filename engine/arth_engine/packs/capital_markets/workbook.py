@@ -9,70 +9,22 @@ write() returns the checkpoints: each schedule cell with the engine's value it m
 """
 from __future__ import annotations
 
-import io
-import re
-import zipfile
-from datetime import date, datetime
-from decimal import Decimal
+from datetime import date
 from pathlib import Path
 
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
+from arth_engine.export.xlsx import DAY, FONT, MONEY, PRICE, WHOLE, Checkpoint, Sheet, new_workbook, save
 from arth_engine.kernel.ids import short
 from arth_engine.model import RunResult
 from arth_engine.version import CODE_DIGEST, ENGINE_VERSION
 
 from .compute.fifo import DELIVERY, FO, INTRADAY
 
-FONT = "Arial"
-MONEY = "#,##0.00;-#,##0.00;0.00"
-PRICE = "#,##0.00####"
-WHOLE = "#,##0"
-DAY = "dd-mmm-yyyy"
-FIXED_TIME = datetime(2000, 1, 1)
-HEADER_FILL = PatternFill("solid", fgColor="E7E6E6")
-
-Checkpoint = tuple[str, str, Decimal]  # sheet, cell, the engine's value
-
 
 def _day(text: str | None) -> date | None:
     return date.fromisoformat(text) if text else None
-
-
-class _Sheet:
-    """A tab written row by row, in Arial, with a bold grey header row for tables."""
-
-    def __init__(self, workbook: Workbook, title: str, widths: dict[str, int] | None = None):
-        self.ws = workbook.create_sheet(title)
-        self.title = title
-        for column, width in (widths or {}).items():
-            self.ws.column_dimensions[column].width = width
-        # Printed or saved as PDF, each tab fits the page width.
-        self.ws.sheet_properties.pageSetUpPr.fitToPage = True
-        self.ws.page_setup.fitToWidth = 1
-        self.ws.page_setup.fitToHeight = 0
-        self.ws.page_setup.orientation = "landscape"
-
-    def row(self, values: list, *, bold: bool = False, header: bool = False, formats: dict[int, str] | None = None) -> int:
-        self.ws.append(values)
-        number = self.ws.max_row
-        for index, cell in enumerate(self.ws[number], start=1):
-            cell.font = Font(name=FONT, size=10, bold=bold or header)
-            if header:
-                cell.fill = HEADER_FILL
-                cell.alignment = Alignment(wrap_text=True, vertical="top")
-            if formats and index in formats:
-                cell.number_format = formats[index]
-        return number
-
-    def blank(self) -> None:
-        self.row([])
-
-
-def _ref(sheet: str, column: str, row: int) -> str:
-    return f"'{sheet}'!{column}{row}" if " " in sheet else f"{sheet}!{column}{row}"
 
 
 def _contract(match) -> str:
@@ -93,23 +45,22 @@ def write(
     if len(set(shown)) != len(shown):
         raise ValueError("two records share the first 12 characters of their IDs; the workbook cannot join them")
 
-    workbook = Workbook()
-    workbook.remove(workbook.active)
-    cover = _Sheet(workbook, "Cover", {"A": 26, "B": 90})
-    bp = _Sheet(workbook, "BP", {"A": 46, "B": 26, "C": 26})
-    cg = _Sheet(workbook, "CG", {get_column_letter(i): w for i, w in enumerate([18, 38, 10, 13, 13, 9, 8, 16, 16, 18, 16], 1)})
-    os_ = _Sheet(workbook, "OS", {"A": 100})
-    exceptions = _Sheet(workbook, "Exceptions", {"A": 7, "B": 9, "C": 60, "D": 44, "E": 30, "F": 10})
-    matches = _Sheet(workbook, "Matches", {get_column_letter(i): w for i, w in enumerate(
+    workbook = new_workbook()
+    cover = Sheet(workbook, "Cover", {"A": 26, "B": 90})
+    bp = Sheet(workbook, "BP", {"A": 46, "B": 26, "C": 26})
+    cg = Sheet(workbook, "CG", {get_column_letter(i): w for i, w in enumerate([18, 38, 10, 13, 13, 9, 8, 16, 16, 18, 16], 1)})
+    os_ = Sheet(workbook, "OS", {"A": 100})
+    exceptions = Sheet(workbook, "Exceptions", {"A": 7, "B": 9, "C": 60, "D": 44, "E": 30, "F": 10})
+    matches = Sheet(workbook, "Matches", {get_column_letter(i): w for i, w in enumerate(
         [18, 16, 30, 40, 9, 18, 13, 13, 18, 13, 13, 14, 9, 18, 40, 9, 7, 16, 16], 1)})
-    closing = _Sheet(workbook, "Closing trades", {"A": 16, "B": 18, "C": 16, "D": 16})
-    contracts = _Sheet(workbook, "Contracts", {"A": 16, "B": 44, "C": 16, "D": 16})
-    trades = _Sheet(workbook, "Trades", {get_column_letter(i): w for i, w in enumerate(
+    closing = Sheet(workbook, "Closing trades", {"A": 16, "B": 18, "C": 16, "D": 16})
+    contracts = Sheet(workbook, "Contracts", {"A": 16, "B": 44, "C": 16, "D": 16})
+    trades = Sheet(workbook, "Trades", {get_column_letter(i): w for i, w in enumerate(
         [18, 28, 6, 6, 12, 18, 12, 10, 24, 40, 8, 6, 10, 14, 12, 16], 1)})
-    notes = _Sheet(workbook, "Contract notes", {"A": 100})
-    ledger = _Sheet(workbook, "Ledger", {"A": 100})
-    ais = _Sheet(workbook, "AIS", {"A": 100})
-    sources = _Sheet(workbook, "Sources", {"A": 26, "B": 70, "C": 26, "D": 26})
+    notes = Sheet(workbook, "Contract notes", {"A": 100})
+    ledger = Sheet(workbook, "Ledger", {"A": 100})
+    ais = Sheet(workbook, "AIS", {"A": 100})
+    sources = Sheet(workbook, "Sources", {"A": 26, "B": 70, "C": 26, "D": 26})
 
     # Trades: every row read from the files, with where it came from.
     trades.row(["Record ID", "Source file", "Page", "Row", "Trade ID", "Order ID", "Date", "Time", "Symbol",
@@ -270,28 +221,5 @@ def write(
         cover.ws.cell(cover.ws.max_row, 1).font = Font(name=FONT, size=10, bold=True)
         cover.ws.cell(cover.ws.max_row, 2).alignment = Alignment(wrap_text=True, vertical="top")
 
-    workbook.properties.creator = "ArthTrace"
-    workbook.properties.created = FIXED_TIME
-    workbook.properties.modified = FIXED_TIME
-    buffer = io.BytesIO()
-    workbook.save(buffer)
-    path.write_bytes(_steady(buffer.getvalue()))
+    save(workbook, path)
     return checkpoints
-
-
-_TIMES = re.compile(rb"(<dcterms:(?:created|modified)[^>]*>)[^<]*(</dcterms:(?:created|modified)>)")
-
-
-def _steady(blob: bytes) -> bytes:
-    """Rewrite the zip with fixed entry times and fixed document times, so equal runs give equal bytes."""
-    out = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(blob)) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
-        for item in source.infolist():
-            data = source.read(item.filename)
-            if item.filename == "docProps/core.xml":
-                data = _TIMES.sub(rb"\g<1>2000-01-01T00:00:00Z\g<2>", data)
-            info = zipfile.ZipInfo(item.filename, date_time=(1980, 1, 1, 0, 0, 0))
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o600 << 16
-            target.writestr(info, data)
-    return out.getvalue()

@@ -191,7 +191,7 @@ def convert(
         rate = table.last_published(amount.currency, into, kind, specified)
         if rate is not None:
             note = (
-                f"no {kind} rate for {amount.currency} was published for {specified.isoformat()}; "
+                f"no {amount.currency} rate was published for {specified.isoformat()}; "
                 f"the last published rate, for {rate.on}, is used"
             )
     if rate is None:

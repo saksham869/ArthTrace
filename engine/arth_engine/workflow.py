@@ -2,9 +2,10 @@
 
 The kernel runs the nine stages and keeps the evidence: intake and consent, raw rows, findings,
 reviewer decisions and the manifest. Everything that depends on the domain comes from the pack:
-the adapters that read its files, the checks that raise its findings, the rules that compute its
-figures, and the files it writes for people. The kernel never imports a pack; the caller picks one
-and hands it to run(). tests/test_architecture.py holds the kernel to that.
+the adapters that read its files, the reference data it needs (such as SBI's rates), the checks that
+raise its findings, the rules that compute its figures, and the files it writes for people. The
+kernel never imports a pack; the caller picks one and hands it to run(). tests/test_architecture.py
+holds the kernel to that.
 """
 from __future__ import annotations
 
@@ -32,6 +33,14 @@ class Adapter(Protocol):
     def parse(self, blob: bytes, layout: str, document_sha256: str, name: str) -> list[RawRow]: ...
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[Any]: ...
+
+
+class ReferenceReader(Protocol):
+    """Reads one kind of reference file, such as a rate file, into what the computation uses."""
+
+    kind: str
+
+    def read(self, blob: bytes, name: str) -> Any: ...
 
 
 class Check(Protocol):
@@ -65,7 +74,8 @@ class WorkflowPack:
     adapters: tuple[Adapter, ...]  # stages 2 and 3: read the files and map rows to records
     record_group: str  # what the mapped records are called: their manifest group and file name
     checks: tuple[Check, ...]  # stage 4, run in this order
-    compute: Callable[[tuple[Any, ...], CaseInput], Computation]  # stage 6, on the counted records
+    compute: Callable[[tuple[Any, ...], CaseInput, dict[str, Any]], Computation]  # stage 6: records, case, references
     export: Callable[[RunResult, CaseInput, Path], FormulaCheck]  # the pack's files for people
+    references: tuple[ReferenceReader, ...] = ()  # reference files every case must supply, by kind
     match_note: str = "no matching step in this workflow"  # stage 5, for the stage log
     classify_note: str = "no classification step in this workflow"  # stage 7, for the stage log

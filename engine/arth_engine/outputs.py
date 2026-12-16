@@ -7,6 +7,7 @@ The kernel writes what every run has:
     raw_rows.jsonl     every raw row, as the file had it
     findings.json      every finding
     documents.json     file names, hashes, kinds and layouts
+    references.json    reference files' kinds, names and hashes, when the run read any
 
 then the pack writes its own files for people and returns their formula check. For ITR-3 F&O that
 is pnl.json and working_paper.xlsx (packs/itr3_fno.py).
@@ -47,4 +48,9 @@ def write_all(result: RunResult, case: CaseInput, out: Path) -> FormulaCheck:
             for d in result.documents
         ],
     )
+    if result.references:
+        write_json(
+            out / "references.json",
+            [{"kind": f.kind, "name": f.name, "sha256": f.sha256, "size": f.size} for f in result.references],
+        )
     return result.pack.export(result, case, out)

@@ -58,6 +58,7 @@ class CaseInput:
     consent: Consent | None
     documents: tuple[str, ...]  # references the document reader can fetch
     decisions: tuple[Decision, ...] = ()
+    references: tuple[tuple[str, str], ...] = ()  # (kind, file) for reference data such as a rate file
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,20 @@ class Document:
 
     def manifest_entry(self) -> dict[str, Any]:
         return {"sha256": self.sha256, "kind": self.kind, "layout": self.layout}
+
+
+@dataclass(frozen=True)
+class ReferenceFile:
+    """Reference data a run read, such as SBI's rates: not client data, so outside the consent gate,
+    but its hash enters the manifest, so a changed rate gives a different run."""
+
+    kind: str  # what the file holds, as the pack names it
+    name: str  # for people; kept out of the manifest hash
+    sha256: str
+    size: int
+
+    def manifest_entry(self) -> dict[str, Any]:
+        return {"kind": self.kind, "sha256": self.sha256}
 
 
 @dataclass(frozen=True)
@@ -132,6 +147,7 @@ class RunResult:
     stages: tuple[tuple[str, str], ...]  # what each stage did; kept out of the hash
     pack: WorkflowPack  # the pack that ran, so its exports can be written; kept out of the hash
     computed: Any = None  # the pack's compute result, for its exports
+    references: tuple[ReferenceFile, ...] = ()  # the reference files the run read
 
     @property
     def excluded_record_ids(self) -> frozenset[str]:
