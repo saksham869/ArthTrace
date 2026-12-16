@@ -1,0 +1,152 @@
+"""The matching engine (kernel/match.py): bank lines against ledger entries, as any module would use it."""
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+import pytest
+
+from arth_engine.kernel.canonical import canonical_bytes
+from arth_engine.kernel.match import MatchSpec, Side, match
+
+
+@dataclass(frozen=True)
+class Line:
+    id: str
+    amount: Decimal
+    day: date = date(2026, 1, 5)
+    account: str = "A1"
+    currency: str = "INR"
+
+
+def side(name: str) -> Side:
+    def key(line):
+        return (line.account, line.currency)
+
+    return Side(name, key=key, amount=lambda line: line.amount, date=lambda line: line.day)
+
+
+def spec(**changes) -> MatchSpec:
+    return MatchSpec(rule_id="MATCH-TEST", rule_version="0.1.0", left=side("bank"), right=side("ledger"), **changes)
+
+
+def lines(prefix: str, *amounts: str) -> list[Line]:
+    return [Line(f"{prefix}{number}", Decimal(amount)) for number, amount in enumerate(amounts, 1)]
+
+
+def accounted(result) -> list[str]:
+    """Every record the result mentions, once per mention."""
+    ids = [item for link in result.links for item in link.left + link.right]
+    ids += [item for group in result.ambiguous for item in group.left + group.right]
+    return ids + [item.id for item in result.unmatched]
+
+
+def pairs(result) -> list[tuple[str, tuple[str, ...], tuple[str, ...]]]:
+    return sorted((link.kind, link.left, link.right) for link in result.links)
+
+
+def test_exact_pairs_are_linked_with_their_rule_and_totals():
+    result = match(lines("b", "100.00", "250.00"), lines("l", "250.00", "100.00"), spec())
+    assert pairs(result) == [("one_to_one", ("b1",), ("l2",)), ("one_to_one", ("b2",), ("l1",))]
+    link = next(link for link in result.links if link.left == ("b1",))
+    assert (link.left_total, link.right_total, link.difference) == (Decimal("100.00"), Decimal("100.00"), Decimal("0"))
+    assert (link.rule_id, link.rule_version, len(link.id)) == ("MATCH-TEST", "0.1.0", 64)
+    assert result.ambiguous == () and result.unmatched == ()
+
+
+def test_within_the_tolerance_the_difference_is_recorded():
+    result = match(lines("b", "100.00", "200.00"), lines("l", "100.40", "201.00"), spec(tolerance=Decimal("0.50")))
+    (link,) = result.links
+    assert (link.left, link.right, link.difference) == (("b1",), ("l1",), Decimal("0.40"))
+    assert [(item.side, item.id) for item in result.unmatched] == [("left", "b2"), ("right", "l2")]
+
+
+def test_an_exact_answer_comes_before_a_close_one():
+    result = match(lines("b", "100"), lines("l", "100", "100.5"), spec(tolerance=Decimal("1")))
+    assert pairs(result) == [("one_to_one", ("b1",), ("l1",))]
+    assert [(item.id, item.reason) for item in result.unmatched] == [("l2", "no candidate")]
+
+
+def test_two_equally_good_answers_are_never_chosen_between():
+    result = match(lines("b", "100", "100"), lines("l", "100", "100"), spec())
+    assert result.links == () and result.unmatched == ()
+    (group,) = result.ambiguous
+    assert (group.left, group.right) == (("b1", "b2"), ("l1", "l2"))
+    assert "could pair in more than one way" in group.why
+
+
+def test_dates_outside_the_window_do_not_match():
+    bank, ledger = [Line("b1", Decimal("100"), date(2026, 1, 1))], [Line("l1", Decimal("100"), date(2026, 1, 10))]
+    assert match(bank, ledger, spec(days=3)).links == ()
+    assert pairs(match(bank, ledger, spec(days=9))) == [("one_to_one", ("b1",), ("l1",))]
+
+
+def test_keys_keep_accounts_and_currencies_apart():
+    bank = [Line("b1", Decimal("100"), currency="USD"), Line("b2", Decimal("100"), account="A2")]
+    result = match(bank, [Line("l1", Decimal("100"))], spec())
+    assert result.links == () and len(result.unmatched) == 3
+
+
+def test_one_to_many_finds_the_only_set_that_adds_up():
+    result = match(lines("b", "300"), lines("l", "100", "200", "75"), spec())
+    assert pairs(result) == [("one_to_many", ("b1",), ("l1", "l2"))]
+    assert [item.id for item in result.unmatched] == ["l3"]
+
+
+def test_many_to_one_is_the_same_from_the_other_side():
+    result = match(lines("b", "100", "200"), lines("l", "300"), spec())
+    assert pairs(result) == [("many_to_one", ("b1", "b2"), ("l1",))]
+
+
+def test_two_sets_that_add_up_are_ambiguous():
+    result = match(lines("b", "300"), lines("l", "100", "200", "150", "150"), spec())
+    assert result.links == ()
+    (group,) = result.ambiguous
+    assert (group.left, group.right) == (("b1",), ("l1", "l2", "l3", "l4"))
+
+
+def test_answers_that_share_a_record_are_ambiguous_together():
+    result = match(lines("b", "300", "250"), lines("l", "100", "200", "50"), spec())
+    assert result.links == ()
+    (group,) = result.ambiguous
+    assert (group.left, group.right) == (("b1", "b2"), ("l1", "l2", "l3"))
+
+
+def test_groups_match_only_when_asked_and_only_when_totals_agree():
+    bank, ledger = lines("b", "50", "70"), lines("l", "60", "60")
+    assert match(bank, ledger, spec()).links == ()
+    assert pairs(match(bank, ledger, spec(groups=True))) == [("group", ("b1", "b2"), ("l1", "l2"))]
+    assert match(bank, lines("l", "60", "61"), spec(groups=True)).links == ()
+
+
+def test_a_search_too_large_to_finish_says_so():
+    result = match(lines("b", "300"), lines("l", "100", "200", "50"), spec(max_candidates=2))
+    reasons = {item.id: item.reason for item in result.unmatched}
+    assert reasons == {"b1": "search limit", "l1": "no candidate", "l2": "no candidate", "l3": "no candidate"}
+
+
+def test_every_record_is_accounted_for_once_and_order_never_matters():
+    bank = lines("b", "100", "100", "100", "300", "40", "60", "999", "10.10")
+    ledger = lines("l", "100", "100", "200", "100", "100", "5", "10.00")
+    rules = spec(tolerance=Decimal("0.10"), groups=False)
+    result = match(bank, ledger, rules)
+    assert sorted(accounted(result)) == sorted(line.id for line in bank + ledger)
+    shuffled = random.Random(7)
+    for _ in range(5):
+        bank_mixed, ledger_mixed = bank[:], ledger[:]
+        shuffled.shuffle(bank_mixed)
+        shuffled.shuffle(ledger_mixed)
+        again = match(bank_mixed, ledger_mixed, rules)
+        assert canonical_bytes(again.to_canonical()) == canonical_bytes(result.to_canonical())
+
+
+def test_duplicate_ids_and_inexact_amounts_are_refused():
+    with pytest.raises(ValueError):
+        match(lines("b", "1"), [Line("b1", Decimal("1"))], spec())
+    with pytest.raises(TypeError):
+        match([Line("b1", 1.5)], [], spec())
+    with pytest.raises(ValueError):
+        no_dates = Side("bank", key=lambda line: (), amount=lambda line: line.amount)
+        match([], [], MatchSpec("R", "1", left=no_dates, right=side("ledger"), days=2))

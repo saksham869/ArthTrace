@@ -12,6 +12,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install LibreOffice, so the working papers' formula checks run instead of skipping
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-calc
       - name: Install the versions in uv.lock (the golden tests pin the openpyxl version)
         working-directory: engine
         run: pip install uv && uv sync --locked
