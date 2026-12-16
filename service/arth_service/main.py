@@ -2,7 +2,8 @@
 
     POST /cases                      create a case for a client reference and year
     POST /cases/{id}/consent         record consent; runs are refused without it
-    POST /cases/{id}/documents       upload files
+    POST /cases/{id}/documents       upload files; a file the engine cannot read is refused here
+    DELETE /cases/{id}/documents/{n} take a file out of the case
     POST /cases/{id}/runs            run the engine; returns the run
     GET  /runs/{id}                  status, counts, figures and the formula check
     GET  /runs/{id}/exceptions       the exception list, with the CA's decisions
@@ -29,7 +30,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from arth_engine.errors import ArthError, CaseFileError, ConsentMissing, DuplicateDocument
+from arth_engine import registry
+from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, ConsentMissing, DuplicateDocument, UnknownLayout
 from arth_engine.local import DirectoryReader, EventList, SystemClock, check_case_refs, parse_consent, parse_decisions
 from arth_engine.model import CaseInput
 from arth_engine.outputs import write_all
@@ -233,10 +235,29 @@ def create_app(root: Path | None = None) -> FastAPI:
 
     @app.post("/cases/{case_id}/documents")
     async def upload(case_id: str, files: list[UploadFile] = File(...)) -> dict:
+        items = [(upload.filename or "", await upload.read()) for upload in files]
+        for name, blob in items:  # the same detection the run uses, so a bad file never enters the case
+            try:
+                adapter, _ = registry.detect(blob, name)
+            except UnknownLayout as exc:
+                raise HTTPException(
+                    422, f"{name} is not a broker file ArthTrace reads yet (a Zerodha tradebook CSV), so nothing was added"
+                ) from exc
+            except AmbiguousLayout as exc:
+                raise HTTPException(422, str(exc)) from exc
+            if adapter.kind not in ITR3_FNO.inputs:
+                raise HTTPException(422, f"{name} is a {adapter.kind} file, which this workflow does not read")
         try:
-            added = [store.add_document(case_id, upload.filename or "", await upload.read()) for upload in files]
-            return {"case_id": case_id, "added": added}
+            return {"case_id": case_id, "added": store.add_documents(case_id, items)}
         except (NotFound, Conflict) as exc:
+            raise fail(exc) from exc
+
+    @app.delete("/cases/{case_id}/documents/{name}")
+    def remove_document(case_id: str, name: str) -> dict:
+        try:
+            store.remove_document(case_id, name)
+            return store.load_case(case_id)
+        except NotFound as exc:
             raise fail(exc) from exc
 
     @app.post("/cases/{case_id}/runs")

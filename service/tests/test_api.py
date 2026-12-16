@@ -116,3 +116,22 @@ def test_the_data_folder_must_be_outside_the_repository(monkeypatch):
     monkeypatch.setenv(store_module.DATA_ENV, str(REPO / "inside"))
     with pytest.raises(RuntimeError):
         store_module.data_dir()
+
+
+def test_a_file_the_engine_cannot_read_is_refused_at_upload_and_nothing_is_added(client, pack):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    files = [
+        ("files", ("tradebook-EQ-2025-26.csv", (pack / "seeded" / make_pack.EQ_FILE).read_bytes(), "text/csv")),
+        ("files", ("expected.json", (pack / "seeded" / "expected.json").read_bytes(), "application/json")),
+    ]
+    response = client.post(f"/cases/{case_id}/documents", files=files)
+    assert response.status_code == 422 and "expected.json" in response.json()["detail"]
+    assert client.get(f"/cases/{case_id}").json()["documents"] == []
+
+
+def test_a_file_can_be_taken_out_of_a_case(client, pack):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    upload(client, case_id, pack / "clean")
+    case = client.delete(f"/cases/{case_id}/documents/{make_pack.EQ_FILE}").json()
+    assert [document["name"] for document in case["documents"]] == [make_pack.FO_FILE]
+    assert client.delete(f"/cases/{case_id}/documents/{make_pack.EQ_FILE}").status_code == 404

@@ -83,22 +83,38 @@ class Store:
     def save_case(self, case: dict) -> None:
         _write(self.case_folder(case["id"]) / "case.json", case)
 
-    def add_document(self, case_id: str, name: str, blob: bytes) -> dict:
+    def add_documents(self, case_id: str, items: list[tuple[str, bytes]]) -> list[dict]:
+        """Add files all or nothing: every name and hash is checked before any file is written."""
         case = self.load_case(case_id)
-        name = Path(name).name
-        if not _SAFE_NAME.fullmatch(name) or name == "case.json":
-            raise Conflict(f"{name!r} is not a plain file name")
-        sha = hashlib.sha256(blob).hexdigest()
-        for document in case["documents"]:
-            if document["sha256"] == sha:
-                raise Conflict(f"{name} is the same file as {document['name']}; upload it once")
-            if document["name"] == name:
-                raise Conflict(f"a different file named {name} is already in this case")
-        (self.case_folder(case_id) / "documents" / name).write_bytes(blob)
-        entry = {"name": name, "sha256": sha, "size": len(blob)}
-        case["documents"].append(entry)
+        known = list(case["documents"])
+        entries = []
+        for raw_name, blob in items:
+            name = Path(raw_name).name
+            if not _SAFE_NAME.fullmatch(name) or name == "case.json":
+                raise Conflict(f"{name!r} is not a plain file name")
+            sha = hashlib.sha256(blob).hexdigest()
+            for document in known:
+                if document["sha256"] == sha:
+                    raise Conflict(f"{name} is the same file as {document['name']}; upload it once")
+                if document["name"] == name:
+                    raise Conflict(f"a different file named {name} is already in this case")
+            entry = {"name": name, "sha256": sha, "size": len(blob)}
+            known.append(entry)
+            entries.append((entry, blob))
+        folder = self.case_folder(case_id) / "documents"
+        for entry, blob in entries:
+            (folder / entry["name"]).write_bytes(blob)
+        case["documents"] = known
         self.save_case(case)
-        return entry
+        return [entry for entry, _ in entries]
+
+    def remove_document(self, case_id: str, name: str) -> None:
+        case = self.load_case(case_id)
+        if name not in {document["name"] for document in case["documents"]}:
+            raise NotFound(f"no file named {name} in case {case_id}")
+        (self.case_folder(case_id) / "documents" / name).unlink(missing_ok=True)
+        case["documents"] = [document for document in case["documents"] if document["name"] != name]
+        self.save_case(case)
 
     # Runs
 

@@ -18,6 +18,7 @@ export default function NewCase() {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState("");
   const [error, setError] = useState("");
+  const [kase, setKase] = useState<CaseRecord | null>(null);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -28,6 +29,7 @@ export default function NewCase() {
     try {
       setStep("Creating the case");
       const created = await post<CaseRecord>("/cases", { firm_ref: firmRef, case_ref: caseRef, tax_year: taxYear, origin });
+      setKase(created);
       setStep("Recording consent");
       await post(`/cases/${created.id}/consent`, {
         notice_version: noticeVersion,
@@ -55,6 +57,25 @@ export default function NewCase() {
       setError(problem instanceof ApiError ? problem.message : `Could not reach the service at ${API}. Is it running?`);
       setBusy(false);
       setStep("");
+      if (problem instanceof ApiError && caseRef) {
+        // Show what the case already holds, so a wrong file can be taken out.
+        try {
+          const created = await post<CaseRecord>("/cases", { firm_ref: firmRef, case_ref: caseRef, tax_year: taxYear, origin });
+          setKase(created);
+        } catch {
+          // the service is not answering; the error above says so
+        }
+      }
+    }
+  }
+
+  async function remove(name: string) {
+    if (!kase) return;
+    try {
+      setKase(await call<CaseRecord>(`/cases/${kase.id}/documents/${encodeURIComponent(name)}`, { method: "DELETE" }));
+      setError("");
+    } catch (problem) {
+      setError(problem instanceof ApiError ? problem.message : "The file was not removed.");
     }
   }
 
@@ -86,7 +107,10 @@ export default function NewCase() {
           <span>The client consented to this use of their broker statements (purpose: tax working paper).</span>
         </span>
         <label htmlFor="files">Broker files</label>
-        <input id="files" type="file" multiple onChange={(e) => setFiles(e.target.files)} />
+        <span style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          <input id="files" type="file" multiple onChange={(e) => setFiles(e.target.files)} />
+          <span className="meta">Only the broker&apos;s files: today, Zerodha tradebook CSVs.</span>
+        </span>
         <span />
         <span className="row">
           <button type="submit" disabled={busy}>
@@ -95,6 +119,29 @@ export default function NewCase() {
         </span>
       </form>
       {error && <div className="error">{error}</div>}
+      {error && kase && kase.documents.length > 0 && (
+        <div className="panel">
+          <h3>Files already in this case</h3>
+          <table>
+            <tbody>
+              {kase.documents.map((document) => (
+                <tr key={document.sha256}>
+                  <td>
+                    <code>{document.name}</code>
+                  </td>
+                  <td className="num">{document.size.toLocaleString("en-IN")} bytes</td>
+                  <td className="num">
+                    <button className="quiet" type="button" onClick={() => remove(document.name)}>
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="note">Remove any file that is not a broker file, then click Run again.</p>
+        </div>
+      )}
       <p className="note" style={{ marginTop: 24 }}>
         For the demo: choose the two tradebooks in <code>testpack/out/seeded</code> and mark the data as synthetic.
       </p>

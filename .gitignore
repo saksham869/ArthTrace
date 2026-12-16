@@ -15,6 +15,8 @@ dist/
 # Generated: rebuild with testpack/make_pack.py and arth run
 testpack/out/
 runs/
+# ...but the web app's run page is source code, not run output
+!web/app/runs/
 
 # Real client files never live in this repository
 real/
