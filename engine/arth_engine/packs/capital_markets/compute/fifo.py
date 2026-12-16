@@ -22,8 +22,9 @@ from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import date
 
-from ..kernel.canonical import digest
-from ..kernel.ids import value_id
+from arth_engine.kernel.canonical import digest
+from arth_engine.kernel.ids import value_id
+
 from ..model import Leg, Match, OpenPosition, Trade, UnmatchedSale
 
 ID = "PNL-FIFO"

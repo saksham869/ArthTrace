@@ -3,10 +3,11 @@
 import pytest
 from openpyxl import load_workbook
 
-from arth_engine.export import formula_check, workbook
+from arth_engine.export import formula_check
 from arth_engine.kernel.ids import short
 from arth_engine.local import load_case, local_ports
 from arth_engine.packs import ITR3_FNO
+from arth_engine.packs.capital_markets import workbook
 from arth_engine.runner import run
 
 needs_libreoffice = pytest.mark.skipif(formula_check.find_libreoffice() is None, reason="LibreOffice is not installed")
@@ -43,9 +44,9 @@ def _functions(formula: str) -> list[str]:
 def test_trades_tab_names_each_trades_file_and_row_and_marks_the_duplicate(packs, tmp_path):
     result, _ = build(packs / "seeded", tmp_path / "paper.xlsx")
     rows = list(load_workbook(tmp_path / "paper.xlsx")["Trades"].iter_rows(min_row=2, values_only=True))
-    assert len(rows) == len(result.trades)
+    assert len(rows) == len(result.records)
     by_id = {row[0]: row for row in rows}
-    for trade in result.trades:
+    for trade in result.records:
         row = by_id[short(trade.id)]
         assert row[1].startswith("tradebook-") and row[3] == trade.source.row and row[4] == trade.trade_id
     assert sum(1 for row in rows if row[15] == "set aside (E4)") == 1
@@ -63,7 +64,7 @@ def test_libreoffice_recalculates_the_working_paper_to_the_engines_figures(packs
 def test_the_formula_check_fails_a_workbook_that_adds_up_the_wrong_rows(packs, tmp_path):
     result, checkpoints = build(packs / "clean", tmp_path / "paper.xlsx")
     sheets = load_workbook(tmp_path / "paper.xlsx")
-    gross = next(cell for sheet, cell, value in checkpoints if sheet == "BP" and value == result.pnl.totals["fo"]["realised_pnl"])
+    gross = next(cell for sheet, cell, value in checkpoints if sheet == "BP" and value == result.computed.totals["fo"]["realised_pnl"])
     sheets["BP"][gross] = sheets["BP"][gross].value.replace('"fo"', '"equity_intraday"')
     sheets.save(tmp_path / "tampered.xlsx")
     checked = formula_check.check(tmp_path / "tampered.xlsx", checkpoints)

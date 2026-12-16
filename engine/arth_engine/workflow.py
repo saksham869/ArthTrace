@@ -1,0 +1,71 @@
+"""What a workflow pack gives the kernel.
+
+The kernel runs the nine stages and keeps the evidence: intake and consent, raw rows, findings,
+reviewer decisions and the manifest. Everything that depends on the domain comes from the pack:
+the adapters that read its files, the checks that raise its findings, the rules that compute its
+figures, and the files it writes for people. The kernel never imports a pack; the caller picks one
+and hands it to run(). tests/test_architecture.py holds the kernel to that.
+"""
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
+
+from .model import CaseInput, Finding, RawRow
+
+if TYPE_CHECKING:
+    from .export.formula_check import FormulaCheck
+    from .model import RunResult
+
+
+class Adapter(Protocol):
+    """Reads one kind of file: detects it by contents, keeps raw rows, maps them to records."""
+
+    kind: str
+
+    def detect(self, blob: bytes) -> str | None: ...  # the layout it recognises, or None
+
+    def explain(self, blob: bytes) -> str: ...  # why it did not recognise the file
+
+    def parse(self, blob: bytes, layout: str, document_sha256: str, name: str) -> list[RawRow]: ...
+
+    def map(self, rows: list[RawRow], layout: str, name: str) -> list[Any]: ...
+
+
+class Check(Protocol):
+    """Stage 4: reads the records and returns findings. A check never changes a record."""
+
+    ID: str
+    VERSION: str
+
+    def run(self, records: tuple[Any, ...]) -> list[Finding]: ...
+
+
+@dataclass(frozen=True)
+class Computation:
+    """What a pack's compute step hands back to the kernel (stage 6)."""
+
+    result: Any  # the pack's own result, kept on RunResult.computed for its exports
+    groups: dict[str, tuple[Any, ...]]  # record groups the manifest digests, by name
+    totals: dict[str, Any]  # the computed totals, written into the manifest
+    rules: tuple[dict[str, Any], ...]  # each rule's id, version, parameter hash and CA flag
+    findings: tuple[Finding, ...] = ()  # what the computation raises, such as an open position
+    note: str = ""  # one line for the stage log, kept out of the hash
+
+
+@dataclass(frozen=True)
+class WorkflowPack:
+    id: str
+    version: str
+    purpose: str  # the consent purpose every case must carry
+    inputs: tuple[str, ...]  # document kinds this pack reads
+    required: tuple[str, ...]  # kinds that must be present
+    adapters: tuple[Adapter, ...]  # stages 2 and 3: read the files and map rows to records
+    record_group: str  # what the mapped records are called: their manifest group and file name
+    checks: tuple[Check, ...]  # stage 4, run in this order
+    compute: Callable[[tuple[Any, ...], CaseInput], Computation]  # stage 6, on the counted records
+    export: Callable[[RunResult, CaseInput, Path], FormulaCheck]  # the pack's files for people
+    match_note: str = "no matching step in this workflow"  # stage 5, for the stage log
+    classify_note: str = "no classification step in this workflow"  # stage 7, for the stage log

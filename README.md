@@ -8,7 +8,7 @@ This repository holds the engine first. The service, screens and API connect to 
 
 | Path | What it is |
 |---|---|
-| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command |
+| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, checks, rules and working paper, starting with ITR-3 for an F&O trader |
 | `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses |
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
 | `web/` | Thin Next.js screens on the service API (see `web/README.md`) |
@@ -64,7 +64,7 @@ The test pack's `expected.json` carries the P&L and turnover worked out by `make
 
 Put a real download in a folder outside the repo with a `case.json` like the one in `testpack/out/clean/`, then run `arth run` on that folder. If `documents` is left out of `case.json`, every file in the folder is read.
 
-Download the tradebook from Console as CSV; the XLSX export has a different layout. The F&O header row in `engine/arth_engine/adapters/zerodha_tradebook.py` matches the one the open-source project [fo-wrapped](https://github.com/vikaspal1704/fo-wrapped) confirmed against a real Console F&O CSV export in September 2026, and the equity layout is the same without `expiry_date`. If a file is refused, the message names the missing and unexpected columns: add the new layout as a new version rather than loosening the check.
+Download the tradebook from Console as CSV; the XLSX export has a different layout. The F&O header row in `engine/arth_engine/packs/capital_markets/adapters/zerodha_tradebook.py` matches the one the open-source project [fo-wrapped](https://github.com/vikaspal1704/fo-wrapped) confirmed against a real Console F&O CSV export in September 2026, and the equity layout is the same without `expiry_date`. If a file is refused, the message names the missing and unexpected columns: add the new layout as a new version rather than loosening the check.
 
 ## Next
 

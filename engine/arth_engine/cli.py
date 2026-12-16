@@ -57,7 +57,7 @@ def _rupees(value: Decimal) -> str:
 
 
 def _print_pnl(result: RunResult) -> None:
-    pnl = result.pnl
+    pnl = result.computed  # the ITR-3 F&O pack's PnlResult
     if pnl is None:
         return
     totals = pnl.totals
@@ -91,7 +91,7 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
     for document in result.documents:
         rows = rows_per_document.get(document.sha256, 0)
         print(f"  {document.name:<{width}}  {document.layout}  {rows:>4} rows  sha256 {short(document.sha256)}")
-    print(f"Trades: {len(result.trades)}, each tied to its source row")
+    print(f"Trades: {len(result.records)}, each tied to its source row")
     print(f"Findings: {len(result.findings)}")
     for finding in result.findings:
         detail = finding.detail

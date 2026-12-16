@@ -1,6 +1,6 @@
 import pytest
 
-from arth_engine.adapters.zerodha_tradebook import EQ_LAYOUT, FO_LAYOUT, ZerodhaTradebook
+from arth_engine.packs.capital_markets.adapters.zerodha_tradebook import EQ_LAYOUT, FO_LAYOUT, ZerodhaTradebook
 from arth_engine.errors import RowError
 from arth_engine.kernel.ids import document_id
 

@@ -16,7 +16,8 @@ from collections import defaultdict
 from decimal import Decimal
 from typing import Any
 
-from ..kernel.canonical import digest
+from arth_engine.kernel.canonical import digest
+
 from ..model import Match
 from .fifo import DELIVERY, FO, INTRADAY
 

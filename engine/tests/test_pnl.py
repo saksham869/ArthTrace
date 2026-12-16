@@ -2,10 +2,11 @@
 from datetime import date
 from decimal import Decimal
 
-from arth_engine import compute
-from arth_engine.compute.fifo import add_months, is_long_term
+from arth_engine.packs.capital_markets import compute
+from arth_engine.packs.capital_markets.compute.fifo import add_months, is_long_term
 from arth_engine.kernel.canonical import canonical_bytes
-from arth_engine.model import SourceLocation, Trade
+from arth_engine.model import SourceLocation
+from arth_engine.packs.capital_markets.model import Trade
 
 DOC = "d" * 64
 

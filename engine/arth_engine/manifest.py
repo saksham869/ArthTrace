@@ -4,15 +4,19 @@ It holds the engine identity, each check's and rule's version, each input docume
 and layout, the CA's decisions, digests of every record and computed value, the findings, and the
 computed totals (Engine Spec, manifest). It holds no file names and no times, so the same files,
 rules, engine and decisions give the same hash on any machine, from any folder.
+
+The record groups and computed totals come from the pack: its mapped records under the pack's own
+name for them (trades, for ITR-3 F&O), then whatever groups its computation hands back.
 """
 from __future__ import annotations
 
 from typing import Any
 
+from .errors import InvariantBroken
 from .kernel.canonical import digest
-from .model import CaseInput, Document, Finding, PnlResult, RawRow, Trade
-from .packs import WorkflowPack
+from .model import CaseInput, Document, Finding, RawRow
 from .version import engine_identity
+from .workflow import Computation, WorkflowPack
 
 FORMAT = "arthtrace.manifest/0.2"
 
@@ -22,6 +26,15 @@ def _digest_of(records) -> dict[str, Any]:
     return {"count": len(canonical), "digest": digest(canonical)}
 
 
+def _record_groups(pack: WorkflowPack, raw_rows, records, computation: Computation) -> dict[str, Any]:
+    named = {"raw_rows": raw_rows, pack.record_group: records}
+    clash = sorted(set(named) & set(computation.groups))
+    if clash or len(named) < 2:
+        raise InvariantBroken(f"the {pack.id} pack reuses a record group name ({', '.join(clash) or 'raw_rows'})")
+    named.update(computation.groups)
+    return {name: _digest_of(group) for name, group in named.items()}
+
+
 def build(
     *,
     case: CaseInput,
@@ -29,26 +42,20 @@ def build(
     checks: list[dict[str, str]],
     documents: tuple[Document, ...],
     raw_rows: tuple[RawRow, ...],
-    trades: tuple[Trade, ...],
+    records: tuple[Any, ...],
     findings: tuple[Finding, ...],
-    pnl: PnlResult,
+    computation: Computation,
 ) -> tuple[dict[str, Any], str]:
     body = {
         "format": FORMAT,
         "engine": engine_identity(),
         "pack": {"id": pack.id, "version": pack.version},
         "case": {"firm_ref": case.firm_ref, "case_ref": case.case_ref, "tax_year": case.tax_year},
-        "rules": sorted(pnl.rules, key=lambda rule: rule["id"]),
+        "rules": sorted(computation.rules, key=lambda rule: rule["id"]),
         "checks": sorted(checks, key=lambda check: check["id"]),
         "inputs": sorted((document.manifest_entry() for document in documents), key=lambda entry: entry["sha256"]),
-        "records": {
-            "raw_rows": _digest_of(raw_rows),
-            "trades": _digest_of(trades),
-            "pnl_matches": _digest_of(pnl.matches),
-            "open_positions": _digest_of(pnl.open_positions),
-            "unmatched_sales": _digest_of(pnl.unmatched_sales),
-        },
-        "computed": pnl.totals,
+        "records": _record_groups(pack, raw_rows, records, computation),
+        "computed": computation.totals,
         "findings": sorted((finding.to_canonical() for finding in findings), key=lambda item: item["id"]),
         "decisions": sorted(  # the CA's review decisions, which count as inputs
             (decision.to_canonical() for decision in case.decisions), key=lambda item: item["exception_id"]

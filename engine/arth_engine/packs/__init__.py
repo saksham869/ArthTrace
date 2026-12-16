@@ -1,23 +1,14 @@
-"""Workflow packs: which inputs, checks and outputs a workflow uses.
+"""Workflow packs: each workflow's adapters, checks, rules and files for people.
 
-For the January demo a pack is a Python constant. The YAML loader comes after 9 January; run()
-already takes the pack as an argument, so nothing else changes when it arrives.
+A pack is a WorkflowPack (arth_engine/workflow.py), a Python constant that a caller hands to run().
+Packs may import the kernel; the kernel never imports a pack.
+
+    capital_markets/  broker trades: the tradebook adapter, R2, FIFO and turnover, the ITR-3 workbook
+    itr3_fno.py       ITR-3 for a trader with equity and F&O activity, wired from capital_markets
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
-
-
-@dataclass(frozen=True)
-class WorkflowPack:
-    id: str
-    version: str
-    purpose: str  # the consent purpose every case must carry
-    inputs: tuple[str, ...]  # document kinds this pack reads
-    required: tuple[str, ...]  # kinds that must be present
-    checks: tuple[str, ...]  # check IDs, run in this order
-
-
-from .itr3_fno import ITR3_FNO  # noqa: E402
+from ..workflow import WorkflowPack
+from .itr3_fno import ITR3_FNO
 
 __all__ = ["WorkflowPack", "ITR3_FNO"]

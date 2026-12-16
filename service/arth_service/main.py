@@ -238,7 +238,7 @@ def create_app(root: Path | None = None) -> FastAPI:
         items = [(upload.filename or "", await upload.read()) for upload in files]
         for name, blob in items:  # the same detection the run uses, so a bad file never enters the case
             try:
-                adapter, _ = registry.detect(blob, name)
+                adapter, _ = registry.detect(blob, name, ITR3_FNO.adapters)
             except UnknownLayout as exc:
                 raise HTTPException(
                     422, f"{name} is not a broker file ArthTrace reads yet (a Zerodha tradebook CSV), so nothing was added"

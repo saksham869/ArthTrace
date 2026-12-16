@@ -1,20 +1,21 @@
 """run(): the nine stages, in order.
 
 Pure: the same case, pack, rule versions and engine version give the same result. Each stage reads
-only what earlier stages produced and never edits it. Built so far: intake, parse, standardise,
-validate, compute (FIFO P&L and ICAI turnover), classify and export. Match arrives with the contract
-notes in week 2, and review with the CA's decisions in week 4.
+only what earlier stages produced and never edits it. The kernel runs the stages and keeps the
+evidence; the pack supplies the adapters, checks, computation and exports (workflow.py), and this
+module calls only what the pack declares. Match and review gain their own steps as packs need them.
 """
 from __future__ import annotations
 
-from . import compute
+from typing import Any
+
 from . import manifest as manifest_module
 from . import registry
 from .errors import ConsentMissing, DuplicateDocument, InputNotUsed, InvariantBroken, MissingInput
 from .kernel.ids import document_id, short
-from .model import CaseInput, Document, Finding, RawRow, RunResult, Trade, excluded_trade_ids
-from .packs import WorkflowPack
+from .model import CaseInput, Document, Finding, RawRow, RunResult, excluded_record_ids
 from .ports import Ports
+from .workflow import WorkflowPack
 
 STAGES = ("intake", "parse", "standardise", "validate", "match", "compute", "classify", "review", "export")
 
@@ -29,12 +30,12 @@ def _consent_gate(case: CaseInput, pack: WorkflowPack) -> None:
         raise ConsentMissing(f"case {case.case_ref}: consent does not cover the purpose {pack.purpose!r}")
 
 
-def _check_sources(trades: tuple[Trade, ...], raw_rows: tuple[RawRow, ...]) -> None:
+def _check_sources(records: tuple[Any, ...], raw_rows: tuple[RawRow, ...]) -> None:
     raw_by_id = {row.id: row for row in raw_rows}
-    for trade in trades:
-        row = raw_by_id.get(trade.raw_row_id)
-        if row is None or row.source != trade.source:
-            raise InvariantBroken(f"trade {short(trade.id)} has no source row; the run is stopped")
+    for record in records:
+        row = raw_by_id.get(record.raw_row_id)
+        if row is None or row.source != record.source:
+            raise InvariantBroken(f"record {short(record.id)} has no source row; the run is stopped")
 
 
 def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
@@ -59,7 +60,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     raw_rows: list[RawRow] = []
     parsed = []
     for ref, blob, sha in received:
-        adapter, layout = registry.detect(blob, ref)
+        adapter, layout = registry.detect(blob, ref, pack.adapters)
         if adapter.kind not in pack.inputs:
             raise InputNotUsed(f"{ref} is a {adapter.kind} file, which the {pack.id} workflow does not read")
         rows = adapter.parse(blob, layout, sha, ref)
@@ -71,41 +72,35 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         raise MissingInput(f"the {pack.id} workflow needs {', '.join(missing)}, and none was supplied")
     stages.append(("parse", f"{len(raw_rows)} raw rows from {len(documents)} documents"))
 
-    # 3. Standardise: raw rows become canonical records, each tied to its source row.
-    trades: list[Trade] = []
+    # 3. Standardise: raw rows become the pack's records, each tied to its source row.
+    records: list[Any] = []
     for adapter, layout, ref, rows in parsed:
-        trades.extend(adapter.map(rows, layout, ref))
-    trades_t, raw_rows_t = tuple(trades), tuple(raw_rows)
-    _check_sources(trades_t, raw_rows_t)
-    stages.append(("standardise", f"{len(trades_t)} trades, each tied to its source row"))
+        records.extend(adapter.map(rows, layout, ref))
+    records_t, raw_rows_t = tuple(records), tuple(raw_rows)
+    _check_sources(records_t, raw_rows_t)
+    stages.append(("standardise", f"{len(records_t)} {pack.record_group}, each tied to its source row"))
 
-    # 4. Validate: each file checked on its own.
+    # 4. Validate: the pack's checks, in order.
     findings: list[Finding] = []
     checks_run: list[dict[str, str]] = []
-    for check_id in pack.checks:
-        check = registry.CHECKS[check_id]
-        findings.extend(check.run(trades_t))
+    for check in pack.checks:
+        findings.extend(check.run(records_t))
         checks_run.append({"id": check.ID, "version": check.VERSION})
-    stages.append(("validate", f"{len(findings)} findings from {', '.join(pack.checks) or 'no checks'}"))
+    names = ", ".join(check.ID for check in pack.checks) or "no checks"
+    stages.append(("validate", f"{len(findings)} findings from {names}"))
 
-    # 5. Match: R1 and R8 against the contract notes, from week 2.
-    stages.append(("match", "week 2: R1 and R8 against contract notes"))
+    # 5. Match: no matching step yet; the pack says what will come.
+    stages.append(("match", pack.match_note))
 
-    # 6. Compute: FIFO P&L, open positions and ICAI turnover, on the trades that count.
-    excluded = excluded_trade_ids(findings)
-    counted = tuple(trade for trade in trades_t if trade.id not in excluded)
-    pnl = compute.run(counted, case.tax_year)
-    findings.extend(compute.findings(pnl))
-    stages.append(
-        (
-            "compute",
-            f"{len(pnl.matches)} closed quantities, {len(pnl.open_positions)} positions open, "
-            f"{len(pnl.unmatched_sales)} sales with no purchase in the files",
-        )
-    )
+    # 6. Compute: the pack's rules, on the records that count.
+    excluded = excluded_record_ids(findings)
+    counted = tuple(record for record in records_t if record.id not in excluded)
+    computation = pack.compute(counted, case)
+    findings.extend(computation.findings)
+    stages.append(("compute", computation.note))
 
-    # 7. Classify: each closed quantity already sits in its default bucket; findings carry their type.
-    stages.append(("classify", "F&O as non-speculative business, same-day equity as speculative, delivery as capital gains"))
+    # 7 and 8. Classify, then review: the pack's classification note, then the CA's decisions.
+    stages.append(("classify", pack.classify_note))
     stages.append(("review", f"{len(case.decisions)} CA decisions recorded; they enter the manifest as inputs"))
 
     # 9. Export: the manifest. Files are written by the caller.
@@ -117,9 +112,9 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         checks=checks_run,
         documents=documents_t,
         raw_rows=raw_rows_t,
-        trades=trades_t,
+        records=records_t,
         findings=findings_t,
-        pnl=pnl,
+        computation=computation,
     )
     stages.append(("export", f"manifest {short(sha)}"))
 
@@ -140,7 +135,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
             "case_ref": case.case_ref,
             "pack": pack.id,
             "documents": len(documents_t),
-            "trades": len(trades_t),
+            pack.record_group: len(records_t),
             "findings": len(findings_t),
             "manifest_sha256": sha,
             "at": ports.clock.now(),
@@ -150,10 +145,11 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     return RunResult(
         documents=documents_t,
         raw_rows=raw_rows_t,
-        trades=trades_t,
+        records=records_t,
         findings=findings_t,
         manifest=body,
         manifest_sha256=sha,
         stages=tuple(stages),
-        pnl=pnl,
+        pack=pack,
+        computed=computation.result,
     )

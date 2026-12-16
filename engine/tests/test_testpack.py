@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import make_pack
 
-from arth_engine.kernel.keys import parse_derivative_symbol
+from arth_engine.packs.capital_markets.keys import parse_derivative_symbol
 
 
 def tradebook(packs, name: str, case: str = "clean") -> list[dict]:

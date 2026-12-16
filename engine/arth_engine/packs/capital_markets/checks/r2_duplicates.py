@@ -7,8 +7,10 @@ high severity. Week 2 extends R2 to the contract notes.
 """
 from __future__ import annotations
 
-from ..kernel.ids import finding_id
-from ..model import Finding, Trade
+from arth_engine.kernel.ids import finding_id
+from arth_engine.model import Finding
+
+from ..model import Trade
 
 ID = "R2"
 VERSION = "0.1.0"

@@ -1,5 +1,6 @@
 import json
 import shutil
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -7,7 +8,7 @@ import make_pack
 import pytest
 
 from arth_engine import cli
-from arth_engine.errors import CaseFileError, ConsentMissing, DuplicateDocument, UnknownLayout
+from arth_engine.errors import CaseFileError, ConsentMissing, DuplicateDocument, InvariantBroken, UnknownLayout
 from arth_engine.local import load_case, local_ports
 from arth_engine.packs import ITR3_FNO
 from arth_engine.runner import run
@@ -59,8 +60,8 @@ def test_every_trade_walks_back_to_its_source_row(packs):
     result = run_case(packs / "clean")
     raw_by_id = {row.id: row for row in result.raw_rows}
     names = {document.sha256: document.name for document in result.documents}
-    assert len(result.trades) == len(result.raw_rows) > 100
-    for trade in result.trades:
+    assert len(result.records) == len(result.raw_rows) > 100
+    for trade in result.records:
         raw = raw_by_id[trade.raw_row_id]
         assert raw.source == trade.source
         assert trade.source.document_sha256 in names
@@ -73,7 +74,7 @@ def test_trades_and_expiries_fall_on_trading_days(packs):
     from datetime import date
 
     result = run_case(packs / "clean")
-    for trade in result.trades:
+    for trade in result.records:
         for text in filter(None, (trade.trade_date, trade.expiry_date)):
             day = date.fromisoformat(text)
             assert day.weekday() < 5 and day not in make_pack.HOLIDAYS, f"{text} is not a trading day"
@@ -102,7 +103,7 @@ def test_seeded_pack_raises_e4_for_the_planted_duplicate(packs):
     assert finding.detail["rows"] == planted["lines"]
     assert finding.detail["trade_id"] == planted["trade_id"]
     assert finding.severity == "medium"
-    assert len(result.counted_trades) == len(result.trades) - 1
+    assert len(result.counted_records) == len(result.records) - 1
 
 
 def test_seeded_pack_lists_all_six_planted_problems(packs):
@@ -115,7 +116,7 @@ def test_seeded_pack_lists_all_six_planted_problems(packs):
 
 def assert_pnl_matches_expected(case_dir: Path) -> None:
     expected = json.loads((case_dir / "expected.json").read_text(encoding="utf-8"))["pnl"]
-    totals = run_case(case_dir).pnl.totals
+    totals = run_case(case_dir).computed.totals
     assert set(totals) == set(expected)
     for bucket, figures in expected.items():
         for name, value in figures.items():
@@ -128,11 +129,11 @@ def test_clean_pack_pnl_and_turnover_equal_the_generators_own_figures(packs):
 
 def test_seeded_pack_counts_the_duplicate_row_once_in_pnl(packs):
     assert_pnl_matches_expected(packs / "seeded")
-    assert run_case(packs / "seeded").pnl.totals == run_case(packs / "clean").pnl.totals
+    assert run_case(packs / "seeded").computed.totals == run_case(packs / "clean").computed.totals
 
 
 def test_clean_pack_leaves_nothing_open_and_no_sale_without_a_purchase(packs):
-    pnl = run_case(packs / "clean").pnl
+    pnl = run_case(packs / "clean").computed
     assert pnl.open_positions == () and pnl.unmatched_sales == ()
     assert {match.bucket for match in pnl.matches} == {"fo", "equity_intraday", "equity_delivery"}
 
@@ -144,6 +145,33 @@ def test_manifest_carries_the_rules_and_the_totals(packs):
     assert all(len(rule["params_sha256"]) == 64 and rule["ca_confirmed"] is False for rule in manifest["rules"])
     assert manifest["records"]["pnl_matches"]["count"] > 0
     assert set(manifest["computed"]) == {"fo", "equity_intraday", "equity_delivery"}
+
+
+# The kernel runs only what the pack declares (shared-engine plan, step 2)
+
+
+def test_a_pack_without_r2_runs_no_duplicate_check(packs):
+    no_checks = replace(ITR3_FNO, checks=())
+    result = run(load_case(packs / "seeded"), no_checks, local_ports(packs / "seeded"))
+    assert result.manifest["checks"] == []
+    assert len(result.counted_records) == len(result.records)  # nothing set aside, so the copy counts twice
+    # The extra copy is left open at year end, so E13 replaces the E4 that R2 would have raised.
+    assert [finding.code for finding in result.findings] == ["E13"]
+    assert len(result.computed.open_positions) == 1
+
+
+def test_a_pack_cannot_reuse_a_kernel_record_group_name(packs):
+    clashing = replace(ITR3_FNO, record_group="raw_rows")
+    with pytest.raises(InvariantBroken):
+        run(load_case(packs / "clean"), clashing, local_ports(packs / "clean"))
+
+
+def test_a_computation_cannot_reuse_the_records_group_name(packs):
+    def compute(trades, case):
+        return replace(ITR3_FNO.compute(trades, case), groups={"trades": ()})
+
+    with pytest.raises(InvariantBroken):
+        run(load_case(packs / "clean"), replace(ITR3_FNO, compute=compute), local_ports(packs / "clean"))
 
 
 # The run stops, and says why

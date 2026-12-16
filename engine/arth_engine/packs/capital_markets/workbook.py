@@ -20,10 +20,11 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from ..compute.fifo import DELIVERY, FO, INTRADAY
-from ..kernel.ids import short
-from ..model import RunResult
-from ..version import CODE_DIGEST, ENGINE_VERSION
+from arth_engine.kernel.ids import short
+from arth_engine.model import RunResult
+from arth_engine.version import CODE_DIGEST, ENGINE_VERSION
+
+from .compute.fifo import DELIVERY, FO, INTRADAY
 
 FONT = "Arial"
 MONEY = "#,##0.00;-#,##0.00;0.00"
@@ -81,14 +82,14 @@ def _contract(match) -> str:
 def write(
     result: RunResult, firm_ref: str, case_ref: str, tax_year: str, path: Path, decisions: tuple = ()
 ) -> list[Checkpoint]:
-    assert result.pnl is not None
-    pnl = result.pnl
+    assert result.computed is not None
+    pnl = result.computed
     totals = pnl.totals
     checkpoints: list[Checkpoint] = []
     names = {document.sha256: document.name for document in result.documents}
-    excluded = result.excluded_trade_ids
+    excluded = result.excluded_record_ids
     # Rows join on the first 12 characters of an ID, so those must be unique in this run.
-    shown = [short(trade.id) for trade in result.trades] + [short(match.id) for match in pnl.matches]
+    shown = [short(trade.id) for trade in result.records] + [short(match.id) for match in pnl.matches]
     if len(set(shown)) != len(shown):
         raise ValueError("two records share the first 12 characters of their IDs; the workbook cannot join them")
 
@@ -113,7 +114,7 @@ def write(
     # Trades: every row read from the files, with where it came from.
     trades.row(["Record ID", "Source file", "Page", "Row", "Trade ID", "Order ID", "Date", "Time", "Symbol",
                 "Instrument key", "Segment", "Side", "Quantity", "Price", "Expiry", "Counted"], header=True)
-    for trade in sorted(result.trades, key=lambda t: (t.source.document_sha256, t.source.page or 0, t.source.row)):
+    for trade in sorted(result.records, key=lambda t: (t.source.document_sha256, t.source.page or 0, t.source.row)):
         trades.row(
             [short(trade.id), names.get(trade.source.document_sha256, ""), trade.source.page, trade.source.row,
              trade.trade_id, trade.order_id, _day(trade.trade_date), trade.trade_time[11:19], trade.symbol,
