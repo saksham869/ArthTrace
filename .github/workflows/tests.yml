@@ -7,13 +7,12 @@ on:
 jobs:
   engine:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install LibreOffice, so the working papers' formula checks run instead of skipping
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libreoffice-calc
       - name: Install the versions in uv.lock (the golden tests pin the openpyxl version)
         working-directory: engine
         run: pip install uv && uv sync --locked
@@ -21,8 +20,33 @@ jobs:
         working-directory: engine
         run: uv run --locked pytest -q
 
+  formula-check:
+    # The working papers recalculated in LibreOffice, in their own job so the engine job stays fast.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install LibreOffice without its desktop parts, skipping the slow manual-page rebuild
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libreoffice-calc-nogui
+          soffice --version
+      - name: Install the versions in uv.lock
+        working-directory: engine
+        run: pip install uv && uv sync --locked
+      - name: Recalculate every working paper in LibreOffice and compare it with the engine's figures
+        working-directory: engine
+        env:
+          ARTH_REQUIRE_LIBREOFFICE: "1"
+        run: uv run --locked pytest -q -rs tests/test_workbook.py tests/test_fsi_dividends.py
+
   service:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -37,6 +61,7 @@ jobs:
 
   web:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

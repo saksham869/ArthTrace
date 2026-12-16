@@ -57,3 +57,7 @@ class InvariantBroken(ArthError):
 
 class RateMissing(ArthError):
     """No exchange rate for the date a rule asks for, and the rule allows no other."""
+
+
+class RuleMissing(ArthError):
+    """No version of a rule applies to the jurisdiction and date: its law has not been checked."""

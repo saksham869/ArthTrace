@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 
+from arth_engine.errors import RuleMissing
 from arth_engine.kernel import fx
 from arth_engine.kernel.money import Money
 from arth_engine.packs.india_tax.fx import RATE_KIND, basis, convert, rule, specified_date
@@ -65,7 +66,17 @@ def test_year_end_income_uses_the_rate_for_31_march():
     assert interest.converted == Money(Decimal("3320"), "INR")
 
 
-def test_the_rule_is_versioned_and_awaits_ca_confirmation():
-    described = rule()
-    assert (described["id"], described["version"], described["ca_confirmed"]) == ("FX-SBI-TT", "0.1.0", False)
-    assert len(described["params_sha256"]) == 64
+def test_the_rule_is_versioned_by_law_and_awaits_ca_confirmation():
+    old, new = rule("2025-26"), rule("2026-27")
+    assert (old["id"], old["version"], old["ca_confirmed"], old["jurisdiction"]) == ("FX-SBI-TT", "0.1.0", False, "IN")
+    assert (old["applies_from"], old["applies_to"]) == ("2025-04-01", "2026-03-31")
+    assert (new["applies_from"], new["applies_to"]) == ("2026-04-01", None)
+    assert (old["basis"], new["basis"]) == ("rule 115, Income-tax Rules 1962", "rule 206, Income-tax Rules 2026")
+    assert old["params_sha256"] != new["params_sha256"]
+
+
+def test_a_tax_year_whose_law_was_not_checked_is_refused():
+    rates = fx.read_rates(RATES, "sbi-tt.csv", quote="INR", kind=RATE_KIND)
+    with pytest.raises(RuleMissing):
+        forty = Money(Decimal("40"), "USD")
+        convert(forty, income="dividend", event=date(2025, 1, 10), tax_year="2024-25", table=rates)

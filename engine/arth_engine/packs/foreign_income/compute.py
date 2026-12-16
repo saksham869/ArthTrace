@@ -14,9 +14,9 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from arth_engine.errors import RowError
-from arth_engine.kernel.canonical import digest
 from arth_engine.kernel.fx import Conversion, RateTable
 from arth_engine.kernel.ids import short
+from arth_engine.kernel.rules import RuleBook, RuleVersion
 
 from ..india_tax import fx as india_fx
 from .model import Dividend
@@ -33,9 +33,25 @@ PARAMS = {
 }
 
 
-def rule() -> dict:
-    # No CA has confirmed this rule yet, so every value it makes is labelled that way.
-    return {"id": ID, "version": VERSION, "params_sha256": digest(PARAMS), "ca_confirmed": False}
+# No CA has confirmed this rule yet, so every value it makes is labelled that way.
+RULES = RuleBook(
+    [
+        RuleVersion(
+            id=ID,
+            version=VERSION,
+            jurisdiction="IN",
+            applies_from=date(2025, 4, 1),
+            applies_to=None,
+            basis="Schedule FSI of the income-tax return: income from outside India, by source country",
+            params=PARAMS,
+        )
+    ]
+)
+
+
+def rule(tax_year: str) -> dict:
+    start, _ = india_fx.tax_year_bounds(tax_year)
+    return RULES.pick(ID, "IN", start).manifest_entry()
 
 
 def rupees(conversion: Conversion) -> Decimal:
@@ -85,4 +101,4 @@ def run(dividends: tuple[Dividend, ...], tax_year: str, rates: RateTable) -> Div
             "rates_from_an_earlier_date": sum(1 for _, conversion in lines if conversion.note),
         }
     }
-    return DividendIncome(lines=tuple(lines), totals=totals, rules=(india_fx.rule(), rule()))
+    return DividendIncome(lines=tuple(lines), totals=totals, rules=(india_fx.rule(tax_year), rule(tax_year)))

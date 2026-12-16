@@ -24,6 +24,9 @@ the same by analogy, writes both dates and a note on the conversion, and stays u
 CA confirms the method.
 
 Checked against the Income Tax Department's pages for rules 115, 206 and 207 on 17 December 2026.
+The two laws are two versions in a rule book (kernel/rules.py), picked by the tax year's first day.
+The engine applies rule 115 from tax year 2025-26, the first year it has been checked for; an earlier
+year is refused until its law is checked and added.
 """
 from __future__ import annotations
 
@@ -32,8 +35,8 @@ from collections.abc import Iterable
 from datetime import date, timedelta
 
 from arth_engine.kernel import fx
-from arth_engine.kernel.canonical import digest
 from arth_engine.kernel.money import Money
+from arth_engine.kernel.rules import RuleBook, RuleVersion
 
 ID = "FX-SBI-TT"
 VERSION = "0.1.0"
@@ -48,15 +51,43 @@ PARAMS = {
     "month_before": {income: "last day of the month before the month of the event" for income in MONTH_BEFORE},
     "year_end": {income: "last day of the tax year" for income in YEAR_END},
     "no_rate_published": "the last rate published before the specified date, by analogy with rule 207",
-    "law": {"to_2025_26": "rule 115, Income-tax Rules 1962", "from_2026_27": "rule 206, Income-tax Rules 2026"},
 }
+
+# No CA has confirmed either version yet, so every conversion they make is labelled that way.
+RULES = RuleBook(
+    [
+        RuleVersion(
+            id=ID,
+            version=VERSION,
+            jurisdiction="IN",
+            applies_from=date(2025, 4, 1),
+            applies_to=date(2026, 3, 31),
+            basis="rule 115, Income-tax Rules 1962",
+            params={**PARAMS, "law": "rule 115, Income-tax Rules 1962"},
+        ),
+        RuleVersion(
+            id=ID,
+            version=VERSION,
+            jurisdiction="IN",
+            applies_from=date(2026, 4, 1),
+            applies_to=None,
+            basis="rule 206, Income-tax Rules 2026",
+            params={**PARAMS, "law": "rule 206, Income-tax Rules 2026"},
+        ),
+    ]
+)
 
 _TAX_YEAR = re.compile(r"(\d{4})-(\d{2})")
 
 
-def rule() -> dict:
-    # No CA has confirmed this rule yet, so every conversion it makes is labelled that way.
-    return {"id": ID, "version": VERSION, "params_sha256": digest(PARAMS), "ca_confirmed": False}
+def version_for(tax_year: str) -> RuleVersion:
+    """The version of FX-SBI-TT whose law governs the tax year."""
+    start, _ = tax_year_bounds(tax_year)
+    return RULES.pick(ID, "IN", start)
+
+
+def rule(tax_year: str) -> dict:
+    return version_for(tax_year).manifest_entry()
 
 
 def tax_year_bounds(tax_year: str) -> tuple[date, date]:
@@ -69,8 +100,7 @@ def tax_year_bounds(tax_year: str) -> tuple[date, date]:
 
 
 def basis(tax_year: str) -> str:
-    start, _ = tax_year_bounds(tax_year)
-    return PARAMS["law"]["to_2025_26"] if start.year <= 2025 else PARAMS["law"]["from_2026_27"]
+    return version_for(tax_year).basis
 
 
 def specified_date(income: str, event: date, tax_year: str) -> date:
@@ -89,15 +119,16 @@ def specified_date(income: str, event: date, tax_year: str) -> date:
 def convert(
     amount: Money, *, income: str, event: date, tax_year: str, table: fx.RateTable, inputs: Iterable[str] = ()
 ) -> fx.Conversion:
+    chosen = version_for(tax_year)
     return fx.convert(
         amount,
         into=INTO,
         specified=specified_date(income, event, tax_year),
         table=table,
         kind=RATE_KIND,
-        rule_id=ID,
-        rule_version=VERSION,
-        basis=basis(tax_year),
+        rule_id=chosen.id,
+        rule_version=chosen.version,
+        basis=chosen.basis,
         inputs=inputs,
         last_published=True,
     )
