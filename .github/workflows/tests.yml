@@ -12,12 +12,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install
+      - name: Install the versions in uv.lock (the golden tests pin the openpyxl version)
         working-directory: engine
-        run: pip install -e . pytest
+        run: pip install uv && uv sync --locked
       - name: Test on the test pack only (never client files)
         working-directory: engine
-        run: pytest -q
+        run: uv run --locked pytest -q
 
   service:
     runs-on: ubuntu-latest
