@@ -53,3 +53,7 @@ class RowError(ArthError):
 
 class InvariantBroken(ArthError):
     """A record with no source, or a value with no inputs."""
+
+
+class RateMissing(ArthError):
+    """No exchange rate for the date a rule asks for, and the rule allows no other."""
