@@ -4,18 +4,22 @@
                                         run a case; write its records, findings, figures and manifest
     arth verify CASE_DIR OUT_DIR        recompute a stored manifest's hash, then re-run and compare
     arth show OUT_DIR ID                walk a record (or raw row) back to its file and row, or PDF page and line
+    arth unlock LOCKED.pdf COPY.pdf     write an unlocked copy of a password-protected PDF; the password is
+                                        typed at a prompt, used once and kept nowhere
 """
 from __future__ import annotations
 
 import argparse
 import json
+import getpass
 import sys
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .errors import ArthError
 from .outputs import write_all, write_json, write_jsonl
-from .kernel.ids import short
+from .kernel import pdf
+from .kernel.ids import document_id, short
 from .local import load_case, local_ports
 from .manifest import differences, integrity_holds
 from .model import RunResult
@@ -240,6 +244,21 @@ def _command_show(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_unlock(args: argparse.Namespace) -> int:
+    """An unlocked copy of a locked PDF, for a case folder. The password is typed at a prompt, not
+    given as an argument, so it stays out of the shell's history; it is used once and kept nowhere."""
+    if args.copy.exists():
+        raise ArthError(f"{args.copy} already exists; give the copy a new name. Nothing was written")
+    blob = args.locked.read_bytes()
+    if not pdf.is_locked(blob):
+        raise ArthError(f"{args.locked} needs no password; use it as it is")
+    copy = pdf.unlock(blob, getpass.getpass(f"Password for {args.locked.name}: "))
+    args.copy.write_bytes(copy)
+    print(f"Wrote {args.copy}, an unlocked copy of {args.locked} (sha256 {short(document_id(blob))})")
+    print(f"  The copy's sha256 is {short(document_id(copy))}; the password was not kept.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="arth", description="ArthTrace engine")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -257,8 +276,12 @@ def main(argv: list[str] | None = None) -> int:
     show_parser.add_argument("out_dir", type=Path)
     show_parser.add_argument("id", help="the first 6 or more characters of a record or raw-row ID")
 
+    unlock_parser = commands.add_parser("unlock", help="write an unlocked copy of a password-protected PDF")
+    unlock_parser.add_argument("locked", type=Path, help="the password-protected PDF")
+    unlock_parser.add_argument("copy", type=Path, help="where to write the unlocked copy (a new file)")
+
     args = parser.parse_args(argv)
-    handlers = {"run": _command_run, "verify": _command_verify, "show": _command_show}
+    handlers = {"run": _command_run, "verify": _command_verify, "show": _command_show, "unlock": _command_unlock}
     try:
         return handlers[args.command](args)
     except ArthError as exc:

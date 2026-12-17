@@ -8,11 +8,14 @@ case, a table under a header row that may repeat on every page.
 Refused, with the reason: a file that is not a PDF; a PDF that needs a password to open; a PDF with
 no text on any page (a scan: ArthTrace does no OCR); more than MAX_PAGES pages; and a file the PDF
 parser cannot read. Text drawn at an angle, such as a watermark, is left out and counted per page,
-and a character drawn again over itself (a common way to fake bold) is kept once.
+and a character drawn again over itself (a common way to fake bold) is kept once. unlock() turns a
+password-protected PDF into an unlocked copy: the password is used once, in memory, and kept
+nowhere, so a run never needs it.
 
 Only the characters and their positions come from the parser (pdfminer.six). Lines and columns are
 built here, so they do not depend on the parser's layout guesses. The same bytes give the same text,
-with positions rounded to a hundredth of a point.
+with positions rounded to a hundredth of a point. Unlocking uses pypdf, and the same file and
+password always give the same copy.
 """
 from __future__ import annotations
 
@@ -31,7 +34,7 @@ from ..errors import ArthError
 MAX_PAGES = 500
 WORD_GAP = 0.2  # a gap wider than this share of the font size between two characters reads as a space
 COLUMN_GAP = 1.0  # a gap wider than this share of the font size, spaces aside, separates two columns
-LOCKED = "the PDF is password-protected; save a copy without the password and upload that"
+LOCKED = "the PDF is password-protected: give its password when you upload it, or unlock a copy with arth unlock"
 SCANNED = "the PDF has no text, only pictures (a scan?); ArthTrace does not read scans"
 
 
@@ -186,6 +189,50 @@ def table(text: PdfText, titles: Sequence[str], *, end: re.Pattern[str], skip: r
 
 def is_pdf(blob: bytes) -> bool:
     return b"%PDF-" in blob[:1024]
+
+
+def is_locked(blob: bytes) -> bool:
+    """True for a PDF that opens only with a password. A PDF that limits printing or copying but opens
+    without one is not locked: it is read as it is."""
+    if not is_pdf(blob):
+        return False
+    from pdfminer.pdfdocument import PDFDocument, PDFPasswordIncorrect
+    from pdfminer.pdfparser import PDFParser
+
+    try:
+        PDFDocument(PDFParser(io.BytesIO(blob)))
+    except PDFPasswordIncorrect:
+        return True
+    except Exception:  # unreadable for another reason, which read() reports
+        return False
+    return False
+
+
+def unlock(blob: bytes, password: str) -> bytes:
+    """An unlocked copy of a password-protected PDF: the same pages and text, no password. The
+    password opens the file here, in memory, and is kept nowhere. Either of the file's passwords
+    works; a wrong one, or a file that needs none, is refused."""
+    if not is_locked(blob):
+        raise PdfRefused("the PDF needs no password" if is_pdf(blob) else "not a PDF file")
+    from pypdf import PasswordType, PdfReader, PdfWriter
+    from pypdf.errors import WrongPasswordError
+
+    try:
+        reader = PdfReader(io.BytesIO(blob))
+        if reader.decrypt(password) == PasswordType.NOT_DECRYPTED:
+            raise PdfRefused("the password does not open this PDF")
+        out = io.BytesIO()
+        PdfWriter(clone_from=reader).write(out)
+    except PdfRefused:
+        raise
+    except WrongPasswordError as exc:
+        raise PdfRefused("the password does not open this PDF") from exc
+    except Exception as exc:  # pypdf raises many kinds of error; each means no copy was made
+        raise PdfRefused(f"the PDF cannot be unlocked ({type(exc).__name__})") from exc
+    unlocked = out.getvalue()
+    if is_locked(unlocked):  # never hand back a copy that still needs the password
+        raise PdfRefused("the PDF cannot be unlocked")
+    return unlocked
 
 
 # Detection and parsing read the same file more than once, so the last few texts are kept, by the

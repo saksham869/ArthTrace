@@ -3,7 +3,9 @@
     GET  /workflows                  the workflows this engine runs, what they read and need
     POST /cases                      create a case for a client reference, year and workflow
     POST /cases/{id}/consent         record consent; runs are refused without it
-    POST /cases/{id}/documents       upload files; a file the case's workflow cannot read is refused here
+    POST /cases/{id}/documents       upload files; a file the case's workflow cannot read is refused here.
+                                     A password-protected PDF comes with its password: the service keeps
+                                     an unlocked copy and the locked file's hash, never the password
     DELETE /cases/{id}/documents/{n} take a file out of the case
     PUT  /cases/{id}/references/{k}  upload the case's reference file of kind k, such as SBI's rates
     DELETE /cases/{id}/references/{k} take it out again
@@ -29,13 +31,15 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from arth_engine import registry
 from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, ConsentMissing, DuplicateDocument, UnknownLayout
+from arth_engine.kernel import pdf
+from arth_engine.kernel.ids import document_id
 from arth_engine.local import DirectoryReader, EventList, SystemClock, check_case_refs, parse_consent, parse_decisions
 from arth_engine.model import CaseInput
 from arth_engine.outputs import write_all
@@ -350,12 +354,27 @@ def create_app(root: Path | None = None) -> FastAPI:
             raise fail(exc) from exc
 
     @app.post("/cases/{case_id}/documents")
-    async def upload(case_id: str, files: list[UploadFile] = File(...)) -> dict:
+    async def upload(case_id: str, files: list[UploadFile] = File(...), password: str | None = Form(None)) -> dict:
         try:
             pack = pack_of(store.load_case(case_id))
         except (ArthError, NotFound) as exc:
             raise fail(exc) from exc
-        items = [(upload.filename or "", await upload.read()) for upload in files]
+        items: list[tuple[str, bytes]] = []
+        unlocked: dict[str, dict] = {}
+        for upload in files:
+            name, blob = upload.filename or "", await upload.read()
+            if pdf.is_locked(blob):  # unlocked here, once: the password is never written anywhere
+                if not password:
+                    raise HTTPException(
+                        422, f"{name} is password-protected: upload it again with its password; nothing was added"
+                    )
+                try:
+                    copy = pdf.unlock(blob, password)
+                except pdf.PdfRefused as exc:
+                    raise HTTPException(422, f"{name}: {exc}; nothing was added") from exc
+                unlocked[Path(name).name] = {"sha256": document_id(blob), "size": len(blob)}
+                blob = copy
+            items.append((name, blob))
         for name, blob in items:  # the same detection the run uses, so a bad file never enters the case
             try:
                 adapter, _ = registry.detect(blob, name, pack.adapters)
@@ -371,7 +390,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             if adapter.kind not in pack.inputs:
                 raise HTTPException(422, f"{name} is a {adapter.kind} file, which this workflow does not read")
         try:
-            return {"case_id": case_id, "added": store.add_documents(case_id, items)}
+            return {"case_id": case_id, "added": store.add_documents(case_id, items, unlocked)}
         except (NotFound, Conflict) as exc:
             raise fail(exc) from exc
 

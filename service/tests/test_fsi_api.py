@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pypdf import PdfReader, PdfWriter
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "testpack"))
@@ -185,3 +186,33 @@ def test_a_locked_or_scanned_pdf_is_refused_at_upload_with_the_reason(client):
         refused = client.post(f"/cases/{case_id}/documents", files=[("files", (name, blob, "application/pdf"))])
         assert refused.status_code == 422 and reason in refused.json()["detail"]
     assert client.get(f"/cases/{case_id}").json()["documents"] == []
+
+
+def locked_statement(password: str) -> bytes:
+    writer = PdfWriter(clone_from=PdfReader(io.BytesIO(pdf_samples.STATEMENT)))
+    writer.encrypt(user_password=password, algorithm="AES-256")
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_locked_statement_is_kept_unlocked_and_its_password_nowhere(client, tmp_path):
+    password = "Ar7h-Locked-Statement"
+    locked = locked_statement(password)
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    client.post(f"/cases/{case_id}/consent", json=fsi_samples.CONSENT)
+    statement = [("files", ("statement.pdf", locked, "application/pdf"))]
+    refused = client.post(f"/cases/{case_id}/documents", files=statement)
+    assert refused.status_code == 422 and "upload it again with its password" in refused.json()["detail"]
+    wrong = client.post(f"/cases/{case_id}/documents", files=statement, data={"password": "not-it"})
+    assert wrong.status_code == 422 and "the password does not open this PDF" in wrong.json()["detail"]
+    added = client.post(f"/cases/{case_id}/documents", files=statement, data={"password": password})
+    assert added.status_code == 200
+    origin = {"sha256": hashlib.sha256(locked).hexdigest(), "size": len(locked)}
+    assert added.json()["added"][0]["unlocked_from"] == origin
+    assert put_rates(client, case_id).status_code == 200
+    run = client.post(f"/cases/{case_id}/runs").json()
+    assert {figure["field"]: figure["amount"] for figure in run["figures"]}["dividends.gross_inr"] == "21681.18"
+    client.post(f"/runs/{run['id']}/export")
+    stored = [path.read_bytes() for path in (tmp_path / "data").rglob("*") if path.is_file()]
+    assert len(stored) > 10 and not any(password.encode() in blob for blob in stored)

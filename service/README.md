@@ -15,7 +15,7 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 | `GET /workflows` | The workflows this engine runs: what each reads, and the reference data it needs |
 | `POST /cases` | Create a case for a client reference, year and `workflow` (default `itr3_fno`), marked `real` or `synthetic` |
 | `POST /cases/{id}/consent` | Record consent; runs are refused without it |
-| `POST /cases/{id}/documents` | Upload files; a file the case's workflow cannot read, or the same file twice, is refused, with each reader's reason (such as a password on a PDF) |
+| `POST /cases/{id}/documents` | Upload files; a file the case's workflow cannot read, or the same file twice, is refused, with each reader's reason. A password-protected PDF comes with a `password` field: the service keeps an unlocked copy and the locked file's hash, and never stores the password |
 | `PUT /cases/{id}/references/{kind}` | Upload the case's reference file of that kind, such as `sbi.tt_buying_rates`; it is read before it is kept, and replaces any earlier one |
 | `DELETE /cases/{id}/references/{kind}` | Take it out again |
 | `POST /cases/{id}/runs` | Run the engine; returns counts, figures and the formula check |
@@ -64,4 +64,10 @@ curl -s -X PUT localhost:8000/cases/d21a7ee4bcc0e5fa/references/sbi.tt_buying_ra
 curl -s -X POST localhost:8000/cases/d21a7ee4bcc0e5fa/runs
 ```
 
-The figures are the same, and each dividend's evidence names its page and line on the statement. Uploading `statement-locked.pdf` or `scanned.pdf` instead is refused with the reason.
+The figures are the same, and each dividend's evidence names its page and line on the statement. `scanned.pdf` is refused with the reason. `statement-locked.pdf` is refused without its password; with it, the case keeps an unlocked copy, and its entry records the locked file's hash under `unlocked_from`:
+
+```bash
+curl -s -X POST localhost:8000/cases/d21a7ee4bcc0e5fa/documents -F files=@testpack/out/pdf/statement-locked.pdf -F password=1234
+```
+
+Upload one or the other, not both: they hold the same dividends. A password typed into a command stays in the shell's history, so for a real client's file, unlock it with `arth unlock`, which asks for the password at a prompt.

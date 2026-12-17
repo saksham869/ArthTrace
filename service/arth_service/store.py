@@ -97,8 +97,12 @@ class Store:
     def save_case(self, case: dict) -> None:
         _write(self.case_folder(case["id"]) / "case.json", case)
 
-    def add_documents(self, case_id: str, items: list[tuple[str, bytes]]) -> list[dict]:
-        """Add files all or nothing: every name and hash is checked before any file is written."""
+    def add_documents(
+        self, case_id: str, items: list[tuple[str, bytes]], unlocked: dict[str, dict] | None = None
+    ) -> list[dict]:
+        """Add files all or nothing: every name and hash is checked before any file is written. A PDF
+        unlocked at upload is kept as its unlocked copy, with the hash and size of the locked file it
+        came from under unlocked_from; the password is not given to the store at all."""
         case = self.load_case(case_id)
         known = list(case["documents"])
         taken = {reference["name"] for reference in case["references"].values()}
@@ -116,6 +120,8 @@ class Store:
                 if document["name"] == name:
                     raise Conflict(f"a different file named {name} is already in this case")
             entry = {"name": name, "sha256": sha, "size": len(blob)}
+            if unlocked and name in unlocked:
+                entry["unlocked_from"] = unlocked[name]
             known.append(entry)
             entries.append((entry, blob))
         folder = self.case_folder(case_id) / "documents"

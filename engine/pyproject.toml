@@ -6,6 +6,7 @@ requires-python = ">=3.12"
 dependencies = [
     "openpyxl>=3.1",
     "pdfminer-six>=20260107",
+    "pypdf>=7.4",
 ]
 
 [project.scripts]

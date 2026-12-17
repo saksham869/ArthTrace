@@ -18,7 +18,7 @@ This repository holds the engine first. The service, screens and API connect to 
 
 1. Real client files never enter this repository, its issues or CI logs. Keep them outside the repo folder, for example in `~/arth-private/`, on an encrypted disk.
 2. Numbers are exact decimals read from text. Floats are refused.
-3. Unknown file layouts are refused, never guessed. So are PDFs that need a password and scanned PDFs with no text.
+3. Unknown file layouts are refused, never guessed. So are scanned PDFs with no text. A password-protected PDF is read only from a copy unlocked with its password, and the password is never kept.
 4. The same files, rules and engine always give the same manifest hash.
 5. The NSE rows in `testpack/market/` belong to NSE and are here only as test input. Raw NSE downloads stay outside the repo.
 
@@ -63,6 +63,8 @@ The test pack's `expected.json` carries the P&L and turnover worked out by `make
 ## Your own files
 
 Put a real download in a folder outside the repo with a `case.json` like the one in `testpack/out/clean/`, then run `arth run` on that folder. If `documents` is left out of `case.json`, every file in the folder is read.
+
+A password-protected PDF (an AIS, a 26AS or a broker's contract note, say): `uv run arth unlock locked.pdf copy.pdf` asks for the password, writes an unlocked copy and keeps the password nowhere. Put the copy in the case folder; both files stay outside the repo.
 
 Download the tradebook from Console as CSV; the XLSX export has a different layout. The F&O header row in `engine/arth_engine/packs/capital_markets/adapters/zerodha_tradebook.py` matches the one the open-source project [fo-wrapped](https://github.com/vikaspal1704/fo-wrapped) confirmed against a real Console F&O CSV export in September 2026, and the equity layout is the same without `expiry_date`. If a file is refused, the message names the missing and unexpected columns: add the new layout as a new version rather than loosening the check.
 
