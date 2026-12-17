@@ -81,6 +81,7 @@ def test_a_dividend_run_reports_its_figures_by_country(client):
         "documents": 1,
         "reference_files": 1,
         "dividends": 3,
+        "set_aside": 0,
         "findings": 0,
         "rates_from_an_earlier_date": 2,
     }
@@ -216,3 +217,19 @@ def test_a_locked_statement_is_kept_unlocked_and_its_password_nowhere(client, tm
     client.post(f"/runs/{run['id']}/export")
     stored = [path.read_bytes() for path in (tmp_path / "data").rglob("*") if path.is_file()]
     assert len(stored) > 10 and not any(password.encode() in blob for blob in stored)
+
+
+def test_a_dividend_in_the_schedule_and_the_statement_is_counted_once_and_shown_to_the_ca(client):
+    case_id = ready_case(client)
+    statement = [("files", ("statement.pdf", pdf_samples.STATEMENT, "application/pdf"))]
+    assert client.post(f"/cases/{case_id}/documents", files=statement).status_code == 200
+    run = client.post(f"/cases/{case_id}/runs").json()
+    assert {figure["field"]: figure["amount"] for figure in run["figures"]}["dividends.gross_inr"] == "21681.18"
+    assert (run["counts"]["dividends"], run["counts"]["set_aside"], run["exceptions_by_code"]) == (3, 3, {"E4": 3})
+    listed = client.get(f"/runs/{run['id']}/exceptions").json()["exceptions"]
+    assert {item["status"] for item in listed} == {"open"} and all(len(item["detail"]["copies"]) == 2 for item in listed)
+    decided = client.post(
+        f"/exceptions/{listed[0]['id']}/decisions",
+        json={"decision": "accepted", "note": "the same payment in two files", "reviewer_ref": "CA-1"},
+    ).json()
+    assert decided["run"]["id"] != run["id"] and decided["run"]["decisions"][0]["decision"] == "accepted"

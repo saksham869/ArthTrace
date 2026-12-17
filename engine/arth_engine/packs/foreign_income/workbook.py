@@ -41,6 +41,7 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
     fsi = Sheet(workbook, "FSI", {"A": 14, "B": 12, "C": 22})
     dividends = Sheet(workbook, "Dividends", {get_column_letter(i): w for i, (_, w) in enumerate(DIVIDEND_COLUMNS, 1)})
     rates = Sheet(workbook, "Rates", {"A": 10, "B": 13, "C": 18, "D": 28, "E": 8, "F": 40})
+    exceptions = Sheet(workbook, "Exceptions", {"A": 7, "B": 9, "C": 60, "D": 70, "E": 30, "F": 10})
     sources = Sheet(workbook, "Sources", {"A": 26, "B": 70, "C": 26, "D": 30})
 
     # Dividends: one row per dividend, its rupee value a formula over its gross amount and rate.
@@ -108,6 +109,23 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
             formats={2: DAY, 3: PRICE},
         )
 
+    # Exceptions: every finding, open until the CA decides. A dividend set aside is not on Dividends.
+    decided = {decision.exception_id: decision.decision for decision in case.decisions}
+    counted_ids = {dividend.id for dividend, _ in income.lines}
+    exceptions.row(["Code", "Severity", "What", "Where", "Record IDs", "Status"], header=True)
+    for finding in result.findings:
+        detail = finding.detail
+        places = []
+        for copy in detail.get("copies", []):
+            sha = copy["document_sha256"]
+            where = f"row {copy['row']}" if copy["page"] is None else f"page {copy['page']}, line {copy['row']}"
+            state = "counted" if copy["record"] in counted_ids else "set aside"
+            places.append(f"{names.get(sha, short(sha))} {where} ({state})")
+        exceptions.row([finding.code, finding.severity, detail.get("what", ""), "; ".join(places),
+                        ", ".join(short(record) for record in finding.record_ids), decided.get(finding.id, "open")])
+    if exceptions.ws.max_row == 1:
+        exceptions.row(["", "", "No exceptions in this run.", "", "", ""])
+
     # Sources: the files, the reference data, the rules and the engine.
     sources.row(["Source file", "SHA-256", "Kind", "Layout"], header=True)
     for document in result.documents:
@@ -130,6 +148,8 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
     if awaiting:
         status += f" Rules awaiting CA confirmation: {', '.join(awaiting)}."
     status += " The credit for tax withheld abroad is not computed yet."
+    if result.findings:
+        status += f" {len(result.findings)} exception(s) to review on the Exceptions tab."
     cover.row(["ArthTrace working paper: dividends from abroad (Schedule FSI)"], bold=True)
     cover.blank()
     for label, value in (

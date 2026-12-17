@@ -244,6 +244,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             "documents": len(manifest["inputs"]),
             "reference_files": len(manifest.get("references", [])),
             "dividends": totals["count"],
+            "set_aside": len({record for finding in findings for record in finding["detail"].get("excluded", [])}),
             "findings": len(findings),
             "rates_from_an_earlier_date": totals["rates_from_an_earlier_date"],
         }

@@ -119,6 +119,9 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
             line += f": trade {detail['trade_id']} on {detail['trade_date']}, {_rows_phrase(rows)}; row {rows[0]} counted"
         elif "instrument_key" in detail:
             line += f": {detail['instrument_key']}, {detail['side']} {detail['quantity']}"
+        elif "isin" in detail:
+            line += f": {detail['isin']} on {detail['pay_date']}, {detail['currency']} {detail['gross']}"
+            line += f", {len(detail['copies'])} copies, {len(detail['excluded'])} set aside"
         print(line)
     if result.pack is ITR3_FNO:
         _print_pnl(result)

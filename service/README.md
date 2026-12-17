@@ -70,4 +70,6 @@ The figures are the same, and each dividend's evidence names its page and line o
 curl -s -X POST localhost:8000/cases/d21a7ee4bcc0e5fa/documents -F files=@testpack/out/pdf/statement-locked.pdf -F password=1234
 ```
 
-Upload one or the other, not both: they hold the same dividends. A password typed into a command stays in the shell's history, so for a real client's file, unlock it with `arth unlock`, which asks for the password at a prompt.
+A password typed into a command stays in the shell's history, so for a real client's file, unlock it with `arth unlock`, which asks for the password at a prompt.
+
+A dividend given in two files (the schedule and a statement, or a statement and its unlocked copy) is counted once. The run raises exception E4 for it, listing every copy with its file, page and line and which copy counts; the run's counts say how many were `set_aside`, and the working paper's Exceptions tab shows the same. Two identical lines inside one file both count until a CA confirms they are separate payments.
