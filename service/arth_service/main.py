@@ -1,9 +1,12 @@
-"""The service: the engine's internal API (Engine Spec), for the demo screens.
+"""The service: the engine's API (Engine Spec), for the demo screens and for other systems.
 
-    POST /cases                      create a case for a client reference and year
+    GET  /workflows                  the workflows this engine runs, what they read and need
+    POST /cases                      create a case for a client reference, year and workflow
     POST /cases/{id}/consent         record consent; runs are refused without it
-    POST /cases/{id}/documents       upload files; a file the engine cannot read is refused here
+    POST /cases/{id}/documents       upload files; a file the case's workflow cannot read is refused here
     DELETE /cases/{id}/documents/{n} take a file out of the case
+    PUT  /cases/{id}/references/{k}  upload the case's reference file of kind k, such as SBI's rates
+    DELETE /cases/{id}/references/{k} take it out again
     POST /cases/{id}/runs            run the engine; returns the run
     GET  /runs/{id}                  status, counts, figures and the formula check
     GET  /runs/{id}/exceptions       the exception list, with the CA's decisions
@@ -13,7 +16,8 @@
 
 A run's ID is the first 16 characters of its manifest hash, so the same inputs give the same run.
 Runs never change once written. Every response says whether the case holds real or synthetic data,
-and which figures come from rules no CA has confirmed yet.
+which workflow ran, and which figures come from rules no CA has confirmed yet. A case's workflow is
+ITR-3 F&O unless it was created with another one, so existing clients and screens work unchanged.
 
     uv run arth-service              serves on http://127.0.0.1:8000
 """
@@ -35,10 +39,11 @@ from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, Consen
 from arth_engine.local import DirectoryReader, EventList, SystemClock, check_case_refs, parse_consent, parse_decisions
 from arth_engine.model import CaseInput
 from arth_engine.outputs import write_all
-from arth_engine.packs import ITR3_FNO
+from arth_engine.packs import FSI_DIVIDENDS, ITR3_FNO, PACKS
 from arth_engine.ports import Ports
 from arth_engine.runner import run
 from arth_engine.version import ENGINE_VERSION
+from arth_engine.workflow import WorkflowPack
 
 from .store import Conflict, NotFound, Store, data_dir
 
@@ -56,11 +61,17 @@ FIGURES = {
 }
 
 
+# The files each workflow adds to the evidence pack, beside the working paper, manifest, findings and
+# documents every run has.
+PACK_FILES = {ITR3_FNO.id: ("pnl.json",), FSI_DIVIDENDS.id: ("dividends.json", "references.json")}
+
+
 class NewCase(BaseModel):
     firm_ref: str
     case_ref: str
     tax_year: str
     origin: Literal["real", "synthetic"] = "real"
+    workflow: str = ITR3_FNO.id
 
 
 class NewConsent(BaseModel):
@@ -99,8 +110,15 @@ def create_app(root: Path | None = None) -> FastAPI:
             return HTTPException(409, str(exc))
         return HTTPException(422, str(exc))
 
+    def pack_of(case: dict) -> WorkflowPack:
+        workflow = case.get("workflow", ITR3_FNO.id)
+        if workflow not in PACKS:
+            raise CaseFileError(f"case {case['id']}: the workflow {workflow!r} is not one this engine runs")
+        return PACKS[workflow]
+
     def execute(case_id: str) -> dict:
         case = store.load_case(case_id)
+        pack = pack_of(case)
         where = f"case {case_id}"
         check_case_refs(case["firm_ref"], case["case_ref"], case["tax_year"], where)
         if not case["documents"]:
@@ -112,9 +130,10 @@ def create_app(root: Path | None = None) -> FastAPI:
             consent=parse_consent(case["consent"], where),
             documents=tuple(document["name"] for document in case["documents"]),
             decisions=parse_decisions(case["decisions"], where),
+            references=tuple(sorted((kind, reference["name"]) for kind, reference in case["references"].items())),
         )
         folder = store.case_folder(case_id) / "documents"
-        result = run(engine_case, ITR3_FNO, Ports(reader=DirectoryReader(folder), clock=SystemClock(), events=EventList()))
+        result = run(engine_case, pack, Ports(reader=DirectoryReader(folder), clock=SystemClock(), events=EventList()))
         run_id = result.manifest_sha256[:16]
         if not (store.runs / run_id / "service_run.json").is_file():
             checked = write_all(result, engine_case, store.runs / run_id)
@@ -124,6 +143,7 @@ def create_app(root: Path | None = None) -> FastAPI:
                     "id": run_id,
                     "case_id": case_id,
                     "origin": case["origin"],
+                    "workflow": pack.id,
                     "created_at": _now(),
                     "manifest_sha256": result.manifest_sha256,
                     "engine": ENGINE_VERSION,
@@ -139,13 +159,35 @@ def create_app(root: Path | None = None) -> FastAPI:
         meta = store.load_run(run_id)
         manifest = store.read_output(run_id, "manifest.json")["manifest"]
         findings = store.read_output(run_id, "findings.json")
+        by_code: dict[str, int] = {}
+        for finding in findings:
+            by_code[finding["code"]] = by_code.get(finding["code"], 0) + 1
+        if manifest["pack"]["id"] == FSI_DIVIDENDS.id:
+            counts, figures = dividend_figures(run_id, manifest, findings)
+        else:
+            counts, figures = trade_figures(run_id, manifest, findings)
+        return {
+            "id": run_id,
+            "status": "finished",
+            "case_id": meta["case_id"],
+            "origin": meta["origin"],
+            "workflow": manifest["pack"],
+            "created_at": meta["created_at"],
+            "engine": meta["engine"],
+            "manifest_sha256": meta["manifest_sha256"],
+            "counts": counts,
+            "exceptions_by_code": by_code,
+            "figures": figures,
+            "references": manifest.get("references", []),
+            "formula_check": meta["formula_check"],
+            "decisions": manifest["decisions"],
+        }
+
+    def trade_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict]]:
         pnl = store.read_output(run_id, "pnl.json")
         trades = store.read_output(run_id, "trades.jsonl")
         excluded = {trade for finding in findings for trade in finding["detail"].get("excluded", [])}
         awaiting = {rule["id"] for rule in pnl["rules"] if not rule.get("ca_confirmed")}
-        by_code: dict[str, int] = {}
-        for finding in findings:
-            by_code[finding["code"]] = by_code.get(finding["code"], 0) + 1
         figures = []
         for field, (label, rule) in FIGURES.items():
             bucket, name = field.split(".")
@@ -159,58 +201,132 @@ def create_app(root: Path | None = None) -> FastAPI:
                     "awaiting_ca_confirmation": rule in awaiting,
                 }
             )
+        counts = {
+            "documents": len(manifest["inputs"]),
+            "trades": len(trades),
+            "trades_counted": len(trades) - len(excluded),
+            "findings": len(findings),
+            "open_positions": len(pnl["open_positions"]),
+            "sales_without_purchase": len(pnl["unmatched_sales"]),
+        }
+        return counts, figures
+
+    def dividend_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict]]:
+        income = store.read_output(run_id, "dividends.json")
+        totals = income["totals"]["dividends"]
+        awaiting = any(not rule.get("ca_confirmed") for rule in income["rules"])
+        figures = [
+            {
+                "id": f"{run_id}~dividends.gross_inr",
+                "field": "dividends.gross_inr",
+                "label": "Dividends from abroad, gross (INR)",
+                "amount": totals["gross_inr"],
+                "rule": "FSI-DIVIDENDS",
+                "awaiting_ca_confirmation": awaiting,
+            }
+        ]
+        for country, figures_here in totals["by_country"].items():
+            figures.append(
+                {
+                    "id": f"{run_id}~dividends.country.{country}",
+                    "field": f"dividends.country.{country}",
+                    "label": f"Dividends from {country}, gross (INR)",
+                    "amount": figures_here["gross_inr"],
+                    "rule": "FSI-DIVIDENDS",
+                    "awaiting_ca_confirmation": awaiting,
+                }
+            )
+        counts = {
+            "documents": len(manifest["inputs"]),
+            "reference_files": len(manifest.get("references", [])),
+            "dividends": totals["count"],
+            "findings": len(findings),
+            "rates_from_an_earlier_date": totals["rates_from_an_earlier_date"],
+        }
+        return counts, figures
+
+    def source_of(run_id: str, raw_row_id: str) -> dict:
+        row = {row["id"]: row for row in store.read_output(run_id, "raw_rows.jsonl")}[raw_row_id]
+        names = {document["sha256"]: document["name"] for document in store.read_output(run_id, "documents.json")}
         return {
-            "id": run_id,
-            "status": "finished",
-            "case_id": meta["case_id"],
-            "origin": meta["origin"],
-            "created_at": meta["created_at"],
-            "engine": meta["engine"],
-            "manifest_sha256": meta["manifest_sha256"],
-            "counts": {
-                "documents": len(manifest["inputs"]),
-                "trades": len(trades),
-                "trades_counted": len(trades) - len(excluded),
-                "findings": len(findings),
-                "open_positions": len(pnl["open_positions"]),
-                "sales_without_purchase": len(pnl["unmatched_sales"]),
-            },
-            "exceptions_by_code": by_code,
-            "figures": figures,
-            "formula_check": meta["formula_check"],
-            "decisions": manifest["decisions"],
+            "file": names.get(row["source"]["document_sha256"], ""),
+            "page": row["source"]["page"],
+            "row": row["source"]["row"],
+            "cells": row["cells"],
         }
 
     def trade_evidence(run_id: str, trade_ids: set[str]) -> list[dict]:
         trades = {trade["id"]: trade for trade in store.read_output(run_id, "trades.jsonl")}
-        raw = {row["id"]: row for row in store.read_output(run_id, "raw_rows.jsonl")}
-        names = {document["sha256"]: document["name"] for document in store.read_output(run_id, "documents.json")}
-        out = []
-        for trade_id in sorted(trade_ids):
-            trade = trades[trade_id]
-            row = raw[trade["raw_row_id"]]
-            out.append(
-                {
-                    "trade": trade,
-                    "source": {
-                        "file": names.get(row["source"]["document_sha256"], ""),
-                        "page": row["source"]["page"],
-                        "row": row["source"]["row"],
-                        "cells": row["cells"],
-                    },
-                }
-            )
-        return out
+        return [
+            {"trade": trades[trade_id], "source": source_of(run_id, trades[trade_id]["raw_row_id"])}
+            for trade_id in sorted(trade_ids)
+        ]
+
+    def dividend_evidence(run_id: str, value_id: str, what: str) -> dict:
+        income = store.read_output(run_id, "dividends.json")
+        rules = {rule["id"]: rule for rule in income["rules"]}
+        awaiting = any(not rule.get("ca_confirmed") for rule in rules.values())
+        totals = income["totals"]["dividends"]
+        lines = {line["conversion"]: line for line in income["lines"]}
+        if what == "dividends.gross_inr" or what.startswith("dividends.country."):
+            country = what.removeprefix("dividends.country.") if what != "dividends.gross_inr" else None
+            if country is not None and country not in totals["by_country"]:
+                raise HTTPException(404, f"no figure {value_id}")
+            chosen = [c for c in income["conversions"] if country is None or lines[c["id"]]["country"] == country]
+            chosen.sort(key=lambda conversion: (lines[conversion["id"]]["pay_date"], conversion["id"]))
+            amount = totals["gross_inr"] if country is None else totals["by_country"][country]["gross_inr"]
+            return {
+                "value": {"id": value_id, "field": what, "label": f"Dividends from {country or 'abroad'}, gross (INR)",
+                          "amount": amount},
+                "rules": [rules["FSI-DIVIDENDS"], rules["FX-SBI-TT"]],
+                "awaiting_ca_confirmation": awaiting,
+                "conversions": [dict(conversion, rupees=lines[conversion["id"]]["rupees"]) for conversion in chosen],
+                "next": [f"{run_id}~{conversion['id']}" for conversion in chosen],
+            }  # fmt: skip
+        found = [c for c in income["conversions"] if c["id"].startswith(what)] if len(what) >= 12 else []
+        if len(found) != 1:
+            raise HTTPException(404, f"no figure or conversion {value_id}")
+        conversion = found[0]
+        line = lines[conversion["id"]]
+        dividend = {item["id"]: item for item in store.read_output(run_id, "dividends.jsonl")}[line["dividend"]]
+        rate_names = {item["sha256"]: item["name"] for item in store.read_output(run_id, "references.json")}
+        rate = conversion["rate"]
+        return {
+            "value": {"id": value_id, "field": "conversion", "label": f"{dividend['payer']}, {dividend['pay_date']}",
+                      "amount": line["rupees"]},
+            "rule": rules["FX-SBI-TT"],
+            "awaiting_ca_confirmation": not rules["FX-SBI-TT"].get("ca_confirmed"),
+            "conversion": conversion,
+            "dividend": {"record": dividend, "source": source_of(run_id, dividend["raw_row_id"])},
+            "rate": {"file": rate_names.get(rate["source"]["document_sha256"], ""), "row": rate["source"]["row"],
+                     "date": rate["on"], "value": rate["value"]},
+        }  # fmt: skip
 
     @app.get("/")
     def index() -> dict:
         return {"service": "ArthTrace", "engine": ENGINE_VERSION, "see": "/docs"}
 
+    @app.get("/workflows")
+    def workflows() -> list[dict]:
+        return [
+            {
+                "id": pack.id,
+                "version": pack.version,
+                "title": pack.title,
+                "reads": pack.reads,
+                "inputs": list(pack.inputs),
+                "references": [reader.kind for reader in pack.references],
+            }
+            for pack in PACKS.values()
+        ]
+
     @app.post("/cases")
     def create_case(body: NewCase) -> dict:
         try:
             check_case_refs(body.firm_ref, body.case_ref, body.tax_year, "new case")
-            return store.create_case(body.firm_ref.strip(), body.case_ref.strip(), body.tax_year, body.origin)
+            if body.workflow not in PACKS:
+                raise HTTPException(422, f"there is no {body.workflow!r} workflow; GET /workflows lists them")
+            return store.create_case(body.firm_ref.strip(), body.case_ref.strip(), body.tax_year, body.origin, body.workflow)
         except (ArthError, NotFound, Conflict) as exc:
             raise fail(exc) from exc
 
@@ -235,17 +351,21 @@ def create_app(root: Path | None = None) -> FastAPI:
 
     @app.post("/cases/{case_id}/documents")
     async def upload(case_id: str, files: list[UploadFile] = File(...)) -> dict:
+        try:
+            pack = pack_of(store.load_case(case_id))
+        except (ArthError, NotFound) as exc:
+            raise fail(exc) from exc
         items = [(upload.filename or "", await upload.read()) for upload in files]
         for name, blob in items:  # the same detection the run uses, so a bad file never enters the case
             try:
-                adapter, _ = registry.detect(blob, name, ITR3_FNO.adapters)
+                adapter, _ = registry.detect(blob, name, pack.adapters)
             except UnknownLayout as exc:
                 raise HTTPException(
-                    422, f"{name} is not a broker file ArthTrace reads yet (a Zerodha tradebook CSV), so nothing was added"
+                    422, f"{name} is not a file ArthTrace reads for this case yet ({pack.reads}), so nothing was added"
                 ) from exc
             except AmbiguousLayout as exc:
                 raise HTTPException(422, str(exc)) from exc
-            if adapter.kind not in ITR3_FNO.inputs:
+            if adapter.kind not in pack.inputs:
                 raise HTTPException(422, f"{name} is a {adapter.kind} file, which this workflow does not read")
         try:
             return {"case_id": case_id, "added": store.add_documents(case_id, items)}
@@ -256,6 +376,35 @@ def create_app(root: Path | None = None) -> FastAPI:
     def remove_document(case_id: str, name: str) -> dict:
         try:
             store.remove_document(case_id, name)
+            return store.load_case(case_id)
+        except NotFound as exc:
+            raise fail(exc) from exc
+
+    @app.put("/cases/{case_id}/references/{kind}")
+    async def put_reference(case_id: str, kind: str, file: UploadFile = File(...)) -> dict:
+        try:
+            pack = pack_of(store.load_case(case_id))
+        except (ArthError, NotFound) as exc:
+            raise fail(exc) from exc
+        readers = {reader.kind: reader for reader in pack.references}
+        if kind not in readers:
+            uses = f"; it uses {', '.join(sorted(readers))}" if readers else "; it uses none"
+            raise HTTPException(422, f"the {pack.id} workflow does not use {kind} reference data{uses}")
+        name, blob = file.filename or "", await file.read()
+        try:
+            readers[kind].read(blob, name)  # the same reading the run does, so a bad file never enters the case
+        except ArthError as exc:
+            said = str(exc) if str(exc).startswith(name) else f"{name}: {exc}"
+            raise HTTPException(422, f"{said}; nothing was added") from exc
+        try:
+            return {"case_id": case_id, "kind": kind, "reference": store.set_reference(case_id, kind, name, blob)}
+        except (NotFound, Conflict) as exc:
+            raise fail(exc) from exc
+
+    @app.delete("/cases/{case_id}/references/{kind}")
+    def remove_reference(case_id: str, kind: str) -> dict:
+        try:
+            store.remove_reference(case_id, kind)
             return store.load_case(case_id)
         except NotFound as exc:
             raise fail(exc) from exc
@@ -290,6 +439,8 @@ def create_app(root: Path | None = None) -> FastAPI:
     def evidence(value_id: str) -> dict:
         run_id, _, what = value_id.partition("~")
         try:
+            if store.read_output(run_id, "manifest.json")["manifest"]["pack"]["id"] == FSI_DIVIDENDS.id:
+                return dividend_evidence(run_id, value_id, what)
             pnl = store.read_output(run_id, "pnl.json")
         except NotFound as exc:
             raise fail(exc) from exc
@@ -347,10 +498,13 @@ def create_app(root: Path | None = None) -> FastAPI:
             raise fail(exc) from exc
         pack = folder / "evidence_pack.zip"
         if not pack.is_file():
-            sha = store.read_output(run_id, "manifest.json")["manifest_sha256"]
+            stored = store.read_output(run_id, "manifest.json")
+            sha = stored["manifest_sha256"]
+            names = ("working_paper.xlsx", "manifest.json", "findings.json", "documents.json")
+            names += PACK_FILES.get(stored["manifest"]["pack"]["id"], ())
             buffer = io.BytesIO()
             with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-                for name in ("working_paper.xlsx", "manifest.json", "pnl.json", "findings.json", "documents.json"):
+                for name in names:
                     info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
                     info.compress_type = zipfile.ZIP_DEFLATED
                     archive.writestr(info, (folder / name).read_bytes())

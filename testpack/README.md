@@ -2,6 +2,8 @@
 
 `make_pack.py` writes Zerodha-style tradebooks for one made-up client year, FY 2025-26, on real NSE market data. The output is byte-for-byte the same on every machine.
 
+`fsi_samples.py` holds made-up files for the dividend workflow (Schedule FSI): a dividend schedule, SBI rates and a case. `python3 testpack/fsi_samples.py` writes them to `out/fsi`.
+
 | Case | What it is | Must raise |
 |---|---|---|
 | `out/clean` | Equity and F&O tradebooks for the year | Nothing |

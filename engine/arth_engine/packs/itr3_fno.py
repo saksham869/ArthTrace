@@ -74,4 +74,6 @@ ITR3_FNO = WorkflowPack(
     export=export,
     match_note="week 2: R1 and R8 against contract notes",
     classify_note="F&O as non-speculative business, same-day equity as speculative, delivery as capital gains",
+    title="ITR-3 for a trader with equity and F&O activity",
+    reads="a Zerodha tradebook CSV",
 )

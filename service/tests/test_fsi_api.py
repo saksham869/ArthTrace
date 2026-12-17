@@ -1,0 +1,153 @@
+"""The service runs the second workflow too: Schedule FSI for dividends from abroad, on made-up files
+(testpack/fsi_samples.py). A case picks its workflow; the rate file is uploaded as reference data."""
+import hashlib
+import io
+import sys
+import zipfile
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "testpack"))
+
+import fsi_samples  # noqa: E402
+import make_pack  # noqa: E402
+
+from arth_service.main import create_app  # noqa: E402
+
+CASE = {
+    "firm_ref": "FIRM-DEMO",
+    "case_ref": "SYN-FSI-001",
+    "tax_year": "2025-26",
+    "origin": "synthetic",
+    "workflow": "fsi_dividends",
+}
+RATES_URL = "/cases/{}/references/" + fsi_samples.RATES_KIND
+
+
+@pytest.fixture
+def client(tmp_path) -> TestClient:
+    return TestClient(create_app(tmp_path / "data"))
+
+
+def add_dividends(client, case_id: str):
+    return client.post(
+        f"/cases/{case_id}/documents", files=[("files", (fsi_samples.DIVIDENDS_FILE, fsi_samples.DIVIDENDS, "text/csv"))]
+    )
+
+
+def put_rates(client, case_id: str, name: str = fsi_samples.RATES_FILE, blob: bytes = fsi_samples.RATES):
+    return client.put(RATES_URL.format(case_id), files={"file": (name, blob, "text/csv")})
+
+
+def ready_case(client) -> str:
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    assert client.post(f"/cases/{case_id}/consent", json=fsi_samples.CONSENT).status_code == 200
+    assert add_dividends(client, case_id).status_code == 200
+    assert put_rates(client, case_id).status_code == 200
+    return case_id
+
+
+def test_the_workflows_are_listed_with_what_they_read_and_need(client):
+    listed = {item["id"]: item for item in client.get("/workflows").json()}
+    assert set(listed) == {"itr3_fno", "fsi_dividends"}
+    assert (listed["fsi_dividends"]["inputs"], listed["fsi_dividends"]["references"]) == (
+        ["foreign.dividends"],
+        ["sbi.tt_buying_rates"],
+    )
+    assert listed["itr3_fno"]["references"] == [] and listed["itr3_fno"]["reads"] == "a Zerodha tradebook CSV"
+
+
+def test_an_unknown_workflow_is_refused(client):
+    response = client.post("/cases", json=dict(CASE, workflow="itr9"))
+    assert response.status_code == 422 and "/workflows" in response.json()["detail"]
+
+
+def test_one_client_and_year_can_have_a_case_in_each_workflow(client):
+    fno = client.post("/cases", json=dict(CASE, workflow="itr3_fno")).json()
+    fsi = client.post("/cases", json=CASE).json()
+    assert fno["id"] != fsi["id"] and (fno["workflow"], fsi["workflow"]) == ("itr3_fno", "fsi_dividends")
+
+
+def test_a_dividend_run_reports_its_figures_by_country(client):
+    run = client.post(f"/cases/{ready_case(client)}/runs").json()
+    assert (run["workflow"]["id"], run["origin"], run["status"]) == ("fsi_dividends", "synthetic", "finished")
+    assert run["counts"] == {
+        "documents": 1,
+        "reference_files": 1,
+        "dividends": 3,
+        "findings": 0,
+        "rates_from_an_earlier_date": 2,
+    }
+    figures = {figure["field"]: figure["amount"] for figure in run["figures"]}
+    assert figures == {
+        "dividends.gross_inr": "21681.18",
+        "dividends.country.GB": "8420.00",
+        "dividends.country.US": "13261.18",
+    }
+    assert all(figure["awaiting_ca_confirmation"] for figure in run["figures"])
+    assert run["references"] == [{"kind": "sbi.tt_buying_rates", "sha256": hashlib.sha256(fsi_samples.RATES).hexdigest()}]
+    assert run["formula_check"]["status"] in ("passed", "skipped")
+    assert client.get(f"/runs/{run['id']}").json() == run
+
+
+def test_two_clicks_from_a_country_total_to_the_statement_row_and_the_rate_row(client):
+    run = client.post(f"/cases/{ready_case(client)}/runs").json()
+    us = next(figure for figure in run["figures"] if figure["field"] == "dividends.country.US")
+    first = client.get(f"/values/{us['id']}/evidence").json()
+    assert [rule["id"] for rule in first["rules"]] == ["FSI-DIVIDENDS", "FX-SBI-TT"]
+    assert sum(Decimal(conversion["rupees"]) for conversion in first["conversions"]) == Decimal(us["amount"])
+    november = client.get(f"/values/{first['next'][1]}/evidence").json()  # by payment date: September, then November
+    source = november["dividend"]["source"]
+    assert (source["file"], source["row"], source["cells"]["gross"]) == ("dividends.csv", 3, "123.45")
+    assert november["rate"] == {"file": "sbi-tt-rates.csv", "row": 3, "date": "2025-10-31", "value": "81.5000"}
+    assert (november["value"]["amount"], november["conversion"]["converted"]["amount"]) == ("10061.18", "10061.175000")
+    assert client.get(f"/values/{run['id']}~dividends.country.FR/evidence").status_code == 404
+
+
+def test_reference_files_are_checked_before_they_enter_the_case(client):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    wrong_kind = client.put(f"/cases/{case_id}/references/rbi.reference_rates", files={"file": ("r.csv", b"x", "text/csv")})
+    assert wrong_kind.status_code == 422 and "sbi.tt_buying_rates" in wrong_kind.json()["detail"]
+    refused = put_rates(client, case_id, "rates.csv", b"day,rate\n2025-08-29,80\n").json()["detail"]
+    assert refused.startswith("rates.csv, row 1") and refused.count("rates.csv") == 1 and "nothing was added" in refused
+    assert client.get(f"/cases/{case_id}").json()["references"] == {}
+
+
+def test_a_run_without_its_rate_file_is_refused_and_a_tradebook_is_not_a_dividend_file(client, tmp_path):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    client.post(f"/cases/{case_id}/consent", json=fsi_samples.CONSENT)
+    add_dividends(client, case_id)
+    response = client.post(f"/cases/{case_id}/runs")
+    assert response.status_code == 422 and "sbi.tt_buying_rates" in response.json()["detail"]
+    make_pack.build(tmp_path / "pack")
+    tradebook = (tmp_path / "pack" / "clean" / make_pack.FO_FILE).read_bytes()
+    refused = client.post(f"/cases/{case_id}/documents", files=[("files", (make_pack.FO_FILE, tradebook, "text/csv"))])
+    assert refused.status_code == 422 and "dividend schedule" in refused.json()["detail"]
+
+
+def test_a_reference_file_and_a_document_cannot_share_a_name(client):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    add_dividends(client, case_id)
+    assert put_rates(client, case_id, name=fsi_samples.DIVIDENDS_FILE).status_code == 409
+
+
+def test_a_new_rate_file_replaces_the_old_one_and_gives_a_new_run(client):
+    case_id = ready_case(client)
+    first = client.post(f"/cases/{case_id}/runs").json()
+    changed = fsi_samples.RATES.replace(b"81.5000", b"81.6000")
+    assert put_rates(client, case_id, "sbi-tt-rates-v2.csv", changed).status_code == 200
+    second = client.post(f"/cases/{case_id}/runs").json()
+    assert second["id"] != first["id"]
+    assert {figure["field"]: figure["amount"] for figure in second["figures"]}["dividends.gross_inr"] == "21693.52"
+    assert client.get(f"/cases/{case_id}").json()["references"]["sbi.tt_buying_rates"]["name"] == "sbi-tt-rates-v2.csv"
+    assert client.delete(RATES_URL.format(case_id)).json()["references"] == {}
+
+
+def test_the_dividend_evidence_pack_holds_the_rates_and_the_figures(client):
+    run = client.post(f"/cases/{ready_case(client)}/runs").json()
+    names = set(zipfile.ZipFile(io.BytesIO(client.post(f"/runs/{run['id']}/export").content)).namelist())
+    assert {"working_paper.xlsx", "manifest.json", "manifest.sha256", "dividends.json", "references.json"} <= names

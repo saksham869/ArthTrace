@@ -1,0 +1,65 @@
+"""Made-up files for the Schedule FSI workflow (dividends from abroad), shared by the engine's and
+the service's tests. The companies, ISINs and SBI rates are not real.
+
+    DIVIDENDS  ArthTrace's dividend schedule: two US dividends and one UK dividend in 2025-26
+    RATES      SBI TT buying rates for the dates those dividends need, made up
+    CASE       a case.json for them, with synthetic consent
+
+    python3 testpack/fsi_samples.py   writes them to testpack/out/fsi; then, from engine/,
+    uv run arth run ../testpack/out/fsi --pack fsi_dividends --out ../runs/fsi
+
+What a run gives, for checking by hand: 40.00 USD at 80.0000 (31 August 2025 was a Sunday, so the
+rate for 29 August) = 3,200.00; 123.45 USD at 81.5000 = 10,061.175, shown as 10,061.18; 80.00 GBP
+at 105.2500 (28 February 2026 was a Saturday, so the rate for 27 February) = 8,420.00. US 13,261.18,
+GB 8,420.00, total 21,681.18.
+"""
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+DIVIDENDS = (
+    b"pay_date,payer,isin,country,currency,gross,tax_withheld\n"
+    b"2025-09-15,Example Software Inc,US0000000001,US,USD,40.00,10.00\n"
+    b"2025-11-20,Example Software Inc,US0000000001,US,USD,123.45,30.86\n"
+    b"2026-03-10,Sample Pharma plc,GB0000000002,GB,GBP,80.00,0.00\n"
+)
+RATES = (
+    b"date,currency,rate\n"
+    b"2025-08-29,USD,80.0000\n"
+    b"2025-10-31,USD,81.5000\n"
+    b"2026-02-27,GBP,105.2500\n"
+    b"2026-02-27,USD,82.2500\n"
+)
+DIVIDENDS_FILE = "dividends.csv"
+RATES_FILE = "sbi-tt-rates.csv"
+RATES_KIND = "sbi.tt_buying_rates"
+CONSENT = {
+    "notice_version": "synthetic-v1",
+    "purposes": ["tax_working_paper"],
+    "data_categories": ["foreign_income_statements"],
+    "given_at": "2026-12-17T00:00:00+05:30",
+    "channel": "synthetic test case",
+}
+CASE = {
+    "firm_ref": "FIRM-DEMO",
+    "case_ref": "SYN-FSI-001",
+    "tax_year": "2025-26",
+    "consent": CONSENT,
+    "documents": [DIVIDENDS_FILE],
+    "references": {RATES_KIND: RATES_FILE},
+}
+
+
+def write(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / DIVIDENDS_FILE).write_bytes(DIVIDENDS)
+    (folder / RATES_FILE).write_bytes(RATES)
+    (folder / "case.json").write_text(json.dumps(CASE, indent=2) + "\n", encoding="utf-8")
+    return folder
+
+
+if __name__ == "__main__":
+    where = write(Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / "out" / "fsi")
+    print(f"Wrote {where}")

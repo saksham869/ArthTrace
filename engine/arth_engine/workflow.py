@@ -79,3 +79,5 @@ class WorkflowPack:
     references: tuple[ReferenceReader, ...] = ()  # reference files every case must supply, by kind
     match_note: str = "no matching step in this workflow"  # stage 5, for the stage log
     classify_note: str = "no classification step in this workflow"  # stage 7, for the stage log
+    title: str = ""  # what the workflow is, for people and API clients
+    reads: str = ""  # the files it reads, in words, for people who upload them

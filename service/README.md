@@ -1,6 +1,6 @@
 # ArthTrace service
 
-A small API around the engine, for the demo screens. The calls follow the Engine Spec's internal API.
+A small API around the engine, for the demo screens and for other systems. The calls follow the Engine Spec's internal API. It runs every workflow the engine has: ITR-3 for an F&O trader (the default, which the screens use) and Schedule FSI for dividends from abroad.
 
 ```bash
 cd service
@@ -12,13 +12,16 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 
 | Call | Does |
 |---|---|
-| `POST /cases` | Create a case for a client reference and year, marked `real` or `synthetic` |
+| `GET /workflows` | The workflows this engine runs: what each reads, and the reference data it needs |
+| `POST /cases` | Create a case for a client reference, year and `workflow` (default `itr3_fno`), marked `real` or `synthetic` |
 | `POST /cases/{id}/consent` | Record consent; runs are refused without it |
-| `POST /cases/{id}/documents` | Upload files; the same file twice is refused |
+| `POST /cases/{id}/documents` | Upload files; a file the case's workflow cannot read, or the same file twice, is refused |
+| `PUT /cases/{id}/references/{kind}` | Upload the case's reference file of that kind, such as `sbi.tt_buying_rates`; it is read before it is kept, and replaces any earlier one |
+| `DELETE /cases/{id}/references/{kind}` | Take it out again |
 | `POST /cases/{id}/runs` | Run the engine; returns counts, figures and the formula check |
 | `GET /runs/{id}` | The same summary for a finished run |
 | `GET /runs/{id}/exceptions` | The exception list, each open or decided |
-| `GET /values/{id}/evidence` | The trail behind a figure (its matches and rule), or behind one match (its two trades and their file rows) |
+| `GET /values/{id}/evidence` | The trail behind a figure (its matches or conversions, and its rules), or behind one of those (its trades or dividend, their file rows, and the rate file's row) |
 | `POST /exceptions/{id}/decisions` | Record the CA's decision; it is an input, so it starts a new run |
 | `POST /runs/{id}/export` | The evidence pack: working paper, manifest, its hash and the records |
 
@@ -36,3 +39,16 @@ curl -s -X POST localhost:8000/cases/38873fcc8f3073f7/runs
 ```
 
 The case ID is the same every time for that firm, client reference and year. The last call prints the run, with its figures and their evidence IDs.
+
+## The dividend workflow, on made-up files
+
+```bash
+python3 testpack/fsi_samples.py
+curl -s -X POST localhost:8000/cases -H 'content-type: application/json' -d '{"firm_ref":"FIRM-DEMO","case_ref":"SYN-FSI-001","tax_year":"2025-26","origin":"synthetic","workflow":"fsi_dividends"}'
+curl -s -X POST localhost:8000/cases/0ce8b3b371eb48a7/consent -H 'content-type: application/json' -d '{"notice_version":"synthetic-v1","purposes":["tax_working_paper"],"data_categories":["foreign_income_statements"],"given_at":"2026-12-17T10:00:00+05:30","channel":"synthetic test case"}'
+curl -s -X POST localhost:8000/cases/0ce8b3b371eb48a7/documents -F files=@testpack/out/fsi/dividends.csv
+curl -s -X PUT localhost:8000/cases/0ce8b3b371eb48a7/references/sbi.tt_buying_rates -F file=@testpack/out/fsi/sbi-tt-rates.csv
+curl -s -X POST localhost:8000/cases/0ce8b3b371eb48a7/runs
+```
+
+The run's figures are the rupee dividends by source country (US 13,261.18, GB 8,420.00, total 21,681.18). Each figure's evidence lists its conversions, and each conversion leads to its row in the dividend schedule and its row in the rate file. The screens still show ITR-3 cases only.

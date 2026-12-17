@@ -1,8 +1,8 @@
 """The second workflow, Schedule FSI for dividends from abroad (steps 4 and 5 of the shared-engine plan).
 
 A non-trade record goes from intake to evidence and a working paper with no kernel code of its own,
-and reference data enters the run: changing one rate changes the run hash. The files below are made
-up: the companies, ISINs and SBI rates are not real.
+and reference data enters the run: changing one rate changes the run hash. The files come from
+testpack/fsi_samples.py and are made up: the companies, ISINs and SBI rates are not real.
 """
 from __future__ import annotations
 
@@ -21,33 +21,7 @@ from arth_engine.outputs import write_all
 from arth_engine.packs import FSI_DIVIDENDS, ITR3_FNO
 from arth_engine.runner import run
 
-DIVIDENDS = (
-    b"pay_date,payer,isin,country,currency,gross,tax_withheld\n"
-    b"2025-09-15,Example Software Inc,US0000000001,US,USD,40.00,10.00\n"
-    b"2025-11-20,Example Software Inc,US0000000001,US,USD,123.45,30.86\n"
-    b"2026-03-10,Sample Pharma plc,GB0000000002,GB,GBP,80.00,0.00\n"
-)
-RATES = (
-    b"date,currency,rate\n"
-    b"2025-08-29,USD,80.0000\n"
-    b"2025-10-31,USD,81.5000\n"
-    b"2026-02-27,GBP,105.2500\n"
-    b"2026-02-27,USD,82.2500\n"
-)
-CASE = {
-    "firm_ref": "FIRM-DEMO",
-    "case_ref": "SYN-FSI-001",
-    "tax_year": "2025-26",
-    "consent": {
-        "notice_version": "synthetic-v1",
-        "purposes": ["tax_working_paper"],
-        "data_categories": ["foreign_income_statements"],
-        "given_at": "2026-12-17T00:00:00+05:30",
-        "channel": "synthetic test case",
-    },
-    "documents": ["dividends.csv"],
-    "references": {"sbi.tt_buying_rates": "sbi-tt-rates.csv"},
-}
+from fsi_samples import CASE, DIVIDENDS, RATES  # testpack is on the path (conftest.py)
 
 
 def make_case(folder: Path, *, dividends: bytes = DIVIDENDS, rates: bytes = RATES, **changes) -> Path:

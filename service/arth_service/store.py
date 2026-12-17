@@ -3,6 +3,9 @@
 The data directory must sit outside the repository, because client files never enter it. It
 defaults to ~/arth-private/service; set ARTH_DATA to move it. A run's folder is named after its
 manifest hash and never changes once written (Engine Spec: "a run never changes once finished").
+
+A case belongs to one workflow (ITR-3 F&O unless it says otherwise). Its documents and its reference
+files, such as a rate file, sit side by side in its documents folder, so no two may share a name.
 """
 from __future__ import annotations
 
@@ -14,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 DATA_ENV = "ARTH_DATA"
+DEFAULT_WORKFLOW = "itr3_fno"
 REPO = Path(__file__).resolve().parents[2]
 _SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ ()-]{0,150}")
 
@@ -57,8 +61,13 @@ class Store:
             raise NotFound(f"no case {case_id}")
         return folder
 
-    def create_case(self, firm_ref: str, case_ref: str, tax_year: str, origin: str) -> dict:
-        case_id = hashlib.sha256(f"{firm_ref}|{case_ref}|{tax_year}".encode("utf-8")).hexdigest()[:16]
+    def create_case(
+        self, firm_ref: str, case_ref: str, tax_year: str, origin: str, workflow: str = DEFAULT_WORKFLOW
+    ) -> dict:
+        # ITR-3 F&O cases keep the ids they always had; any other workflow is part of the id, so one
+        # client and year can have a case in each workflow.
+        identity = f"{firm_ref}|{case_ref}|{tax_year}" + ("" if workflow == DEFAULT_WORKFLOW else f"|{workflow}")
+        case_id = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:16]
         folder = self.cases / case_id
         if (folder / "case.json").is_file():
             return self.load_case(case_id)
@@ -69,8 +78,10 @@ class Store:
             "case_ref": case_ref,
             "tax_year": tax_year,
             "origin": origin,
+            "workflow": workflow,
             "consent": None,
             "documents": [],
+            "references": {},
             "decisions": [],
             "runs": [],
         }
@@ -78,7 +89,10 @@ class Store:
         return case
 
     def load_case(self, case_id: str) -> dict:
-        return _read(self.case_folder(case_id) / "case.json")
+        case = _read(self.case_folder(case_id) / "case.json")
+        case.setdefault("workflow", DEFAULT_WORKFLOW)  # cases made before workflows were chosen
+        case.setdefault("references", {})
+        return case
 
     def save_case(self, case: dict) -> None:
         _write(self.case_folder(case["id"]) / "case.json", case)
@@ -87,11 +101,14 @@ class Store:
         """Add files all or nothing: every name and hash is checked before any file is written."""
         case = self.load_case(case_id)
         known = list(case["documents"])
+        taken = {reference["name"] for reference in case["references"].values()}
         entries = []
         for raw_name, blob in items:
             name = Path(raw_name).name
             if not _SAFE_NAME.fullmatch(name) or name == "case.json":
                 raise Conflict(f"{name!r} is not a plain file name")
+            if name in taken:
+                raise Conflict(f"{name} is already this case's reference file; rename one of them")
             sha = hashlib.sha256(blob).hexdigest()
             for document in known:
                 if document["sha256"] == sha:
@@ -114,6 +131,33 @@ class Store:
             raise NotFound(f"no file named {name} in case {case_id}")
         (self.case_folder(case_id) / "documents" / name).unlink(missing_ok=True)
         case["documents"] = [document for document in case["documents"] if document["name"] != name]
+        self.save_case(case)
+
+    def set_reference(self, case_id: str, kind: str, raw_name: str, blob: bytes) -> dict:
+        """The case's file for one kind of reference data, replacing any earlier one."""
+        case = self.load_case(case_id)
+        name = Path(raw_name).name
+        if not _SAFE_NAME.fullmatch(name) or name == "case.json":
+            raise Conflict(f"{name!r} is not a plain file name")
+        if name in {document["name"] for document in case["documents"]}:
+            raise Conflict(f"{name} is already one of this case's documents; rename one of them")
+        if any(reference["name"] == name for other, reference in case["references"].items() if other != kind):
+            raise Conflict(f"{name} is already this case's file for other reference data")
+        folder = self.case_folder(case_id) / "documents"
+        earlier = case["references"].get(kind)
+        if earlier and earlier["name"] != name:
+            (folder / earlier["name"]).unlink(missing_ok=True)
+        (folder / name).write_bytes(blob)
+        entry = {"name": name, "sha256": hashlib.sha256(blob).hexdigest(), "size": len(blob)}
+        case["references"][kind] = entry
+        self.save_case(case)
+        return entry
+
+    def remove_reference(self, case_id: str, kind: str) -> None:
+        case = self.load_case(case_id)
+        if kind not in case["references"]:
+            raise NotFound(f"case {case_id} has no {kind} reference file")
+        (self.case_folder(case_id) / "documents" / case["references"].pop(kind)["name"]).unlink(missing_ok=True)
         self.save_case(case)
 
     # Runs

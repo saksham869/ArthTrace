@@ -49,6 +49,16 @@ def export(result: RunResult, case: CaseInput, out: Path) -> formula_check.Formu
             "note": "Dividends from abroad in rupees at SBI TT buying rates, by source country. Exact values.",
             "rules": list(income.rules),
             "totals": income.totals,
+            "lines": [
+                {
+                    "dividend": dividend.id,
+                    "conversion": conversion.id,
+                    "country": dividend.country,
+                    "pay_date": dividend.pay_date,
+                    "rupees": compute.rupees(conversion),
+                }
+                for dividend, conversion in income.lines
+            ],
             "conversions": [conversion.to_canonical() for conversion in income.conversions],
         },
     )
@@ -69,4 +79,6 @@ FSI_DIVIDENDS = WorkflowPack(
     export=export,
     references=(SbiTtRates(),),
     classify_note="dividends from companies abroad as income from other sources, by source country (Schedule FSI)",
+    title="Schedule FSI: dividends received from abroad",
+    reads="ArthTrace's dividend schedule CSV (pay_date, payer, isin, country, currency, gross, tax_withheld)",
 )
