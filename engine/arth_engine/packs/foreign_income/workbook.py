@@ -2,9 +2,10 @@
 
 Every rupee figure is a live formula. Each dividend's rupee value on the Dividends tab is
 ROUND(gross x rate, 2), and each country's total on FSI is a SUMIFS over those values. Every dividend
-names its SBI rate (date, value and the rate file's row) and its own file and row, so a CA can follow
-any total down to a line of the statement and a line of the rate file without ArthTrace. The writer
-is the kernel's (export/xlsx.py), so the same run always gives the same bytes.
+names its SBI rate (date, value and the rate file's row) and its own file, page (for a PDF) and row
+(for a PDF, the line on that page), so a CA can follow any total down to a line of the statement and
+a line of the rate file without ArthTrace. The writer is the kernel's (export/xlsx.py), so the same
+run always gives the same bytes.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ DIVIDEND_COLUMNS = (
     ("Record", 16), ("Pay date", 13), ("Payer", 28), ("Country", 9), ("ISIN", 15), ("Currency", 9),
     ("Gross", 13), ("Tax withheld", 13), ("Specified date", 13), ("Rate date", 13),
     ("SBI TT buying rate", 13), ("Gross (INR)", 15), ("Rate file row", 9), ("Source file", 26),
-    ("Source row", 8), ("Note", 60),
+    ("Source page", 8), ("Source row", 8), ("Note", 60),
 )  # fmt: skip
 
 
@@ -62,6 +63,7 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
                 f"=ROUND(G{r}*K{r},2)",
                 conversion.rate.source.row,
                 names.get(dividend.source.document_sha256, short(dividend.source.document_sha256)),
+                dividend.source.page,
                 dividend.source.row,
                 conversion.note,
             ],
@@ -139,7 +141,7 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
         ("Manifest hash", result.manifest_sha256),
         ("Status", status),
         ("How to check", "Each country's total on FSI is a formula over Dividends; each dividend names its SBI rate, "
-                         "with the rate file's row on Rates, and its own file and row."),
+                         "with the rate file's row on Rates, and its own file and row (for a PDF, page and line)."),
     ):  # fmt: skip
         cover.row([label, value])
         cover.ws.cell(cover.ws.max_row, 1).font = Font(name=FONT, size=10, bold=True)

@@ -3,7 +3,7 @@
     arth run CASE_DIR [--out OUT_DIR] [--pack ID]
                                         run a case; write its records, findings, figures and manifest
     arth verify CASE_DIR OUT_DIR        recompute a stored manifest's hash, then re-run and compare
-    arth show OUT_DIR ID                walk a trade (or raw row) back to its source file and row
+    arth show OUT_DIR ID                walk a record (or raw row) back to its file and row, or PDF page and line
 """
 from __future__ import annotations
 
@@ -232,8 +232,8 @@ def _command_show(args: argparse.Namespace) -> int:
 
     source = raw["source"]
     name = names.get(source["document_sha256"], "unknown file")
-    page = f", page {source['page']}" if source["page"] is not None else ""
-    print(f"Source: {name}{page}, row {source['row']} (file sha256 {short(source['document_sha256'])})")
+    where = f"row {source['row']}" if source["page"] is None else f"page {source['page']}, line {source['row']}"
+    print(f"Source: {name}, {where} (file sha256 {short(source['document_sha256'])})")
     width = max(len(column) for column in raw["cells"])
     for column, text in sorted(raw["cells"].items()):
         print(f"  {column:<{width}}  {text}")

@@ -1,0 +1,322 @@
+"""Text from PDF statements, with the page and line each piece came from (a kernel tool).
+
+read() turns a PDF into its pages, each page's lines from top to bottom numbered from 1, and each
+line's characters with their x positions. A value's source in a PDF is its page and line, as
+SourceLocation keeps it. Adapters find their own layout in this text; table() reads the usual
+case, a table under a header row that may repeat on every page.
+
+Refused, with the reason: a file that is not a PDF; a PDF that needs a password to open; a PDF with
+no text on any page (a scan: ArthTrace does no OCR); more than MAX_PAGES pages; and a file the PDF
+parser cannot read. Text drawn at an angle, such as a watermark, is left out and counted per page,
+and a character drawn again over itself (a common way to fake bold) is kept once.
+
+Only the characters and their positions come from the parser (pdfminer.six). Lines and columns are
+built here, so they do not depend on the parser's layout guesses. The same bytes give the same text,
+with positions rounded to a hundredth of a point.
+"""
+from __future__ import annotations
+
+import bisect
+import hashlib
+import io
+import re
+import threading
+from collections import OrderedDict
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from ..errors import ArthError
+
+MAX_PAGES = 500
+WORD_GAP = 0.2  # a gap wider than this share of the font size between two characters reads as a space
+COLUMN_GAP = 1.0  # a gap wider than this share of the font size, spaces aside, separates two columns
+LOCKED = "the PDF is password-protected; save a copy without the password and upload that"
+SCANNED = "the PDF has no text, only pictures (a scan?); ArthTrace does not read scans"
+
+
+class PdfRefused(ArthError):
+    """A PDF that ArthTrace cannot read, and why."""
+
+
+@dataclass(frozen=True)
+class Char:
+    text: str
+    x0: float  # points from the left edge of the page
+    x1: float
+    size: float  # the font size it was drawn at
+
+    @property
+    def middle(self) -> float:
+        return (self.x0 + self.x1) / 2
+
+
+@dataclass(frozen=True)
+class Segment:
+    """A run of text on one line, set apart from its neighbours by at least a column gap."""
+
+    text: str
+    x0: float
+    x1: float
+
+
+@dataclass(frozen=True)
+class Line:
+    page: int
+    number: int  # from 1 at the top of its page
+    top: float  # points from the top of the page
+    chars: tuple[Char, ...]  # left to right
+
+    @property
+    def text(self) -> str:
+        return _join(self.chars)
+
+    def segments(self, gap: float = COLUMN_GAP) -> tuple[Segment, ...]:
+        groups: list[list[Char]] = []
+        last: Char | None = None
+        for char in self.chars:
+            if char.text.isspace():
+                if groups:
+                    groups[-1].append(char)
+                continue
+            if last is None or char.x0 - last.x1 > gap * max(char.size, last.size):
+                groups.append([])
+            groups[-1].append(char)
+            last = char
+        segments = []
+        for group in groups:
+            solid = [char for char in group if not char.text.isspace()]
+            segments.append(Segment(_join(group), solid[0].x0, solid[-1].x1))
+        return tuple(segments)
+
+    def cut(self, boundaries: Sequence[float]) -> tuple[str, ...]:
+        """The text between the given x positions, by each character's middle: one more column than
+        boundaries, left to right."""
+        columns: list[list[Char]] = [[] for _ in range(len(boundaries) + 1)]
+        for char in self.chars:
+            columns[bisect.bisect_right(boundaries, char.middle)].append(char)
+        return tuple(_join(column) for column in columns)
+
+
+@dataclass(frozen=True)
+class Page:
+    number: int  # from 1
+    width: float
+    height: float
+    lines: tuple[Line, ...]
+    angled: int  # characters drawn at an angle, such as a watermark, left out of the lines
+
+
+@dataclass(frozen=True)
+class PdfText:
+    pages: tuple[Page, ...]
+
+    def lines(self) -> Iterator[Line]:
+        for page in self.pages:
+            yield from page.lines
+
+
+@dataclass(frozen=True)
+class Columns:
+    """A table's columns, from its header line: each title and where it is printed."""
+
+    titles: tuple[str, ...]
+    spans: tuple[tuple[float, float], ...]
+
+    @classmethod
+    def find(cls, line: Line, titles: Sequence[str]) -> Columns | None:
+        """The columns, if this line is the header: exactly these titles, in this order."""
+        segments = line.segments()
+        if tuple(_plain(segment.text) for segment in segments) != tuple(_plain(title) for title in titles):
+            return None
+        return cls(tuple(titles), tuple((segment.x0, segment.x1) for segment in segments))
+
+    def split(self, line: Line) -> tuple[str, ...]:
+        """The line's text under each title, "" where it has none. Each segment goes to the title it
+        overlaps most or, overlapping none, lies nearest to; right-aligned amounts usually stick out
+        of their title on the left and still land under it."""
+        cells: list[list[str]] = [[] for _ in self.titles]
+        for segment in line.segments():
+            cells[self._place(segment)].append(segment.text)
+        return tuple(" ".join(parts) for parts in cells)
+
+    def _place(self, segment: Segment) -> int:
+        def overlap(index: int) -> float:  # negative: the gap between them
+            low, high = self.spans[index]
+            return min(segment.x1, high) - max(segment.x0, low)
+
+        return max(range(len(self.spans)), key=lambda index: (overlap(index), -index))
+
+
+@dataclass(frozen=True)
+class TableRow:
+    page: int
+    line: int
+    cells: tuple[tuple[str, str], ...]  # (title, text), in header order
+
+
+@dataclass(frozen=True)
+class Table:
+    rows: tuple[TableRow, ...]
+    columns: Columns | None  # from the last header found; None if the header never appears
+    after: tuple[Line, ...]  # the line that ended the table, and every line after it
+
+
+def table(text: PdfText, titles: Sequence[str], *, end: re.Pattern[str], skip: re.Pattern[str] | None = None) -> Table:
+    """The rows of a table whose header has these titles. On each page, rows start under the
+    header and run to the page's end; lines matching skip (page footers) are passed over, and the
+    first line matching end closes the table. A page without the header adds no rows."""
+    rows: list[TableRow] = []
+    columns: Columns | None = None
+    for page in text.pages:
+        here: Columns | None = None
+        for index, line in enumerate(page.lines):
+            found = Columns.find(line, titles)
+            if found is not None:
+                here = columns = found
+                continue
+            if here is None or (skip is not None and skip.search(line.text)):
+                continue
+            if end.search(line.text):
+                later = tuple(other for other_page in text.pages[page.number :] for other in other_page.lines)
+                return Table(tuple(rows), columns, page.lines[index:] + later)
+            rows.append(TableRow(page.number, line.number, tuple(zip(titles, here.split(line)))))
+    return Table(tuple(rows), columns, ())
+
+
+def is_pdf(blob: bytes) -> bool:
+    return b"%PDF-" in blob[:1024]
+
+
+# Detection and parsing read the same file more than once, so the last few texts are kept, by the
+# file's SHA-256 (never the file itself).
+_KEPT: OrderedDict[str, PdfText] = OrderedDict()
+_KEEP = 8
+_LOCK = threading.Lock()
+
+
+def read(blob: bytes) -> PdfText:
+    """The text of a PDF, by page and line. Raises PdfRefused, with the reason, for a PDF it cannot read."""
+    key = hashlib.sha256(blob).hexdigest()
+    with _LOCK:
+        if key in _KEPT:
+            _KEPT.move_to_end(key)
+            return _KEPT[key]
+    text = _read(blob)
+    with _LOCK:
+        _KEPT[key] = text
+        while len(_KEPT) > _KEEP:
+            _KEPT.popitem(last=False)
+    return text
+
+
+def forget() -> None:
+    """Drops the kept texts, so the next read parses again."""
+    with _LOCK:
+        _KEPT.clear()
+
+
+def _read(blob: bytes) -> PdfText:
+    if not is_pdf(blob):
+        raise PdfRefused("not a PDF file")
+    from pdfminer.converter import PDFPageAggregator
+    from pdfminer.pdfdocument import PDFDocument, PDFPasswordIncorrect
+    from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+    from pdfminer.pdfpage import PDFPage
+    from pdfminer.pdfparser import PDFParser
+
+    try:
+        document = PDFDocument(PDFParser(io.BytesIO(blob)))
+    except PDFPasswordIncorrect as exc:
+        raise PdfRefused(LOCKED) from exc
+    except Exception as exc:  # the parser raises many kinds of error; each means the file is unreadable
+        raise PdfRefused(f"the PDF cannot be read ({type(exc).__name__})") from exc
+    resources = PDFResourceManager(caching=True)
+    device = PDFPageAggregator(resources, laparams=None)  # characters only, no layout guessing
+    interpreter = PDFPageInterpreter(resources, device)
+    pages: list[Page] = []
+    try:
+        for number, page in enumerate(PDFPage.create_pages(document), start=1):
+            if number > MAX_PAGES:
+                raise PdfRefused(f"the PDF has more than {MAX_PAGES} pages")
+            interpreter.process_page(page)
+            pages.append(_page(number, device.get_result()))
+    except PdfRefused:
+        raise
+    except Exception as exc:
+        raise PdfRefused(f"page {len(pages) + 1} of the PDF cannot be read ({type(exc).__name__})") from exc
+    if not pages:
+        raise PdfRefused("the PDF has no pages")
+    if not any(page.lines for page in pages):
+        raise PdfRefused(SCANNED)
+    return PdfText(tuple(pages))
+
+
+def _chars(item: Any) -> Iterator[Any]:
+    from pdfminer.layout import LTChar, LTContainer
+
+    for child in item:
+        if isinstance(child, LTChar):
+            yield child
+        elif isinstance(child, LTContainer):
+            yield from _chars(child)
+
+
+def _page(number: int, layout: Any) -> Page:
+    left, bottom, right, top = layout.bbox
+    placed: list[tuple[float, float, Char]] = []  # (middle height, char height, char)
+    angled = 0
+    for item in _chars(layout):
+        a, b, c, d = item.matrix[:4]
+        if abs(b) > 1e-6 or abs(c) > 1e-6 or a <= 0 or d <= 0:
+            angled += 1
+            continue
+        text = item.get_text()
+        if text:
+            char = Char(text, round(item.x0 - left, 2), round(item.x1 - left, 2), round(item.size, 2))
+            placed.append((round((item.y0 + item.y1) / 2 - bottom, 2), item.y1 - item.y0, char))
+    # A line is the characters whose middles sit within half a character's height of the first one.
+    placed.sort(key=lambda entry: (-entry[0], entry[2].x0))
+    groups: list[tuple[float, float, list[Char]]] = []
+    for middle, height, char in placed:
+        if groups and groups[-1][0] - middle <= 0.5 * max(groups[-1][1], height):
+            groups[-1][2].append(char)
+        else:
+            groups.append((middle, height, [char]))
+    lines = tuple(
+        Line(number, index, round(top - bottom - middle - height / 2, 2), _once(sorted(chars, key=lambda ch: ch.x0)))
+        for index, (middle, height, chars) in enumerate(groups, start=1)
+    )
+    return Page(number, round(right - left, 2), round(top - bottom, 2), lines, angled)
+
+
+def _once(chars: list[Char]) -> tuple[Char, ...]:
+    """Drops a character drawn again over itself: the same text, starting before the middle of the
+    copy just left of it. Two real letters in a row, like the l's in "Shell", sit side by side and
+    both stay."""
+    kept: list[Char] = []
+    for char in chars:
+        if kept and kept[-1].text == char.text and char.x0 < kept[-1].middle:
+            continue
+        kept.append(char)
+    return tuple(kept)
+
+
+def _join(chars: Sequence[Char]) -> str:
+    """Characters as text: one space wherever the file has a space or a word gap, none at the ends."""
+    out: list[str] = []
+    previous: Char | None = None
+    spaced = False
+    for char in chars:
+        if char.text.isspace():
+            spaced = True
+            continue
+        if previous is not None and (spaced or char.x0 - previous.x1 > WORD_GAP * max(char.size, previous.size)):
+            out.append(" ")
+        out.append(char.text)
+        previous, spaced = char, False
+    return "".join(out)
+
+
+def _plain(text: str) -> str:
+    return " ".join(text.split()).casefold()

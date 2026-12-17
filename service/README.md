@@ -15,7 +15,7 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 | `GET /workflows` | The workflows this engine runs: what each reads, and the reference data it needs |
 | `POST /cases` | Create a case for a client reference, year and `workflow` (default `itr3_fno`), marked `real` or `synthetic` |
 | `POST /cases/{id}/consent` | Record consent; runs are refused without it |
-| `POST /cases/{id}/documents` | Upload files; a file the case's workflow cannot read, or the same file twice, is refused |
+| `POST /cases/{id}/documents` | Upload files; a file the case's workflow cannot read, or the same file twice, is refused, with each reader's reason (such as a password on a PDF) |
 | `PUT /cases/{id}/references/{kind}` | Upload the case's reference file of that kind, such as `sbi.tt_buying_rates`; it is read before it is kept, and replaces any earlier one |
 | `DELETE /cases/{id}/references/{kind}` | Take it out again |
 | `POST /cases/{id}/runs` | Run the engine; returns counts, figures and the formula check |
@@ -52,3 +52,16 @@ curl -s -X POST localhost:8000/cases/0ce8b3b371eb48a7/runs
 ```
 
 The run's figures are the rupee dividends by source country (US 13,261.18, GB 8,420.00, total 21,681.18). Each figure's evidence lists its conversions, and each conversion leads to its row in the dividend schedule and its row in the rate file. The screens still show ITR-3 cases only.
+
+The same dividends also come as a PDF statement in a made-up layout. In a case of its own, so nothing is counted twice:
+
+```bash
+python3 testpack/pdf_samples.py
+curl -s -X POST localhost:8000/cases -H 'content-type: application/json' -d '{"firm_ref":"FIRM-DEMO","case_ref":"SYN-FSI-PDF","tax_year":"2025-26","origin":"synthetic","workflow":"fsi_dividends"}'
+curl -s -X POST localhost:8000/cases/d21a7ee4bcc0e5fa/consent -H 'content-type: application/json' -d '{"notice_version":"synthetic-v1","purposes":["tax_working_paper"],"data_categories":["foreign_income_statements"],"given_at":"2026-12-17T10:00:00+05:30","channel":"synthetic test case"}'
+curl -s -X POST localhost:8000/cases/d21a7ee4bcc0e5fa/documents -F files=@testpack/out/pdf/statement.pdf
+curl -s -X PUT localhost:8000/cases/d21a7ee4bcc0e5fa/references/sbi.tt_buying_rates -F file=@testpack/out/fsi/sbi-tt-rates.csv
+curl -s -X POST localhost:8000/cases/d21a7ee4bcc0e5fa/runs
+```
+
+The figures are the same, and each dividend's evidence names its page and line on the statement. Uploading `statement-locked.pdf` or `scanned.pdf` instead is refused with the reason.

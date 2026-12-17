@@ -359,9 +359,12 @@ def create_app(root: Path | None = None) -> FastAPI:
         for name, blob in items:  # the same detection the run uses, so a bad file never enters the case
             try:
                 adapter, _ = registry.detect(blob, name, pack.adapters)
-            except UnknownLayout as exc:
+            except UnknownLayout as exc:  # each reader's reason, such as a password on a PDF
+                why = "; ".join(exc.reasons)
                 raise HTTPException(
-                    422, f"{name} is not a file ArthTrace reads for this case yet ({pack.reads}), so nothing was added"
+                    422,
+                    f"{name} is not a file ArthTrace reads for this case yet ({pack.reads}), so nothing was added. "
+                    f"What each reader found: {why}",
                 ) from exc
             except AmbiguousLayout as exc:
                 raise HTTPException(422, str(exc)) from exc

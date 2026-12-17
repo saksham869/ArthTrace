@@ -85,7 +85,7 @@ def run(dividends: tuple[Dividend, ...], tax_year: str, rates: RateTable) -> Div
             )
         except ValueError as exc:  # a payment date outside the tax year
             where = f"dividend schedule {short(dividend.source.document_sha256)}"
-            raise RowError(where, dividend.source.row, "pay_date", str(exc)) from exc
+            raise RowError(where, dividend.source.row, "pay_date", str(exc), page=dividend.source.page) from exc
         lines.append((dividend, conversion))
 
     by_country: dict[str, dict[str, Any]] = {}

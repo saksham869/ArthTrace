@@ -8,8 +8,8 @@ This repository holds the engine first. The service, screens and API connect to 
 
 | Path | What it is |
 |---|---|
-| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader, and Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far) |
-| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses |
+| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader, and Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far). The kernel reads PDF statements by page and line (`kernel/pdf.py`); the only PDF layout so far is a made-up sample statement |
+| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a CSV schedule, SBI rates and PDF statements |
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
 | `web/` | Thin Next.js screens on the service API (see `web/README.md`) |
 | `demo.sh` | Starts the service and the screens for the demo |
@@ -18,7 +18,7 @@ This repository holds the engine first. The service, screens and API connect to 
 
 1. Real client files never enter this repository, its issues or CI logs. Keep them outside the repo folder, for example in `~/arth-private/`, on an encrypted disk.
 2. Numbers are exact decimals read from text. Floats are refused.
-3. Unknown file layouts are refused, never guessed.
+3. Unknown file layouts are refused, never guessed. So are PDFs that need a password and scanned PDFs with no text.
 4. The same files, rules and engine always give the same manifest hash.
 5. The NSE rows in `testpack/market/` belong to NSE and are here only as test input. Raw NSE downloads stay outside the repo.
 

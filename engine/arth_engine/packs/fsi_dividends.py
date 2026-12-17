@@ -1,8 +1,9 @@
 """Schedule FSI for dividends received abroad: the second workflow, built on synthetic files.
 
-It reads ArthTrace's dividend schedule and, as reference data, a file of SBI's TT buying rates. It
-converts each dividend under FX-SBI-TT, totals the rupee income by source country (FSI-DIVIDENDS),
-and writes dividends.json and a working paper. Built in steps 4 and 5 of the shared-engine plan to
+It reads ArthTrace's dividend schedule (a CSV) or a dividend statement PDF in a made-up sample
+layout, and, as reference data, a file of SBI's TT buying rates. It converts each dividend under
+FX-SBI-TT, totals the rupee income by source country (FSI-DIVIDENDS), and writes dividends.json and
+a working paper. A dividend read from a PDF keeps its page and line. Built in steps 4 and 5 of the shared-engine plan to
 test whether a second module reuses the kernel: the kernel gained reference data in runs and the
 shared workbook writer for it, and nothing else.
 """
@@ -18,6 +19,7 @@ from arth_engine.workflow import Computation, WorkflowPack
 
 from .foreign_income import compute, workbook
 from .foreign_income.adapters.dividend_schedule import DividendSchedule
+from .foreign_income.adapters.sample_statement import SampleDividendStatement
 from .foreign_income.model import Dividend
 from .india_tax.fx import SbiTtRates
 
@@ -72,7 +74,7 @@ FSI_DIVIDENDS = WorkflowPack(
     purpose="tax_working_paper",
     inputs=("foreign.dividends",),
     required=("foreign.dividends",),
-    adapters=(DividendSchedule(),),
+    adapters=(DividendSchedule(), SampleDividendStatement()),
     record_group="dividends",
     checks=(),
     compute=compute_dividends,
@@ -80,5 +82,8 @@ FSI_DIVIDENDS = WorkflowPack(
     references=(SbiTtRates(),),
     classify_note="dividends from companies abroad as income from other sources, by source country (Schedule FSI)",
     title="Schedule FSI: dividends received from abroad",
-    reads="ArthTrace's dividend schedule CSV (pay_date, payer, isin, country, currency, gross, tax_withheld)",
+    reads=(
+        "ArthTrace's dividend schedule CSV (pay_date, payer, isin, country, currency, gross, tax_withheld), "
+        "or a dividend statement PDF in the sample Example Global Brokerage layout (made up, for tests and demos)"
+    ),
 )

@@ -15,6 +15,7 @@ sys.path.insert(0, str(REPO / "testpack"))
 
 import fsi_samples  # noqa: E402
 import make_pack  # noqa: E402
+import pdf_samples  # noqa: E402
 
 from arth_service.main import create_app  # noqa: E402
 
@@ -151,3 +152,36 @@ def test_the_dividend_evidence_pack_holds_the_rates_and_the_figures(client):
     run = client.post(f"/cases/{ready_case(client)}/runs").json()
     names = set(zipfile.ZipFile(io.BytesIO(client.post(f"/runs/{run['id']}/export").content)).namelist())
     assert {"working_paper.xlsx", "manifest.json", "manifest.sha256", "dividends.json", "references.json"} <= names
+
+
+def test_a_pdf_statement_runs_like_the_schedule_and_its_evidence_names_page_and_line(client):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    client.post(f"/cases/{case_id}/consent", json=fsi_samples.CONSENT)
+    statement = [("files", ("statement.pdf", pdf_samples.STATEMENT, "application/pdf"))]
+    added = client.post(f"/cases/{case_id}/documents", files=statement)
+    assert added.status_code == 200
+    assert put_rates(client, case_id).status_code == 200
+    run = client.post(f"/cases/{case_id}/runs").json()
+    figures = {figure["field"]: figure["amount"] for figure in run["figures"]}
+    assert figures == {
+        "dividends.gross_inr": "21681.18",
+        "dividends.country.GB": "8420.00",
+        "dividends.country.US": "13261.18",
+    }
+    us = next(figure for figure in run["figures"] if figure["field"] == "dividends.country.US")
+    first = client.get(f"/values/{us['id']}/evidence").json()
+    november = client.get(f"/values/{first['next'][1]}/evidence").json()  # by payment date
+    source = november["dividend"]["source"]
+    assert (source["file"], source["page"], source["row"]) == ("statement.pdf", 1, 8)
+    assert (source["cells"]["Pay date"], source["cells"]["Gross"]) == ("20 Nov 2025", "123.45")
+
+
+def test_a_locked_or_scanned_pdf_is_refused_at_upload_with_the_reason(client):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    for name, blob, reason in (
+        ("locked.pdf", pdf_samples.LOCKED, "password-protected"),
+        ("scan.pdf", pdf_samples.SCANNED, "no text, only pictures"),
+    ):
+        refused = client.post(f"/cases/{case_id}/documents", files=[("files", (name, blob, "application/pdf"))])
+        assert refused.status_code == 422 and reason in refused.json()["detail"]
+    assert client.get(f"/cases/{case_id}").json()["documents"] == []

@@ -5,6 +5,7 @@ description = "ArthTrace engine: broker files and the AIS in, source-linked evid
 requires-python = ">=3.12"
 dependencies = [
     "openpyxl>=3.1",
+    "pdfminer-six>=20260107",
 ]
 
 [project.scripts]

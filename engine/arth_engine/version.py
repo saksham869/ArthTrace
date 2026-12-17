@@ -14,8 +14,9 @@ ENGINE_NAME = "arth_engine"
 ENGINE_VERSION = "0.2.0"
 
 # Runtime dependencies whose installed versions enter the engine identity. openpyxl writes the
-# working paper; lxml joins with the contract-note XML.
-RUNTIME_DEPENDENCIES: tuple[str, ...] = ("openpyxl",)
+# working paper; pdfminer.six reads the characters of PDF statements; lxml joins with the
+# contract-note XML.
+RUNTIME_DEPENDENCIES: tuple[str, ...] = ("openpyxl", "pdfminer.six")
 
 
 def _code_digest() -> str:
