@@ -21,6 +21,7 @@ This repository holds the engine first. The service, screens and API connect to 
 3. Unknown file layouts are refused, never guessed. So are scanned PDFs with no text. A password-protected PDF is read only from a copy unlocked with its password, and the password is never kept.
 4. The same files, rules and engine always give the same manifest hash.
 5. The NSE rows in `testpack/market/` belong to NSE and are here only as test input. Raw NSE downloads stay outside the repo.
+6. The CA decides. Every exception stays visible, and a CA's decision is an input that starts a new run: rejecting an exception reverses what the engine did with it, such as a duplicate it set aside.
 
 ## Week 1 check
 

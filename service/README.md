@@ -20,9 +20,9 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 | `DELETE /cases/{id}/references/{kind}` | Take it out again |
 | `POST /cases/{id}/runs` | Run the engine; returns counts, figures and the formula check |
 | `GET /runs/{id}` | The same summary for a finished run |
-| `GET /runs/{id}/exceptions` | The exception list, each open or decided |
+| `GET /runs/{id}/exceptions` | The exception list, each open or decided, with the records it sets aside in this run (`set_aside`) |
 | `GET /values/{id}/evidence` | The trail behind a figure (its matches or conversions, and its rules), or behind one of those (its trades or dividend, their file rows, and the rate file's row) |
-| `POST /exceptions/{id}/decisions` | Record the CA's decision; it is an input, so it starts a new run |
+| `POST /exceptions/{id}/decisions` | Record the CA's decision; it is an input, so it starts a new run. Accepted and noted leave the engine's treatment as it is; rejected reverses it, so a duplicate the check set aside is counted (or lines repeated inside one file are counted once) |
 | `POST /runs/{id}/export` | The evidence pack: working paper, manifest, its hash and the records |
 
 A run's ID is the first 16 characters of its manifest hash: the same inputs give the same run, and a run never changes once written. Every figure says whether its rule is awaiting CA confirmation.

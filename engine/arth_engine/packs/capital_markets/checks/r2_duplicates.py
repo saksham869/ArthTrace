@@ -3,7 +3,8 @@
 Two rows are the same trade when they share exchange, segment, trade date and trade ID. The earlier
 row is counted and the later one set aside, and the CA sees both (Engine Spec, E4: "both rows, and
 which one is counted"). If the copies disagree on any field, the finding says so and is raised as
-high severity. Week 2 extends R2 to the contract notes.
+high severity. A CA who rejects the finding says the rows are two trades, and both are counted
+(model.set_aside). Week 2 extends R2 to the contract notes.
 """
 from __future__ import annotations
 

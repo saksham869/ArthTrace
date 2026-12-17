@@ -20,6 +20,7 @@ from .errors import ArthError
 from .outputs import write_all, write_json, write_jsonl
 from .kernel import pdf
 from .kernel.ids import document_id, short
+from .model import latest_decisions, set_aside
 from .local import load_case, local_ports
 from .manifest import differences, integrity_holds
 from .model import RunResult
@@ -111,17 +112,23 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         print(f"  {file.name}  reference data: {file.kind}  sha256 {short(file.sha256)}")
     print(f"{result.pack.record_group.capitalize()}: {len(result.records)}, each tied to its source row")
     print(f"Findings: {len(result.findings)}")
+    latest = latest_decisions(result.decisions)
     for finding in result.findings:
         detail = finding.detail
+        decision = latest.get(finding.id)
+        aside = set_aside(detail, decision)
         rows = detail.get("rows", [])
         line = f"  {finding.code} {finding.severity}  {detail.get('what', '')}"
         if "trade_id" in detail:
-            line += f": trade {detail['trade_id']} on {detail['trade_date']}, {_rows_phrase(rows)}; row {rows[0]} counted"
+            counted = f"row {rows[0]} counted" if aside else "every row counted"
+            line += f": trade {detail['trade_id']} on {detail['trade_date']}, {_rows_phrase(rows)}; {counted}"
         elif "instrument_key" in detail:
             line += f": {detail['instrument_key']}, {detail['side']} {detail['quantity']}"
         elif "isin" in detail:
             line += f": {detail['isin']} on {detail['pay_date']}, {detail['currency']} {detail['gross']}"
-            line += f", {len(detail['copies'])} copies, {len(detail['excluded'])} set aside"
+            line += f", {len(detail['copies'])} copies, {len(aside)} set aside"
+        if decision:
+            line += f" (CA: {decision})"
         print(line)
     if result.pack is ITR3_FNO:
         _print_pnl(result)

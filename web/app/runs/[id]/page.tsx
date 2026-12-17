@@ -48,6 +48,15 @@ function exact(amount: string): string {
 }
 
 // One source row as its file has it; a CSV counts rows, a PDF counts lines on the page.
+// What Accept and Reject do to an exception that sets records aside, in the CA's words.
+function effect(item: Exception): string | null {
+  const now = item.detail.excluded ?? [];
+  const instead = item.detail.excluded_if_rejected ?? [];
+  if (now.length > 0 && instead.length === 0) return "Accept keeps one copy counted. Reject counts every copy.";
+  if (now.length === 0 && instead.length > 0) return "Accept counts every copy. Reject counts it once.";
+  return null;
+}
+
 function SourceRow({ source, order }: { source: { page: number | null; row: number; cells: Record<string, string> }; order: string[] }) {
   const columns = inFileOrder(source.cells, order);
   return (
@@ -412,8 +421,9 @@ export default function RunPage() {
         <>
           <p className="row note">
             Reviewer reference
-            <input type="text" style={{ width: 140 }} value={reviewer} onChange={(e) => setReviewer(e.target.value)} />A
-            decision is an input: it starts a new run with a new manifest hash.
+            <input type="text" style={{ width: 140 }} value={reviewer} onChange={(e) => setReviewer(e.target.value)} />
+            Accept keeps what the engine did, Reject reverses it, and Note only records a remark. Each decision starts a new run
+            with a new manifest hash.
           </p>
           <table>
             <thead>
@@ -436,9 +446,10 @@ export default function RunPage() {
                     {item.detail.copies?.map((copy) => (
                       <div key={copy.record} className="meta">
                         <code>{fileNames[copy.document_sha256] ?? shortId(copy.document_sha256)}</code> {place(copy)}:{" "}
-                        {item.detail.excluded?.includes(copy.record) ? "set aside" : "counted"}
+                        {(item.set_aside ?? item.detail.excluded ?? []).includes(copy.record) ? "set aside" : "counted"}
                       </div>
                     ))}
+                    {effect(item) && <div className="meta">{effect(item)}</div>}
                   </td>
                   <td>{item.status}</td>
                   <td>

@@ -9,6 +9,7 @@ carries a client reference, and the app layer maps it to the person.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -148,11 +149,12 @@ class RunResult:
     pack: WorkflowPack  # the pack that ran, so its exports can be written; kept out of the hash
     computed: Any = None  # the pack's compute result, for its exports
     references: tuple[ReferenceFile, ...] = ()  # the reference files the run read
+    decisions: tuple[Decision, ...] = ()  # the CA's decisions the run applied
 
     @property
     def excluded_record_ids(self) -> frozenset[str]:
-        """Records a check has set aside, such as the second copy of a duplicate row."""
-        return excluded_record_ids(self.findings)
+        """Records set aside, as the checks and the CA's decisions leave them."""
+        return excluded_record_ids(self.findings, self.decisions)
 
     @property
     def counted_records(self) -> tuple[Any, ...]:
@@ -160,9 +162,26 @@ class RunResult:
         return tuple(record for record in self.records if record.id not in excluded)
 
 
-def excluded_record_ids(findings) -> frozenset[str]:
-    """Records a check has set aside, such as the second copy of a duplicate row."""
+def set_aside(detail: Mapping[str, Any], decision: str | None = None) -> tuple[str, ...]:
+    """The records one exception sets aside, given the CA's decision on it (None while it is open).
+
+    A check names the records it sets aside under "excluded", such as the second copy of a duplicate
+    row. A CA who rejects the exception reverses that: the records under "excluded_if_rejected" are
+    set aside instead, or none when the check names none, so every copy counts. Accepted and noted
+    leave the check's treatment as it is.
+    """
+    return tuple(detail.get("excluded_if_rejected" if decision == "rejected" else "excluded", ()))
+
+
+def latest_decisions(decisions: Iterable[Decision]) -> dict[str, str]:
+    """Each exception's decision; when one exception was decided more than once, the last counts."""
+    return {decision.exception_id: decision.decision for decision in decisions}
+
+
+def excluded_record_ids(findings: Iterable[Finding], decisions: Iterable[Decision] = ()) -> frozenset[str]:
+    """Every record the run's exceptions set aside, as the CA's decisions leave them."""
+    latest = latest_decisions(decisions)
     excluded: set[str] = set()
     for finding in findings:
-        excluded.update(finding.detail.get("excluded", ()))
+        excluded.update(set_aside(finding.detail, latest.get(finding.id)))
     return frozenset(excluded)

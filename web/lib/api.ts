@@ -120,9 +120,15 @@ export type Exception = {
   id: string;
   code: string;
   severity: string;
-  detail: Record<string, unknown> & { what?: string; copies?: Copy[]; excluded?: string[] };
+  detail: Record<string, unknown> & {
+    what?: string;
+    copies?: Copy[];
+    excluded?: string[]; // set aside while the exception is open, accepted or noted
+    excluded_if_rejected?: string[]; // set aside instead if the CA rejects it (none: every copy counts)
+  };
   record_ids: string[];
   status: string;
+  set_aside?: string[]; // what this run sets aside for it, after the CA's decision
 };
 
 export type StoredFile = {

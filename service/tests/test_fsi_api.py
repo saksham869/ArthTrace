@@ -237,3 +237,21 @@ def test_a_dividend_in_the_schedule_and_the_statement_is_counted_once_and_shown_
         json={"decision": "accepted", "note": "the same payment in two files", "reviewer_ref": "CA-1"},
     ).json()
     assert decided["run"]["id"] != run["id"] and decided["run"]["decisions"][0]["decision"] == "accepted"
+
+
+def test_rejecting_a_duplicate_counts_both_copies_in_the_next_run(client):
+    case_id = ready_case(client)
+    statement = [("files", ("statement.pdf", pdf_samples.STATEMENT, "application/pdf"))]
+    client.post(f"/cases/{case_id}/documents", files=statement)
+    run = client.post(f"/cases/{case_id}/runs").json()
+    listed = client.get(f"/runs/{run['id']}/exceptions").json()["exceptions"]
+    september = next(item for item in listed if item["detail"]["pay_date"] == "2025-09-15")
+    assert len(september["set_aside"]) == 1
+    decision = {"decision": "rejected", "note": "two separate payments", "reviewer_ref": "CA-1"}
+    after = client.post(f"/exceptions/{september['id']}/decisions", json=decision).json()["run"]
+    figures = {figure["field"]: figure["amount"] for figure in after["figures"]}
+    assert (figures["dividends.country.US"], figures["dividends.gross_inr"]) == ("16461.18", "24881.18")
+    assert (after["counts"]["dividends"], after["counts"]["set_aside"]) == (4, 2)
+    listed = client.get(f"/runs/{after['id']}/exceptions").json()["exceptions"]
+    rejected = next(item for item in listed if item["id"] == september["id"])
+    assert (rejected["status"], rejected["set_aside"]) == ("rejected", [])

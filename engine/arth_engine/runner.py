@@ -13,7 +13,7 @@ from . import manifest as manifest_module
 from . import registry
 from .errors import CaseFileError, ConsentMissing, DuplicateDocument, InputNotUsed, InvariantBroken, MissingInput
 from .kernel.ids import document_id, short
-from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, RunResult, excluded_record_ids
+from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, RunResult, excluded_record_ids, latest_decisions
 from .ports import Ports
 from .workflow import WorkflowPack
 
@@ -118,8 +118,9 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     # 5. Match: no matching step yet; the pack says what will come.
     stages.append(("match", pack.match_note))
 
-    # 6. Compute: the pack's rules, on the records that count.
-    excluded = excluded_record_ids(findings)
+    # 6. Compute: the pack's rules, on the records that count. A CA's decisions are inputs: a rejected
+    # exception reverses what its check set aside (model.set_aside).
+    excluded = excluded_record_ids(findings, case.decisions)
     counted = tuple(record for record in records_t if record.id not in excluded)
     computation = pack.compute(counted, case, references)
     findings.extend(computation.findings)
@@ -127,7 +128,12 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
 
     # 7 and 8. Classify, then review: the pack's classification note, then the CA's decisions.
     stages.append(("classify", pack.classify_note))
-    stages.append(("review", f"{len(case.decisions)} CA decisions recorded; they enter the manifest as inputs"))
+    latest = latest_decisions(case.decisions)
+    reversed_count = sum(1 for finding in findings if latest.get(finding.id) == "rejected")
+    review_note = f"{len(case.decisions)} CA decisions recorded; they enter the manifest as inputs"
+    if reversed_count:
+        review_note += f", and {reversed_count} rejected exception(s) reverse what their checks set aside"
+    stages.append(("review", review_note))
 
     # 9. Export: the manifest. Files are written by the caller.
     findings_t = tuple(sorted(findings, key=lambda finding: finding.id))
@@ -180,4 +186,5 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         pack=pack,
         computed=computation.result,
         references=reference_files,
+        decisions=tuple(case.decisions),
     )

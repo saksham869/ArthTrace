@@ -10,6 +10,9 @@ different stories about one payment.
 
 Inside one file, two identical lines can be two real payments, such as two holdings paid the same
 amount on the same day. Both stay counted, and the finding asks the CA to confirm.
+
+A CA decides each finding. Rejecting it reverses the treatment: copies across files all count, and
+lines repeated inside one file count once (detail "excluded_if_rejected", read by model.set_aside).
 """
 from __future__ import annotations
 
@@ -79,6 +82,7 @@ def run(dividends: tuple[Dividend, ...]) -> list[Finding]:
                     ],
                     "counted": [copy.id for copy in counted],
                     "excluded": [copy.id for copy in excluded],
+                    "excluded_if_rejected": [] if excluded else [copy.id for copy in copies[1:]],
                 },  # fmt: skip
             )
         )

@@ -40,6 +40,7 @@ from arth_engine import registry
 from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, ConsentMissing, DuplicateDocument, UnknownLayout
 from arth_engine.kernel import pdf
 from arth_engine.kernel.ids import document_id
+from arth_engine.model import set_aside
 from arth_engine.local import DirectoryReader, EventList, SystemClock, check_case_refs, parse_consent, parse_decisions
 from arth_engine.model import CaseInput
 from arth_engine.outputs import write_all
@@ -166,10 +167,11 @@ def create_app(root: Path | None = None) -> FastAPI:
         by_code: dict[str, int] = {}
         for finding in findings:
             by_code[finding["code"]] = by_code.get(finding["code"], 0) + 1
+        excluded = set_aside_in(findings, manifest["decisions"])
         if manifest["pack"]["id"] == FSI_DIVIDENDS.id:
-            counts, figures = dividend_figures(run_id, manifest, findings)
+            counts, figures = dividend_figures(run_id, manifest, findings, excluded)
         else:
-            counts, figures = trade_figures(run_id, manifest, findings)
+            counts, figures = trade_figures(run_id, manifest, findings, excluded)
         return {
             "id": run_id,
             "status": "finished",
@@ -187,10 +189,14 @@ def create_app(root: Path | None = None) -> FastAPI:
             "decisions": manifest["decisions"],
         }
 
-    def trade_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict]]:
+    def set_aside_in(findings: list[dict], decisions: list[dict]) -> set[str]:
+        """The records the run set aside, as the CA's decisions left them (the engine's own rule)."""
+        latest = {item["exception_id"]: item["decision"] for item in decisions}
+        return {record for finding in findings for record in set_aside(finding["detail"], latest.get(finding["id"]))}
+
+    def trade_figures(run_id: str, manifest: dict, findings: list[dict], excluded: set[str]) -> tuple[dict, list[dict]]:
         pnl = store.read_output(run_id, "pnl.json")
         trades = store.read_output(run_id, "trades.jsonl")
-        excluded = {trade for finding in findings for trade in finding["detail"].get("excluded", [])}
         awaiting = {rule["id"] for rule in pnl["rules"] if not rule.get("ca_confirmed")}
         figures = []
         for field, (label, rule) in FIGURES.items():
@@ -215,7 +221,7 @@ def create_app(root: Path | None = None) -> FastAPI:
         }
         return counts, figures
 
-    def dividend_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict]]:
+    def dividend_figures(run_id: str, manifest: dict, findings: list[dict], excluded: set[str]) -> tuple[dict, list[dict]]:
         income = store.read_output(run_id, "dividends.json")
         totals = income["totals"]["dividends"]
         awaiting = any(not rule.get("ca_confirmed") for rule in income["rules"])
@@ -244,7 +250,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             "documents": len(manifest["inputs"]),
             "reference_files": len(manifest.get("references", [])),
             "dividends": totals["count"],
-            "set_aside": len({record for finding in findings for record in finding["detail"].get("excluded", [])}),
+            "set_aside": len(excluded),
             "findings": len(findings),
             "rates_from_an_earlier_date": totals["rates_from_an_earlier_date"],
         }
@@ -459,7 +465,9 @@ def create_app(root: Path | None = None) -> FastAPI:
             items = []
             for finding in store.read_output(run_id, "findings.json"):
                 decision = decided.get(finding["id"])
-                items.append(dict(finding, status=decision["decision"] if decision else "open", decision=decision))
+                status = decision["decision"] if decision else "open"
+                aside = list(set_aside(finding["detail"], decision["decision"] if decision else None))
+                items.append(dict(finding, status=status, decision=decision, set_aside=aside))
             return {"run_id": run_id, "exceptions": items}
         except NotFound as exc:
             raise fail(exc) from exc
