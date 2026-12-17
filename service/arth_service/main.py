@@ -16,6 +16,9 @@
     POST /exceptions/{id}/decisions  record the CA's decision; a decision starts a new run
     POST /runs/{id}/export           the evidence pack: working paper, manifest and records
 
+Three workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
+statement, and SBI's rates) and the funds ledger (a broker's record of a client's money).
+
 A run's ID is the first 16 characters of its manifest hash, so the same inputs give the same run.
 Runs never change once written. Every response says whether the case holds real or synthetic data,
 which workflow ran, and which figures come from rules no CA has confirmed yet. A case's workflow is
@@ -28,6 +31,7 @@ from __future__ import annotations
 import io
 import zipfile
 from datetime import datetime, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
@@ -44,7 +48,7 @@ from arth_engine.model import set_aside
 from arth_engine.local import DirectoryReader, EventList, SystemClock, check_case_refs, parse_consent, parse_decisions
 from arth_engine.model import CaseInput
 from arth_engine.outputs import write_all
-from arth_engine.packs import FSI_DIVIDENDS, ITR3_FNO, PACKS
+from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, PACKS
 from arth_engine.ports import Ports
 from arth_engine.runner import run
 from arth_engine.version import ENGINE_VERSION
@@ -68,7 +72,22 @@ FIGURES = {
 
 # The files each workflow adds to the evidence pack, beside the working paper, manifest, findings and
 # documents every run has.
-PACK_FILES = {ITR3_FNO.id: ("pnl.json",), FSI_DIVIDENDS.id: ("dividends.json", "references.json")}
+PACK_FILES = {
+    ITR3_FNO.id: ("pnl.json",),
+    FSI_DIVIDENDS.id: ("dividends.json", "references.json"),
+    FUNDS_LEDGER.id: ("ledger.json",),
+}
+
+# The funds ledger's figures, in the order a CA reads a statement: what each is, and how it is shown.
+LEDGER_FIGURES = (
+    ("opening_balance", "Opening balance, before the oldest entry"),
+    ("deposit", "Deposits: money paid in"),
+    ("withdrawal", "Withdrawals: money paid out"),
+    ("settlement", "Settlement bills, net: cash, not profit"),
+    ("other", "Other entries, net: for the CA to classify"),
+    ("closing_balance", "Closing balance, after the newest entry"),
+    ("difference", "Difference: zero when the statement adds up"),
+)
 
 
 class NewCase(BaseModel):
@@ -168,11 +187,14 @@ def create_app(root: Path | None = None) -> FastAPI:
         for finding in findings:
             by_code[finding["code"]] = by_code.get(finding["code"], 0) + 1
         excluded = set_aside_in(findings, manifest["decisions"])
+        statement = None
         if manifest["pack"]["id"] == FSI_DIVIDENDS.id:
             counts, figures = dividend_figures(run_id, manifest, findings, excluded)
+        elif manifest["pack"]["id"] == FUNDS_LEDGER.id:
+            counts, figures, statement = ledger_figures(run_id, manifest, findings)
         else:
             counts, figures = trade_figures(run_id, manifest, findings, excluded)
-        return {
+        body = {
             "id": run_id,
             "status": "finished",
             "case_id": meta["case_id"],
@@ -188,6 +210,9 @@ def create_app(root: Path | None = None) -> FastAPI:
             "formula_check": meta["formula_check"],
             "decisions": manifest["decisions"],
         }
+        if statement is not None:
+            body["statement"] = statement
+        return body
 
     def set_aside_in(findings: list[dict], decisions: list[dict]) -> set[str]:
         """The records the run set aside, as the CA's decisions left them (the engine's own rule)."""
@@ -256,6 +281,42 @@ def create_app(root: Path | None = None) -> FastAPI:
         }
         return counts, figures
 
+    def ledger_amounts(totals: dict) -> dict[str, str]:
+        """Each ledger figure's amount: a kind's net, withdrawals as money paid out, and the balances."""
+        kinds = totals["by_kind"]
+        amounts = {field: kinds[field]["net"] for field in kinds}
+        amounts["withdrawal"] = str(-Decimal(kinds["withdrawal"]["net"]))
+        amounts.update({field: totals[field] for field in ("opening_balance", "closing_balance", "difference")})
+        return amounts
+
+    def ledger_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict], dict]:
+        stored = store.read_output(run_id, "ledger.json")
+        totals = stored["totals"]["ledger"]
+        awaiting = any(not rule.get("ca_confirmed") for rule in stored["rules"])
+        kinds = totals["by_kind"]
+        amounts = ledger_amounts(totals)
+        figures = [
+            {
+                "id": f"{run_id}~ledger.{field}",
+                "field": f"ledger.{field}",
+                "label": label,
+                "amount": amounts[field],
+                "entries": kinds[field]["count"] if field in kinds else None,
+                "rule": "LEDGER-TOTALS",
+                "awaiting_ca_confirmation": awaiting,
+            }
+            for field, label in LEDGER_FIGURES
+        ]
+        counts = {
+            "documents": len(manifest["inputs"]),
+            "entries": totals["entries"],
+            "findings": len(findings),
+            "balance_breaks": sum(1 for finding in findings if finding["check"]["id"] == "LEDGER-BALANCE"),
+            "other": kinds["other"]["count"],
+        }
+        statement = {key: totals[key] for key in ("currency", "period", "dates", "other_codes")}
+        return counts, figures, statement
+
     def source_of(run_id: str, raw_row_id: str) -> dict:
         row = {row["id"]: row for row in store.read_output(run_id, "raw_rows.jsonl")}[raw_row_id]
         names = {document["sha256"]: document["name"] for document in store.read_output(run_id, "documents.json")}
@@ -317,6 +378,68 @@ def create_app(root: Path | None = None) -> FastAPI:
             "dividend": {"record": dividend, "source": source_of(run_id, dividend["raw_row_id"])},
             "rate": {"file": rate_names.get(rate["source"]["document_sha256"], ""), "row": rate["source"]["row"],
                      "date": rate["on"], "value": rate["value"]},
+        }  # fmt: skip
+
+    def ledger_evidence(run_id: str, value_id: str, what: str) -> dict:
+        stored = store.read_output(run_id, "ledger.json")
+        rule = next(item for item in stored["rules"] if item["id"] == "LEDGER-TOTALS")
+        awaiting = not rule.get("ca_confirmed")
+        totals = stored["totals"]["ledger"]
+        lines = stored["entries"]  # oldest first, each with the balance its entries give
+        records = {item["id"]: item for item in store.read_output(run_id, "ledger_entries.jsonl")}
+
+        def listed(line: dict) -> dict:
+            record = records[line["entry"]]
+            keep = ("sequence", "traded", "settled", "kind", "code", "entry_type", "reference", "voucher")
+            return dict({key: record[key] for key in keep}, id=record["id"], credit=line["credit"], debit=line["debit"],
+                        balance=line["balance"], expected_balance=line["expected_balance"],
+                        page=record["source"]["page"], line=record["source"]["row"])  # fmt: skip
+
+        if what.startswith("ledger."):
+            field = what.removeprefix("ledger.")
+            labels = dict(LEDGER_FIGURES)
+            if field not in labels:
+                raise HTTPException(404, f"no figure {value_id}")
+            if field in totals["by_kind"]:
+                chosen = [line for line in lines if line["kind"] == field]
+            elif field == "opening_balance":
+                chosen = lines[:1]
+            elif field == "closing_balance":
+                chosen = lines[-1:]
+            else:  # the difference: the entries whose printed balance the entries do not give
+                chosen = [line for line in lines if Decimal(line["balance"]) != Decimal(line["expected_balance"])]
+            return {
+                "value": {"id": value_id, "field": what, "label": labels[field], "amount": ledger_amounts(totals)[field]},
+                "rule": rule,
+                "awaiting_ca_confirmation": awaiting,
+                "entries": [listed(line) for line in chosen],
+                "next": [f"{run_id}~{line['entry']}" for line in chosen],
+            }
+        found = [line for line in lines if line["entry"].startswith(what)] if len(what) >= 12 else []
+        if len(found) != 1:
+            raise HTTPException(404, f"no figure or ledger entry {value_id}")
+        line = found[0]
+        index = lines.index(line)
+        record = records[line["entry"]]
+        before = totals["opening_balance"] if index == 0 else lines[index - 1]["balance"]
+        before_is = "the balance printed after the entry before"
+        if index == 0:
+            before_is = "the opening balance, which this entry gives"
+        return {
+            "value": {"id": value_id, "field": "entry", "label": f"Entry {record['sequence']}, {record['traded']}",
+                      "amount": line["balance"]},
+            "rule": rule,
+            "awaiting_ca_confirmation": awaiting,
+            "entry": {"record": record, "source": source_of(run_id, record["raw_row_id"])},
+            "balance": {
+                "before": before,
+                "before_is": before_is,
+                "credit": line["credit"],
+                "debit": line["debit"],
+                "expected": line["expected_balance"],
+                "printed": line["balance"],
+                "difference": str(Decimal(line["balance"]) - Decimal(line["expected_balance"])),
+            },
         }  # fmt: skip
 
     @app.get("/")
@@ -476,8 +599,11 @@ def create_app(root: Path | None = None) -> FastAPI:
     def evidence(value_id: str) -> dict:
         run_id, _, what = value_id.partition("~")
         try:
-            if store.read_output(run_id, "manifest.json")["manifest"]["pack"]["id"] == FSI_DIVIDENDS.id:
+            workflow = store.read_output(run_id, "manifest.json")["manifest"]["pack"]["id"]
+            if workflow == FSI_DIVIDENDS.id:
                 return dividend_evidence(run_id, value_id, what)
+            if workflow == FUNDS_LEDGER.id:
+                return ledger_evidence(run_id, value_id, what)
             pnl = store.read_output(run_id, "pnl.json")
         except NotFound as exc:
             raise fail(exc) from exc

@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 (cd engine && uv run python ../testpack/make_pack.py --out ../testpack/out \
-  && uv run python ../testpack/fsi_samples.py && uv run python ../testpack/pdf_samples.py)
+  && uv run python ../testpack/fsi_samples.py && uv run python ../testpack/pdf_samples.py \
+  && uv run python ../testpack/ledger_samples.py)
 (cd service && uv run arth-service) &
 service=$!
 trap 'kill "$service" 2>/dev/null' EXIT
@@ -14,4 +15,5 @@ echo "Open http://localhost:3000"
 echo "  F&O: upload testpack/out/seeded/tradebook-EQ-2025-26.csv and tradebook-FO-2025-26.csv"
 echo "  Dividends: choose Schedule FSI; upload testpack/out/pdf/statement.pdf (or statement-locked.pdf with the password 1234)"
 echo "  and the rate file testpack/out/fsi/sbi-tt-rates.csv"
+echo "  Funds ledger: choose Funds ledger; upload testpack/out/ledger/ledger.pdf (ledger-broken.pdf in a second case breaks)"
 npm start

@@ -8,8 +8,8 @@ This repository holds the engine first. The service, screens and API connect to 
 
 | Path | What it is |
 |---|---|
-| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader, and Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far). The kernel reads PDF statements by page and line (`kernel/pdf.py`); the only PDF layout so far is a made-up sample statement. A dividend given in two files is counted once (exception E4) |
-| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a CSV schedule, SBI rates and PDF statements |
+| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader; Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far), where a dividend given in two files is counted once (exception E4); and the funds ledger (`arth run CASE --pack funds_ledger`), a broker's record of a client's money, built on the layout of a real Groww statement. The kernel reads PDF statements by page and line (`kernel/pdf.py`), including headers printed over two lines and values that wrap onto the next line |
+| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a CSV schedule, SBI rates and PDF statements. `ledger_samples.py` writes made-up funds ledgers in Groww's layout |
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
 | `web/` | Thin Next.js screens on the service API (see `web/README.md`) |
 | `demo.sh` | Starts the service and the screens for the demo |
@@ -61,6 +61,17 @@ Without uv: run `python3.12 -m venv .venv`, activate it, run `pip install -e . p
 
 The test pack's `expected.json` carries the P&L and turnover worked out by `make_pack.py` from its own round trips, never by the engine, and the tests require the engine to match them to the paisa.
 
+## The funds ledger
+
+A funds ledger is the broker's record of a client's money: every deposit, withdrawal and settlement bill, with the balance after each. `arth run CASE --pack funds_ledger` reads one statement per case, today Groww's "Statement of accounts of funds" PDF. Every entry keeps its page and line. LEDGER-BALANCE checks that each balance follows from the one before it (the balance before, plus the credit, less the debit), and raises E3 where one does not. LEDGER-TOTALS gives the opening balance, deposits, withdrawals, settlement bills, other entries and the closing balance; a type of entry the adapter has not seen yet is totalled as "other" with its code, for the CA to classify, never guessed. Settlement bills are cash, not profit: profit needs the trades. The working paper's figures are formulas over every entry, and each entry shows the balance printed, the balance its entries give and the difference. The client's name, PAN and codes printed above the table are never read.
+
+```bash
+python3 testpack/ledger_samples.py
+cd engine && uv run arth run ../testpack/out/ledger --pack funds_ledger --out ../runs/ledger
+```
+
+The layout was taken from a real statement its owner shared, read outside the repository; the samples copy its layout with made-up values.
+
 ## Your own files
 
 Put a real download in a folder outside the repo with a `case.json` like the one in `testpack/out/clean/`, then run `arth run` on that folder. If `documents` is left out of `case.json`, every file in the folder is read.
@@ -73,4 +84,4 @@ Download the tradebook from Console as CSV; the XLSX export has a different layo
 
 Done early: FIFO P&L and ICAI turnover (week 2), the BP and CG figures with the Excel working paper and its formula check (week 3), the service API with CA decisions as inputs, and the screens with two-click evidence (week 4). Run `./demo.sh` and open http://localhost:3000.
 
-Still to come in week 2 (17–23 Dec): contract-note XML (Annexure A and the weighted-average table), the funds ledger and checks R1 and R8, which need a real contract note to build against, and checks R5 and R6, which compare with the Tax P&L.
+Still to come in week 2 (17–23 Dec): contract-note XML (Annexure A and the weighted-average table) and checks R1 and R8, which need a real contract note to build against, then matching the funds ledger's settlement bills to the contract notes, and checks R5 and R6, which compare with the Tax P&L.

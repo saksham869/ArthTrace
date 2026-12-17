@@ -6,6 +6,8 @@
 
 `pdf_samples.py` writes made-up PDFs byte by byte, with no PDF library, so they are the same on every machine: a two-page dividend statement from Example Global Brokerage (an invented platform) holding the same three dividends, the same statement locked with the password 1234, a scan with no text, a page in an unknown layout, and a statement whose totals do not add up. `python3 testpack/pdf_samples.py` writes them to `out/pdf`. No real company issued them.
 
+`ledger_samples.py` writes made-up funds ledgers in the layout of Groww's "Statement of accounts of funds" PDF, for the funds ledger workflow: a year on one landscape page, 13 entries newest first under a header printed over two lines, with payment references and voucher numbers wrapping onto a second line, as on the real statement; the same ledger with one debit changed so its balance breaks; and the same entries over two pages. The layout comes from a real statement its owner shared, read outside the repository; every value is made up, the client is "Sample Client (made up)", and a MADE-UP watermark crosses each page. `python3 testpack/ledger_samples.py` writes the ledgers and a case to `out/ledger`.
+
 | Case | What it is | Must raise |
 |---|---|---|
 | `out/clean` | Equity and F&O tradebooks for the year | Nothing |

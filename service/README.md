@@ -1,6 +1,6 @@
 # ArthTrace service
 
-A small API around the engine, for the demo screens and for other systems. The calls follow the Engine Spec's internal API. It runs every workflow the engine has: ITR-3 for an F&O trader (the default, which the screens use) and Schedule FSI for dividends from abroad.
+A small API around the engine, for the demo screens and for other systems. The calls follow the Engine Spec's internal API. It runs every workflow the engine has: ITR-3 for an F&O trader (the default), Schedule FSI for dividends from abroad, and the funds ledger.
 
 ```bash
 cd service
@@ -21,7 +21,7 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 | `POST /cases/{id}/runs` | Run the engine; returns counts, figures and the formula check |
 | `GET /runs/{id}` | The same summary for a finished run |
 | `GET /runs/{id}/exceptions` | The exception list, each open or decided, with the records it sets aside in this run (`set_aside`) |
-| `GET /values/{id}/evidence` | The trail behind a figure (its matches or conversions, and its rules), or behind one of those (its trades or dividend, their file rows, and the rate file's row) |
+| `GET /values/{id}/evidence` | The trail behind a figure (its matches, conversions or ledger entries, and its rules), or behind one of those (its trades, dividend or entry, their file rows or page and line, the rate file's row, and for a ledger entry how its balance follows from the one before) |
 | `POST /exceptions/{id}/decisions` | Record the CA's decision; it is an input, so it starts a new run. Accepted and noted leave the engine's treatment as it is; rejected reverses it, so a duplicate the check set aside is counted (or lines repeated inside one file are counted once) |
 | `POST /runs/{id}/export` | The evidence pack: working paper, manifest, its hash and the records |
 
@@ -51,7 +51,7 @@ curl -s -X PUT localhost:8000/cases/0ce8b3b371eb48a7/references/sbi.tt_buying_ra
 curl -s -X POST localhost:8000/cases/0ce8b3b371eb48a7/runs
 ```
 
-The run's figures are the rupee dividends by source country (US 13,261.18, GB 8,420.00, total 21,681.18). Each figure's evidence lists its conversions, and each conversion leads to its row in the dividend schedule and its row in the rate file. The screens still show ITR-3 cases only.
+The run's figures are the rupee dividends by source country (US 13,261.18, GB 8,420.00, total 21,681.18). Each figure's evidence lists its conversions, and each conversion leads to its row in the dividend schedule and its row in the rate file.
 
 The same dividends also come as a PDF statement in a made-up layout. In a case of its own, so nothing is counted twice:
 
@@ -73,3 +73,17 @@ curl -s -X POST localhost:8000/cases/d21a7ee4bcc0e5fa/documents -F files=@testpa
 A password typed into a command stays in the shell's history, so for a real client's file, unlock it with `arth unlock`, which asks for the password at a prompt.
 
 A dividend given in two files (the schedule and a statement, or a statement and its unlocked copy) is counted once. The run raises exception E4 for it, listing every copy with its file, page and line and which copy counts; the run's counts say how many were `set_aside`, and the working paper's Exceptions tab shows the same. Two identical lines inside one file both count until a CA confirms they are separate payments.
+
+## The funds ledger, on a made-up statement
+
+```bash
+python3 testpack/ledger_samples.py
+curl -s -X POST localhost:8000/cases -H 'content-type: application/json' -d '{"firm_ref":"FIRM-DEMO","case_ref":"SYN-LEDGER-001","tax_year":"2025-26","origin":"synthetic","workflow":"funds_ledger"}'
+curl -s -X POST localhost:8000/cases/e6a06111a782de39/consent -H 'content-type: application/json' -d '{"notice_version":"synthetic-v1","purposes":["tax_working_paper"],"data_categories":["broker_statements"],"given_at":"2026-12-18T10:00:00+05:30","channel":"synthetic test case"}'
+curl -s -X POST localhost:8000/cases/e6a06111a782de39/documents -F files=@testpack/out/ledger/ledger.pdf
+curl -s -X POST localhost:8000/cases/e6a06111a782de39/runs
+```
+
+The run's figures, in the order a CA reads a statement: opening balance 2,500.00, deposits 40,000.00, withdrawals 37,000.00, settlement bills 1,249.50 net, other entries 0.00, closing balance 6,749.50 and a difference of 0.00, each with the number of entries behind it. The run also says the statement's period (`statement`). Each figure's evidence lists its entries, oldest first, with the balance printed and the balance the entries give; each entry leads to its page and line, with the wrapped references and voucher numbers kept as printed. The difference's evidence lists the entries whose balance does not follow from the one before.
+
+`ledger-broken.pdf`, in a case of its own, raises exception E3 where its balance breaks, naming both lines. A decision on E3 records the review and changes no figure, because the check sets nothing aside. A case with two statements is refused at the run: one statement per case.

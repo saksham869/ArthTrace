@@ -3,7 +3,8 @@
 read() turns a PDF into its pages, each page's lines from top to bottom numbered from 1, and each
 line's characters with their x positions. A value's source in a PDF is its page and line, as
 SourceLocation keeps it. Adapters find their own layout in this text; table() reads the usual
-case, a table under a header row that may repeat on every page.
+case, a table under a header that may repeat on every page and may take two lines, whose values
+may wrap onto the lines below them.
 
 Refused, with the reason: a file that is not a PDF; a PDF that needs a password to open; a PDF with
 no text on any page (a scan: ArthTrace does no OCR); more than MAX_PAGES pages; and a file the PDF
@@ -25,7 +26,7 @@ import io
 import re
 import threading
 from collections import OrderedDict
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -127,12 +128,27 @@ class Columns:
     spans: tuple[tuple[float, float], ...]
 
     @classmethod
-    def find(cls, line: Line, titles: Sequence[str]) -> Columns | None:
-        """The columns, if this line is the header: exactly these titles, in this order."""
-        segments = line.segments()
-        if tuple(_plain(segment.text) for segment in segments) != tuple(_plain(title) for title in titles):
+    def find(cls, line: Line, titles: Sequence[str], below: Line | None = None) -> Columns | None:
+        """The columns, if this line is the header: exactly these titles, in this order. Spaces do not
+        count, so "Credit (Rs.)" matches "Credit(Rs.)". A header printed over two lines is found from
+        its first line and the line below: each piece of the second line joins the title it sits
+        under, or is a title of its own where nothing is printed above it, so "Voucher" over "No."
+        reads "Voucher No."."""
+        found = [[segment.x0, segment.x1, segment.text] for segment in line.segments()]
+        if below is not None:
+            tops = [(x0, x1) for x0, x1, _ in found]
+            for segment in below.segments():
+                overlaps = [min(segment.x1, x1) - max(segment.x0, x0) for x0, x1 in tops]
+                index = max(range(len(tops)), key=overlaps.__getitem__, default=None)
+                if index is None or overlaps[index] <= 0:
+                    found.append([segment.x0, segment.x1, segment.text])
+                    continue
+                title = found[index]
+                title[:] = [min(title[0], segment.x0), max(title[1], segment.x1), f"{title[2]} {segment.text}"]
+            found.sort(key=lambda title: title[0])
+        if tuple(_plain(text) for _, _, text in found) != tuple(_plain(title) for title in titles):
             return None
-        return cls(tuple(titles), tuple((segment.x0, segment.x1) for segment in segments))
+        return cls(tuple(titles), tuple((x0, x1) for x0, x1, _ in found))
 
     def split(self, line: Line) -> tuple[str, ...]:
         """The line's text under each title, "" where it has none. Each segment goes to the title it
@@ -154,8 +170,8 @@ class Columns:
 @dataclass(frozen=True)
 class TableRow:
     page: int
-    line: int
-    cells: tuple[tuple[str, str], ...]  # (title, text), in header order
+    line: int  # the line the row starts on
+    cells: tuple[tuple[str, str], ...]  # (title, text), in header order; a wrapped value keeps its line breaks
 
 
 @dataclass(frozen=True)
@@ -165,26 +181,69 @@ class Table:
     after: tuple[Line, ...]  # the line that ended the table, and every line after it
 
 
-def table(text: PdfText, titles: Sequence[str], *, end: re.Pattern[str], skip: re.Pattern[str] | None = None) -> Table:
-    """The rows of a table whose header has these titles. On each page, rows start under the
-    header and run to the page's end; lines matching skip (page footers) are passed over, and the
-    first line matching end closes the table. A page without the header adds no rows."""
+def table(
+    text: PdfText,
+    titles: Sequence[str],
+    *,
+    end: re.Pattern[str] | None = None,
+    skip: re.Pattern[str] | None = None,
+    key: str | None = None,
+    wraps: Collection[str] = (),
+) -> Table:
+    """The rows of a table whose header has these titles, on one line or two. On each page, rows
+    start under the header and run to the page's end; lines matching skip (page footers) are passed
+    over, and the first line matching end, if one is given, closes the table. A page without the
+    header adds no rows.
+
+    A value too long for its column can wrap onto the lines below it. key names the column every row
+    fills on its first line, and wraps the columns whose values may wrap. A line with nothing under
+    key and text only under columns in wraps continues the row above it: its text joins those cells
+    after a line break ("\\n"), so each cell keeps the text exactly as printed and the adapter decides
+    how the pieces join. Any other line is a row of its own, for the adapter to read or refuse."""
+    if key is not None and key not in titles:
+        raise ValueError(f"the key column {key!r} is not one of the titles")
     rows: list[TableRow] = []
     columns: Columns | None = None
     for page in text.pages:
         here: Columns | None = None
-        for index, line in enumerate(page.lines):
+        lines = page.lines
+        header_below = False  # the second line of a two-line header, already read
+        for index, line in enumerate(lines):
+            if header_below:
+                header_below = False
+                continue
             found = Columns.find(line, titles)
+            if found is None and index + 1 < len(lines):
+                found = Columns.find(line, titles, lines[index + 1])
+                header_below = found is not None
             if found is not None:
                 here = columns = found
                 continue
             if here is None or (skip is not None and skip.search(line.text)):
                 continue
-            if end.search(line.text):
+            if end is not None and end.search(line.text):
                 later = tuple(other for other_page in text.pages[page.number :] for other in other_page.lines)
-                return Table(tuple(rows), columns, page.lines[index:] + later)
-            rows.append(TableRow(page.number, line.number, tuple(zip(titles, here.split(line)))))
+                return Table(tuple(rows), columns, lines[index:] + later)
+            cells = tuple(zip(titles, here.split(line)))
+            if rows and key is not None and _continues(cells, key, wraps):
+                rows[-1] = _wrapped(rows[-1], cells)
+                continue
+            rows.append(TableRow(page.number, line.number, cells))
     return Table(tuple(rows), columns, ())
+
+
+def _continues(cells: tuple[tuple[str, str], ...], key: str, wraps: Collection[str]) -> bool:
+    """True for a line that only carries the wrapped part of values in the row above it."""
+    filled = {title for title, value in cells if value}
+    return bool(filled) and key not in filled and filled <= set(wraps)
+
+
+def _wrapped(row: TableRow, more: tuple[tuple[str, str], ...]) -> TableRow:
+    joined = tuple(
+        (title, f"{value}\n{extra}" if value and extra else value or extra)
+        for (title, value), (_, extra) in zip(row.cells, more)
+    )
+    return TableRow(row.page, row.line, joined)
 
 
 def is_pdf(blob: bytes) -> bool:
@@ -366,4 +425,5 @@ def _join(chars: Sequence[Char]) -> str:
 
 
 def _plain(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    """A column title as it is compared: without spaces, in any case."""
+    return "".join(text.split()).casefold()

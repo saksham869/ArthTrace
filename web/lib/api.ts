@@ -3,6 +3,7 @@ export const API = process.env.NEXT_PUBLIC_ARTH_API ?? "http://127.0.0.1:8000";
 
 export const FNO = "itr3_fno";
 export const DIVIDENDS = "fsi_dividends";
+export const LEDGER = "funds_ledger";
 
 export type Workflow = {
   id: string;
@@ -18,8 +19,17 @@ export type Figure = {
   field: string;
   label: string;
   amount: string;
+  entries?: number | null; // a funds ledger figure: how many entries it adds up, where it adds any
   rule: string;
   awaiting_ca_confirmation: boolean;
+};
+
+// What a funds ledger run says about its statement.
+export type Statement = {
+  currency: string;
+  period: { from: string; to: string };
+  dates: { first: string; last: string };
+  other_codes: string[];
 };
 
 export type Run = {
@@ -37,6 +47,7 @@ export type Run = {
   references: { kind: string; sha256: string }[];
   formula_check: { status: string; checked: number; problems: string[] };
   decisions: { exception_id: string; decision: string; note: string; reviewer_ref: string }[];
+  statement?: Statement; // funds ledger runs only
 };
 
 export type Leg = { trade: string; date: string; price: string };
@@ -113,8 +124,47 @@ export type ConversionEvidence = {
   rate: { file: string; row: number; date: string; value: string };
 };
 
+// One funds ledger entry as a figure's evidence lists it: the balance printed after it, and the balance
+// its entries give (the balance before it, plus its credit, less its debit).
+export type LedgerLine = {
+  id: string;
+  sequence: number;
+  traded: string;
+  settled: string;
+  kind: string;
+  code: string;
+  entry_type: string;
+  reference: string;
+  voucher: string;
+  credit: string;
+  debit: string;
+  balance: string;
+  expected_balance: string;
+  page: number;
+  line: number;
+};
+
+export type LedgerEvidence = {
+  value: { id: string; field: string; label: string; amount: string };
+  rule: Rule;
+  awaiting_ca_confirmation: boolean;
+  entries: LedgerLine[];
+  next: string[];
+};
+
+export type LedgerEntryEvidence = {
+  value: { id: string; field: string; label: string; amount: string };
+  rule: Rule;
+  awaiting_ca_confirmation: boolean;
+  entry: { record: Record<string, unknown>; source: Source };
+  balance: { before: string; before_is: string; credit: string; debit: string; expected: string; printed: string; difference: string };
+};
+
 // A copy of a duplicate dividend, as exception E4 lists it.
 export type Copy = { record: string; document_sha256: string; page: number | null; row: number };
+
+// A line an exception points at, such as the two lines of a balance that breaks (E3).
+export type Place = Copy & { role: string };
 
 export type Exception = {
   id: string;
@@ -123,6 +173,7 @@ export type Exception = {
   detail: Record<string, unknown> & {
     what?: string;
     copies?: Copy[];
+    lines?: Place[];
     excluded?: string[]; // set aside while the exception is open, accepted or noted
     excluded_if_rejected?: string[]; // set aside instead if the CA rejects it (none: every copy counts)
   };

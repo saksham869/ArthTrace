@@ -6,12 +6,15 @@ import {
   API,
   ApiError,
   DIVIDENDS,
+  LEDGER,
   type CaseRecord,
   type ConversionEvidence,
   type DividendsEvidence,
   type Exception,
   type Figure,
   type FigureEvidence,
+  type LedgerEntryEvidence,
+  type LedgerEvidence,
   type MatchEvidence,
   type Run,
   call,
@@ -35,6 +38,15 @@ const TRADEBOOK_ORDER = ["symbol", "isin", "trade_date", "exchange", "segment", 
   "price", "trade_id", "order_id", "order_execution_time", "expiry_date"];
 const DIVIDEND_ORDER = ["pay_date", "payer", "isin", "country", "currency", "gross", "tax_withheld",
   "Pay date", "Security", "ISIN", "Country", "Currency", "Gross", "Tax withheld"];
+const LEDGER_ORDER = ["Transaction Date", "Settlement Date", "Exchange", "Segment Type", "Settlement Number", "Bill Cheque No.",
+  "Transaction Type", "Particulars/narration", "Voucher No.", "Credit(Rs.)", "Debit(Rs.)", "Closing Balance"];
+
+// A date as people read it: "2025-04-01" reads "01 Apr 2025".
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function day(iso: string): string {
+  const [year, month, date] = iso.split("-");
+  return `${date} ${MONTHS[Number(month) - 1]} ${year}`;
+}
 
 function inFileOrder(cells: Record<string, string>, order: string[]): string[] {
   const known = order.filter((column) => column in cells);
@@ -50,6 +62,7 @@ function exact(amount: string): string {
 // One source row as its file has it; a CSV counts rows, a PDF counts lines on the page.
 // What Accept and Reject do to an exception that sets records aside, in the CA's words.
 function effect(item: Exception): string | null {
+  if (!("excluded" in item.detail)) return "Its check sets nothing aside, so a decision records the review and changes no figure.";
   const now = item.detail.excluded ?? [];
   const instead = item.detail.excluded_if_rejected ?? [];
   if (now.length > 0 && instead.length === 0) return "Accept keeps one copy counted. Reject counts every copy.";
@@ -75,7 +88,8 @@ function SourceRow({ source, order }: { source: { page: number | null; row: numb
             <td>{source.row}</td>
             {columns.map((column) => (
               <td key={column}>
-                <code>{source.cells[column]}</code>
+                {/* a value a PDF wrapped onto the next line keeps its line break */}
+                <code style={{ whiteSpace: "pre-line" }}>{source.cells[column]}</code>
               </td>
             ))}
           </tr>
@@ -96,6 +110,8 @@ export default function RunPage() {
   const [match, setMatch] = useState<MatchEvidence | null>(null);
   const [income, setIncome] = useState<DividendsEvidence | null>(null);
   const [conversion, setConversion] = useState<ConversionEvidence | null>(null);
+  const [ledger, setLedger] = useState<LedgerEvidence | null>(null);
+  const [entry, setEntry] = useState<LedgerEntryEvidence | null>(null);
   const [reviewer, setReviewer] = useState("CA-1");
   const [error, setError] = useState("");
 
@@ -133,6 +149,11 @@ export default function RunPage() {
     setIncome(await evidence<DividendsEvidence>(chosen.id));
   }
 
+  async function openLedger(chosen: Figure) {
+    setEntry(null);
+    setLedger(await evidence<LedgerEvidence>(chosen.id));
+  }
+
   async function decide(exception: Exception, decision: "accepted" | "rejected" | "noted") {
     try {
       const result = await post<{ run: Run }>(`/exceptions/${exception.id}/decisions`, { decision, reviewer_ref: reviewer });
@@ -155,6 +176,7 @@ export default function RunPage() {
   if (!run) return <p className="note">Loading run {id}…</p>;
 
   const dividends = run.workflow?.id === DIVIDENDS;
+  const isLedger = run.workflow?.id === LEDGER;
   const byField = Object.fromEntries(run.figures.map((item) => [item.field, item]));
   const awaitingAny = run.figures.some((item) => item.awaiting_ca_confirmation);
   const fileNames = Object.fromEntries((kase?.documents ?? []).map((document) => [document.sha256, document.name]));
@@ -177,6 +199,11 @@ export default function RunPage() {
             {counts.dividends} dividends counted
             {counts.set_aside > 0 && `, ${counts.set_aside} set aside as duplicates`} · {counts.findings} exceptions ·{" "}
             {counts.rates_from_an_earlier_date} used the last SBI rate before their date ·{" "}
+          </>
+        ) : isLedger ? (
+          <>
+            {counts.entries} entries · {counts.findings} {counts.findings === 1 ? "exception" : "exceptions"}
+            {counts.balance_breaks > 0 && `, ${counts.balance_breaks} where the balance breaks`} ·{" "}
           </>
         ) : (
           <>
@@ -297,6 +324,122 @@ export default function RunPage() {
                 {conversion.rate.value}
               </p>
               {conversion.conversion.note && <p className="meta">{conversion.conversion.note}</p>}
+            </div>
+          )}
+        </>
+      ) : isLedger ? (
+        <>
+          <h2>
+            Funds ledger{run.statement && `, ${day(run.statement.period.from)} to ${day(run.statement.period.to)}`}
+          </h2>
+          <p className="note">
+            Click a figure to see the entries behind it. Click an entry to see its line in the statement and how its balance
+            follows from the one before it. Settlement bills are cash, not profit.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Line</th>
+                <th className="num">Entries</th>
+                <th className="num">Amount (INR)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {run.figures.map((item) => {
+                const strong = item.entries === null || item.entries === undefined;
+                return (
+                  <tr key={item.id} className={`pick ${ledger?.value.id === item.id ? "on" : ""}`} onClick={() => openLedger(item)}>
+                    <td>{strong ? <strong>{item.label}</strong> : item.label}</td>
+                    <td className="num">{item.entries ?? ""}</td>
+                    <td className="num">{strong ? <strong>{inr(item.amount)}</strong> : inr(item.amount)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {run.statement && run.statement.other_codes.length > 0 && (
+            <p className="meta">Types ArthTrace does not know yet, totalled as other: {run.statement.other_codes.join(", ")}.</p>
+          )}
+
+          <div id="evidence" />
+          {ledger && (
+            <div className="panel step">
+              <h3>
+                Click 1: {ledger.value.label}, {inr(ledger.value.amount)}{" "}
+                <span className="badge rule">
+                  {ledger.rule.id} {ledger.rule.version}
+                </span>
+                {ledger.awaiting_ca_confirmation && <span className="badge awaiting">Awaiting CA confirmation</span>}
+              </h3>
+              <p className="note">
+                {ledger.entries.length === 0
+                  ? "No entries: every balance follows from the one before it."
+                  : `${ledger.entries.length} ${ledger.entries.length === 1 ? "entry" : "entries"}, oldest first.`}
+              </p>
+              {ledger.entries.length > 0 && (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>No.</th>
+                      <th>Date</th>
+                      <th>Settled</th>
+                      <th>Type</th>
+                      <th>Reference</th>
+                      <th className="num">Credit</th>
+                      <th className="num">Debit</th>
+                      <th className="num">Balance printed</th>
+                      <th className="num">Balance from entries</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ledger.entries.map((item, index) => (
+                      <tr
+                        key={item.id}
+                        className={`pick ${entry?.entry.record.id === item.id ? "on" : ""}`}
+                        onClick={async () => setEntry(await evidence<LedgerEntryEvidence>(ledger.next[index]))}
+                      >
+                        <td>{item.sequence}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>{day(item.traded)}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>{day(item.settled)}</td>
+                        <td>{item.code}</td>
+                        <td>
+                          <code>{item.reference || item.voucher}</code>
+                        </td>
+                        <td className="num">{inr(item.credit)}</td>
+                        <td className="num">{inr(item.debit)}</td>
+                        <td className="num">{inr(item.balance)}</td>
+                        <td className="num">
+                          {Number(item.balance) === Number(item.expected_balance) ? (
+                            inr(item.expected_balance)
+                          ) : (
+                            <strong>{inr(item.expected_balance)}</strong>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+
+          {entry && (
+            <div className="panel step">
+              <h3>
+                Click 2: entry {String(entry.entry.record.sequence)} of {day(String(entry.entry.record.traded))}, balance{" "}
+                {inr(entry.value.amount)}
+              </h3>
+              <p>
+                {inr(entry.balance.before)} ({entry.balance.before_is}) + credit {inr(entry.balance.credit)} − debit{" "}
+                {inr(entry.balance.debit)} = {inr(entry.balance.expected)}. The statement prints {inr(entry.balance.printed)}
+                {Number(entry.balance.difference) === 0
+                  ? ": they agree."
+                  : `: a difference of ${inr(entry.balance.difference)}, raised as exception E3.`}
+              </p>
+              <p>
+                Source: <code>{entry.entry.source.file}</code>, {place(entry.entry.source)}
+              </p>
+              <SourceRow source={entry.entry.source} order={LEDGER_ORDER} />
             </div>
           )}
         </>
@@ -447,6 +590,11 @@ export default function RunPage() {
                       <div key={copy.record} className="meta">
                         <code>{fileNames[copy.document_sha256] ?? shortId(copy.document_sha256)}</code> {place(copy)}:{" "}
                         {(item.set_aside ?? item.detail.excluded ?? []).includes(copy.record) ? "set aside" : "counted"}
+                      </div>
+                    ))}
+                    {item.detail.lines?.map((line) => (
+                      <div key={`${line.record}-${line.role}`} className="meta">
+                        <code>{fileNames[line.document_sha256] ?? shortId(line.document_sha256)}</code> {place(line)}: {line.role}
                       </div>
                     ))}
                     {effect(item) && <div className="meta">{effect(item)}</div>}

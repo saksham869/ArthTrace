@@ -30,8 +30,19 @@ A4 = (595, 842)
 PAD = bytes.fromhex("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A")  # PDF spec, Algorithm 3.2
 PASSWORD = "1234"
 
-# Helvetica and Helvetica-Bold widths, per 1000 em, of the characters set right-aligned here.
-_WIDTHS = {**{str(digit): 556 for digit in range(10)}, ",": 278, ".": 278}
+# Helvetica's widths per 1000 em (Adobe's metrics; Arial's are the same), for text placed by its right
+# edge or its middle. Digits, commas and full stops are the same width in Helvetica-Bold.
+_WIDTHS = {
+    **dict(zip(" !\"#$%&'()*+,-./", (278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278))),
+    **{str(digit): 556 for digit in range(10)},
+    **dict(zip(":;<=>?@", (278, 278, 584, 584, 584, 556, 1015))),
+    **dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833,
+                                              722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611))),
+    **dict(zip("[\\]^_`", (278, 278, 278, 469, 556, 333))),
+    **dict(zip("abcdefghijklmnopqrstuvwxyz", (556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500, 222, 833,
+                                              556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500))),
+    **dict(zip("{|}~", (334, 260, 334, 584))),
+}  # fmt: skip
 
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")  # not the locale's
 TITLE = "Example Global Brokerage"
@@ -187,9 +198,12 @@ def _security(user: str, owner: str, file_id: bytes, permissions: int = -4) -> t
     return owner_entry, _rc4(key, PAD), key
 
 
-def build(pages: list[bytes], *, image: bytes | None = None, password: str | None = None) -> bytes:
+def build(
+    pages: list[bytes], *, image: bytes | None = None, password: str | None = None, size: tuple[int, int] = A4
+) -> bytes:
     """A PDF 1.4 file: Helvetica and Helvetica-Bold, one content stream per page, an optional 8x8 grey
-    picture called /Im1, and optional RC4 encryption with a user password."""
+    picture called /Im1, and optional RC4 encryption with a user password. Pages are A4 unless a size
+    (width and height in points) is given."""
     objects: dict[int, tuple[bytes, bytes | None]] = {
         1: (b"<< /Type /Catalog /Pages 2 0 R >>", None),
         3: (b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>", None),
@@ -210,7 +224,7 @@ def build(pages: list[bytes], *, image: bytes | None = None, password: str | Non
         objects[number] = (b"<< >>", content)
         objects[number + 1] = (
             b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Resources %s /Contents %d 0 R >>"
-            % (A4[0], A4[1], resources, number),
+            % (size[0], size[1], resources, number),
             None,
         )
         kids.append(number + 1)

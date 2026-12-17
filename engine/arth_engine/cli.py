@@ -96,6 +96,38 @@ def _print_dividends(result: RunResult) -> None:
         print(f"  {totals['rates_from_an_earlier_date']} used the last SBI rate before their date (none published for it)")
 
 
+def _print_ledger(result: RunResult) -> None:
+    totals = result.computed.totals["ledger"]
+    awaiting = any(not rule.get("ca_confirmed") for rule in result.computed.rules)
+    period = totals["period"]
+    print(f"Funds ledger for {period['from']} to {period['to']}" + (" (rules awaiting CA confirmation)" if awaiting else ""))
+    kinds = totals["by_kind"]
+
+    def entries(kind: str) -> str:
+        count = kinds[kind]["count"]
+        return f"{count:>3} {'entry' if count == 1 else 'entries'}"
+
+    print(f"  {'Opening balance':<18} {_rupees(totals['opening_balance'])}, before the oldest entry")
+    print(f"  {'Deposits':<18} {entries('deposit')}, {_rupees(kinds['deposit']['net'])} in")
+    print(f"  {'Withdrawals':<18} {entries('withdrawal')}, {_rupees(-kinds['withdrawal']['net'])} out")
+    settled = _rupees(kinds["settlement"]["net"])
+    print(f"  {'Settlement bills':<18} {entries('settlement')}, {settled} net (cash, not profit)")
+    if kinds["other"]["count"]:
+        codes = ", ".join(totals["other_codes"])
+        print(f"  {'Other':<18} {entries('other')}, {_rupees(kinds['other']['net'])} net ({codes}: for the CA to classify)")
+    print(f"  {'Closing balance':<18} {_rupees(totals['closing_balance'])}, after the newest entry")
+    if totals["difference"] == 0:
+        print("  The balances add up: opening, plus every credit, less every debit, gives the closing balance")
+    else:
+        print(f"  The balances do NOT add up: they differ by {_rupees(totals['difference'])}; the E3 findings show where")
+
+
+def _singular(group: str) -> str:
+    """A record group's name for one record: ledger_entries gives "Ledger entry"."""
+    words = group.replace("_", " ")
+    return (words[:-3] + "y" if words.endswith("ies") else words.removesuffix("s")).capitalize()
+
+
 def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) -> None:
     print(f"ArthTrace engine {ENGINE_VERSION} (code {short(CODE_DIGEST)})")
     pack = result.manifest["pack"]
@@ -110,7 +142,7 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         print(f"  {document.name:<{width}}  {document.layout}  {rows:>4} rows  sha256 {short(document.sha256)}")
     for file in result.references:
         print(f"  {file.name}  reference data: {file.kind}  sha256 {short(file.sha256)}")
-    print(f"{result.pack.record_group.capitalize()}: {len(result.records)}, each tied to its source row")
+    print(f"{result.pack.record_group.replace('_', ' ').capitalize()}: {len(result.records)}, each tied to its source row")
     print(f"Findings: {len(result.findings)}")
     latest = latest_decisions(result.decisions)
     for finding in result.findings:
@@ -127,6 +159,8 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         elif "isin" in detail:
             line += f": {detail['isin']} on {detail['pay_date']}, {detail['currency']} {detail['gross']}"
             line += f", {len(detail['copies'])} copies, {len(aside)} set aside"
+        elif "lines" in detail:
+            line += ": " + "; ".join(f"page {item['page']}, line {item['row']} ({item['role']})" for item in detail["lines"])
         if decision:
             line += f" (CA: {decision})"
         print(line)
@@ -134,6 +168,8 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         _print_pnl(result)
     elif result.pack.id == "fsi_dividends":
         _print_dividends(result)
+    elif result.pack.id == "funds_ledger":
+        _print_ledger(result)
     print(f"Manifest hash: {result.manifest_sha256}")
     print(f"Outputs in {out}")
 
@@ -227,7 +263,7 @@ def _command_show(args: argparse.Namespace) -> int:
 
     if matches and pack is not ITR3_FNO:
         record = matches[0]
-        print(f"{pack.record_group.rstrip('s').capitalize()} {short(record['id'])}")
+        print(f"{_singular(pack.record_group)} {short(record['id'])}")
         for key, value in record.items():
             if key not in ("id", "raw_row_id", "source"):
                 if isinstance(value, dict) and "currency" in value:
@@ -250,7 +286,10 @@ def _command_show(args: argparse.Namespace) -> int:
     print(f"Source: {name}, {where} (file sha256 {short(source['document_sha256'])})")
     width = max(len(column) for column in raw["cells"])
     for column, text in sorted(raw["cells"].items()):
-        print(f"  {column:<{width}}  {text}")
+        lines = text.split("\n")  # a value the PDF wrapped onto the next line keeps its line break
+        print(f"  {column:<{width}}  {lines[0]}")
+        for more in lines[1:]:
+            print(f"  {'':<{width}}  {more}")
     return 0
 
 
