@@ -6,7 +6,8 @@ computed value, the findings, and the computed totals (Engine Spec, manifest). I
 rules, engine and decisions give the same hash on any machine, from any folder.
 
 The record groups and computed totals come from the pack: its mapped records under the pack's own
-name for them (trades, for ITR-3 F&O), then whatever groups its computation hands back.
+name for them (trades, for ITR-3 F&O), then whatever groups its matching and its computation hand
+back, such as the links between ledger entries and bank lines.
 
 Format 0.3 adds the reference files (step 4 of the shared-engine plan): a run that read a different
 rate file has a different hash, even where the figures come out the same.
@@ -19,7 +20,7 @@ from .errors import InvariantBroken
 from .kernel.canonical import digest
 from .model import CaseInput, Document, Finding, RawRow, ReferenceFile
 from .version import engine_identity
-from .workflow import Computation, WorkflowPack
+from .workflow import Computation, Matching, WorkflowPack
 
 FORMAT = "arthtrace.manifest/0.3"
 
@@ -29,12 +30,15 @@ def _digest_of(records) -> dict[str, Any]:
     return {"count": len(canonical), "digest": digest(canonical)}
 
 
-def _record_groups(pack: WorkflowPack, raw_rows, records, computation: Computation) -> dict[str, Any]:
+def _record_groups(pack: WorkflowPack, raw_rows, records, computation: Computation, matching: Matching | None):
     named = {"raw_rows": raw_rows, pack.record_group: records}
-    clash = sorted(set(named) & set(computation.groups))
-    if clash or len(named) < 2:
-        raise InvariantBroken(f"the {pack.id} pack reuses a record group name ({', '.join(clash) or 'raw_rows'})")
-    named.update(computation.groups)
+    if len(named) < 2:
+        raise InvariantBroken(f"the {pack.id} pack reuses a record group name (raw_rows)")
+    for groups in (matching.groups if matching is not None else {}, computation.groups):
+        clash = sorted(set(named) & set(groups))
+        if clash:
+            raise InvariantBroken(f"the {pack.id} pack reuses a record group name ({', '.join(clash)})")
+        named.update(groups)
     return {name: _digest_of(group) for name, group in named.items()}
 
 
@@ -49,6 +53,7 @@ def build(
     findings: tuple[Finding, ...],
     computation: Computation,
     references: tuple[ReferenceFile, ...] = (),
+    matching: Matching | None = None,
 ) -> tuple[dict[str, Any], str]:
     body = {
         "format": FORMAT,
@@ -59,7 +64,7 @@ def build(
         "checks": sorted(checks, key=lambda check: check["id"]),
         "inputs": sorted((document.manifest_entry() for document in documents), key=lambda entry: entry["sha256"]),
         "references": sorted((file.manifest_entry() for file in references), key=lambda entry: entry["kind"]),
-        "records": _record_groups(pack, raw_rows, records, computation),
+        "records": _record_groups(pack, raw_rows, records, computation, matching),
         "computed": computation.totals,
         "findings": sorted((finding.to_canonical() for finding in findings), key=lambda item: item["id"]),
         "decisions": sorted(  # the CA's review decisions, which count as inputs

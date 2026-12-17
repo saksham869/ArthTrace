@@ -3,7 +3,8 @@
 The kernel runs the nine stages and keeps the evidence: intake and consent, raw rows, findings,
 reviewer decisions and the manifest. Everything that depends on the domain comes from the pack:
 the adapters that read its files, the reference data it needs (such as SBI's rates), the checks that
-raise its findings, the rules that compute its figures, and the files it writes for people. The
+raise its findings, how its records pair up across sources (matching, with the kernel's matcher),
+the rules that compute its figures, and the files it writes for people. The
 kernel never imports a pack; the caller picks one and hands it to run(). tests/test_architecture.py
 holds the kernel to that.
 """
@@ -65,6 +66,17 @@ class Computation:
 
 
 @dataclass(frozen=True)
+class Matching:
+    """What a pack's match step hands back to the kernel (stage 5). It pairs the records that count
+    across their sources, such as ledger entries and bank lines, and never changes a record."""
+
+    result: Any  # the pack's own result, handed to its computation and kept on RunResult.matched
+    groups: dict[str, tuple[Any, ...]]  # what the manifest digests, by name: links, ambiguities, unmatched
+    findings: tuple[Finding, ...] = ()  # what matching raises, such as a record with no counterpart
+    note: str = ""  # one line for the stage log, kept out of the hash
+
+
+@dataclass(frozen=True)
 class WorkflowPack:
     id: str
     version: str
@@ -74,10 +86,11 @@ class WorkflowPack:
     adapters: tuple[Adapter, ...]  # stages 2 and 3: read the files and map rows to records
     record_group: str  # what the mapped records are called: their manifest group and file name
     checks: tuple[Check, ...]  # stage 4, run in this order
-    compute: Callable[[tuple[Any, ...], CaseInput, dict[str, Any]], Computation]  # stage 6: records, case, references
+    compute: Callable[..., Computation]  # stage 6: records, case, references, and the matching if the pack matches
     export: Callable[[RunResult, CaseInput, Path], FormulaCheck]  # the pack's files for people
     references: tuple[ReferenceReader, ...] = ()  # reference files every case must supply, by kind
-    match_note: str = "no matching step in this workflow"  # stage 5, for the stage log
+    match: Callable[[tuple[Any, ...], CaseInput], Matching] | None = None  # stage 5, on the records that count
+    match_note: str = "no matching step in this workflow"  # stage 5's log line when the pack has no match step
     classify_note: str = "no classification step in this workflow"  # stage 7, for the stage log
     title: str = ""  # what the workflow is, for people and API clients
     reads: str = ""  # the files it reads, in words, for people who upload them

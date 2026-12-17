@@ -42,7 +42,7 @@ jobs:
         working-directory: engine
         env:
           ARTH_REQUIRE_LIBREOFFICE: "1"
-        run: uv run --locked pytest -q -rs tests/test_workbook.py tests/test_fsi_dividends.py tests/test_funds_ledger.py
+        run: uv run --locked pytest -q -rs tests/test_workbook.py tests/test_fsi_dividends.py tests/test_funds_ledger.py tests/test_ledger_bank.py
 
   service:
     runs-on: ubuntu-latest

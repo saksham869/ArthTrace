@@ -122,6 +122,26 @@ def _print_ledger(result: RunResult) -> None:
         print(f"  The balances do NOT add up: they differ by {_rupees(totals['difference'])}; the E3 findings show where")
 
 
+def _print_recon(result: RunResult) -> None:
+    totals = result.computed.totals["recon"]
+    awaiting = any(not rule.get("ca_confirmed") for rule in result.computed.rules)
+    awaiting_note = " (rules awaiting CA confirmation)" if awaiting else ""
+    print(f"Funds ledger against the bank, within {totals['days']} days{awaiting_note}")
+    for side, label in (("deposits", "Deposits"), ("withdrawals", "Withdrawals")):
+        figures = totals[side]
+        parts = [f"{figures['matched']['count']} matched"]
+        missing = figures["missing from the bank"]
+        if missing["count"]:
+            parts.append(f"{missing['count']} with no bank line ({_rupees(missing['amount'])})")
+        if figures["ambiguous"]["count"]:
+            parts.append(f"{figures['ambiguous']['count']} ambiguous ({_rupees(figures['ambiguous']['amount'])})")
+        print(f"  {label:<12} {figures['count']:>3} for {_rupees(figures['amount'])}: {', '.join(parts)}")
+    bank = totals["bank"]
+    print(f"  {'Bank lines':<12} {bank['lines']:>3}: {bank['matched']['count']} paired with the ledger, "
+          f"{bank['ambiguous']['count']} ambiguous, {bank['not matched']['count']} not about the broker "
+          "or missing from the ledger")
+
+
 def _singular(group: str) -> str:
     """A record group's name for one record: ledger_entries gives "Ledger entry"."""
     words = group.replace("_", " ")
@@ -160,7 +180,13 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
             line += f": {detail['isin']} on {detail['pay_date']}, {detail['currency']} {detail['gross']}"
             line += f", {len(detail['copies'])} copies, {len(aside)} set aside"
         elif "lines" in detail:
-            line += ": " + "; ".join(f"page {item['page']}, line {item['row']} ({item['role']})" for item in detail["lines"])
+            names = {document.sha256: document.name for document in result.documents}
+            line += ": " + "; ".join(
+                f"{names.get(item['document_sha256'], '')} "
+                + (f"row {item['row']}" if item["page"] is None else f"page {item['page']}, line {item['row']}")
+                + f" ({item['role']})"
+                for item in detail["lines"]
+            )
         if decision:
             line += f" (CA: {decision})"
         print(line)
@@ -170,6 +196,8 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         _print_dividends(result)
     elif result.pack.id == "funds_ledger":
         _print_ledger(result)
+    elif result.pack.id == "ledger_bank":
+        _print_recon(result)
     print(f"Manifest hash: {result.manifest_sha256}")
     print(f"Outputs in {out}")
 

@@ -8,8 +8,8 @@ This repository holds the engine first. The service, screens and API connect to 
 
 | Path | What it is |
 |---|---|
-| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader; Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far), where a dividend given in two files is counted once (exception E4); and the funds ledger (`arth run CASE --pack funds_ledger`), a broker's record of a client's money, built on the layout of a real Groww statement. The kernel reads PDF statements by page and line (`kernel/pdf.py`), including headers printed over two lines and values that wrap onto the next line |
-| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a CSV schedule, SBI rates and PDF statements. `ledger_samples.py` writes made-up funds ledgers in Groww's layout |
+| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader; Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far), where a dividend given in two files is counted once (exception E4); the funds ledger (`arth run CASE --pack funds_ledger`), a broker's record of a client's money, built on the layout of a real Groww statement; and the funds ledger against the bank (`--pack ledger_bank`), the first workflow that pairs two sources, with the kernel's matcher. The kernel reads PDF statements by page and line (`kernel/pdf.py`), including headers printed over two lines and values that wrap onto the next line |
+| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a CSV schedule, SBI rates and PDF statements. `ledger_samples.py` writes made-up funds ledgers in Groww's layout, and `bank_samples.py` a made-up bank statement for the same year |
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
 | `web/` | Thin Next.js screens on the service API (see `web/README.md`) |
 | `demo.sh` | Starts the service and the screens for the demo |
@@ -71,6 +71,17 @@ cd engine && uv run arth run ../testpack/out/ledger --pack funds_ledger --out ..
 ```
 
 The layout was taken from a real statement its owner shared, read outside the repository; the samples copy its layout with made-up values.
+
+## The ledger against the bank
+
+`arth run CASE --pack ledger_bank` reads a funds ledger and the bank statements of the accounts its money moves through, today in ArthTrace's bank statement template (a CSV: `date,value_date,narration,reference,currency,debit,credit,balance`, oldest first). Both statements' running balances are checked line by line (E3). Then each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount, within three days. The kernel's matcher (`kernel/match.py`) does the pairing in the new matching stage, and never guesses: a deposit or withdrawal with no bank line raises E15, and one that could pair more than one way raises E16 for the CA. Bank lines that pair with nothing, such as salary and rent, raise nothing and are listed. The working paper shows every pairing with both lines, each at its place in its own statement.
+
+```bash
+python3 testpack/bank_samples.py
+cd engine && uv run arth run ../testpack/out/bank --pack ledger_bank --out ../runs/recon
+```
+
+`bank-problems.csv`, in its own case, has a payout missing from the bank (E15) and a deposit that two bank debits fit (E16).
 
 ## Your own files
 

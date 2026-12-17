@@ -1,0 +1,252 @@
+"""A funds ledger against the bank statement: the kernel's matching stage on two real kinds of record.
+
+Each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount,
+within three days (MATCH-LEDGER-BANK). E15 is a deposit or withdrawal with no bank line, E16 one that
+could pair more than one way. The files come from testpack/ledger_samples.py and bank_samples.py:
+a made-up ledger in Groww's layout and a made-up bank statement in ArthTrace's CSV template.
+"""
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+from openpyxl import load_workbook
+
+from arth_engine import cli
+from arth_engine.errors import CaseFileError, MissingInput, RowError
+from arth_engine.export import formula_check
+from arth_engine.kernel import pdf
+from arth_engine.local import load_case, local_ports
+from arth_engine.outputs import write_all
+from arth_engine.packs import FUNDS_LEDGER, LEDGER_BANK
+from arth_engine.packs.banking.adapters.bank_csv import BankStatementCsv
+from arth_engine.runner import run
+
+import bank_samples  # testpack is on the path (conftest.py)
+import ledger_samples
+
+
+@pytest.fixture(autouse=True)
+def fresh_reads():
+    pdf.forget()
+    yield
+    pdf.forget()
+
+
+def make_case(folder: Path, *banks: bytes, ledger: bytes | None = ledger_samples.LEDGER) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    names = []
+    if ledger is not None:
+        (folder / "ledger.pdf").write_bytes(ledger)
+        names.append("ledger.pdf")
+    for index, blob in enumerate(banks or (bank_samples.BANK,)):
+        names.append(f"bank-{index + 1}.csv")
+        (folder / names[-1]).write_bytes(blob)
+    (folder / "case.json").write_text(json.dumps(dict(bank_samples.CASE, documents=names)), encoding="utf-8")
+    return folder
+
+
+def run_case(folder: Path):
+    return run(load_case(folder), LEDGER_BANK, local_ports(folder))
+
+
+def money(text: str) -> Decimal:
+    return Decimal(text)
+
+
+def moved(day: str, to: str, lines=bank_samples.LINES) -> tuple:
+    """The bank lines with the line dated day moved to another date, in date order."""
+    changed = [(to if line[0] == day and "Sample Broker" in line[1] else line[0], *line[1:]) for line in lines]
+    return tuple(sorted(changed, key=lambda line: line[0]))
+
+
+def test_every_deposit_and_withdrawal_pairs_with_its_bank_line(tmp_path):
+    result = run_case(make_case(tmp_path / "case"))
+    recon = result.computed.totals["recon"]
+    assert result.findings == ()
+    assert (recon["deposits"]["matched"]["count"], recon["deposits"]["matched"]["amount"]) == (2, money("40000.00"))
+    assert (recon["withdrawals"]["matched"]["count"], recon["withdrawals"]["matched"]["amount"]) == (3, money("37000.00"))
+    assert recon["bank"]["lines"] == 24 and recon["bank"]["matched"]["count"] == 5
+    assert recon["bank"]["not matched"]["count"] == 19 and recon["links"] == 5
+    matched = result.matched
+    pairs = sorted(
+        (entry.traded, [line.posted for line in matched.bank if matched.link_of(line.id) == matched.link_of(entry.id)])
+        for entry in matched.movements
+    )
+    assert pairs == [
+        ("2025-04-07", ["2025-04-07"]), ("2025-05-02", ["2025-05-03"]), ("2025-08-01", ["2025-08-01"]),
+        ("2025-09-23", ["2025-09-24"]), ("2025-12-11", ["2025-12-12"]),
+    ]  # fmt: skip
+    assert all(entry.kind in ("deposit", "withdrawal") for entry in matched.movements)  # settlement bills are not matched
+    stages = dict(result.stages)
+    assert stages["match"] == (
+        "5 of 5 deposits and withdrawals matched to bank lines within 3 days; 0 with no bank line; 0 ambiguous"
+    )
+    groups = result.manifest["records"]
+    assert (groups["links"]["count"], groups["ambiguities"]["count"], groups["unmatched"]["count"]) == (5, 0, 19)
+    assert [rule["id"] for rule in result.manifest["rules"]] == ["LEDGER-BANK-TOTALS", "MATCH-LEDGER-BANK"]
+
+
+def test_a_missing_payout_and_an_ambiguous_deposit_are_exceptions_for_the_ca(tmp_path):
+    result = run_case(make_case(tmp_path / "case", bank_samples.PROBLEMS))
+    by_code = {finding.code: finding for finding in result.findings}
+    assert sorted(by_code) == ["E15", "E16"]
+    missing, ambiguous = by_code["E15"], by_code["E16"]
+    assert (missing.severity, missing.detail["amount"], missing.detail["date"]) == ("high", "20000.00", "2025-09-23")
+    assert [(line["page"], line["row"], line["role"]) for line in missing.detail["lines"]] == [(1, 12, "the ledger entry")]
+    assert ambiguous.severity == "medium"
+    assert [(line["page"], line["row"], line["role"]) for line in ambiguous.detail["lines"]] == [
+        (1, 18, "a ledger entry"), (None, 14, "a bank line"), (None, 15, "a bank line"),
+    ]  # fmt: skip
+    recon = result.computed.totals["recon"]
+    assert recon["withdrawals"]["missing from the bank"] == {"count": 1, "amount": money("20000.00")}
+    assert recon["deposits"]["ambiguous"] == {"count": 1, "amount": money("15000.00")}
+    assert recon["bank"]["ambiguous"] == {"count": 2, "credits": money("0.00"), "debits": money("30000.00")}
+    assert result.excluded_record_ids == frozenset()  # matching sets nothing aside
+
+
+def test_a_bank_line_more_than_three_days_away_does_not_pair(tmp_path):
+    late = bank_samples.statement(moved("2025-12-12", "2025-12-15"))  # 4 days after the withdrawal of 11 Dec
+    result = run_case(make_case(tmp_path / "case", late))
+    assert [(finding.code, finding.detail["date"]) for finding in result.findings] == [("E15", "2025-12-11")]
+    ok = bank_samples.statement(moved("2025-12-12", "2025-12-14"))  # 3 days after: still pairs
+    assert run_case(make_case(tmp_path / "ok", ok)).findings == ()
+
+
+def test_a_payout_split_in_two_bank_credits_pairs_with_both(tmp_path):
+    lines = list(bank_samples.LINES)
+    at = next(i for i, line in enumerate(lines) if line[0] == "2025-05-03")
+    lines[at : at + 1] = [("2025-05-03", bank_samples.BROKER_OUT, "NEFT1", "0", "3000.00"),
+                          ("2025-05-03", bank_samples.BROKER_OUT, "NEFT2", "0", "2000.00")]  # fmt: skip
+    result = run_case(make_case(tmp_path / "case", bank_samples.statement(tuple(lines))))
+    assert result.findings == ()
+    split = [link for link in result.matched.result.links if link.kind == "one_to_many"]
+    assert len(split) == 1 and split[0].left_total == split[0].right_total == money("5000.00")
+    assert len(split[0].right) == 2
+
+
+def test_money_through_two_bank_accounts_matches_across_both_statements(tmp_path):
+    first = tuple(line for line in bank_samples.LINES if line[0] < "2025-09-01")
+    second = tuple(line for line in bank_samples.LINES if line[0] >= "2025-09-01")
+    result = run_case(make_case(tmp_path / "case", bank_samples.statement(first), bank_samples.statement(second)))
+    assert result.findings == () and result.computed.totals["recon"]["links"] == 5
+
+
+def test_a_bank_balance_that_does_not_follow_raises_e3_at_its_row(tmp_path):
+    text = bank_samples.BANK.decode().replace("2350.40,0,202649.60", "2350.40,0,202694.60")
+    result = run_case(make_case(tmp_path / "case", text.encode()))
+    codes = sorted((finding.code, finding.check_id) for finding in result.findings)
+    assert codes == [("E3", "BANK-BALANCE"), ("E3", "BANK-BALANCE")]  # the wrong line, and the next one
+    first = next(finding for finding in result.findings if finding.detail["difference"] == "45.00")
+    assert [(line["page"], line["row"], line["role"]) for line in first.detail["lines"]] == [
+        (None, 2, "the balance before"), (None, 3, "the line"),
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("change", "column", "said"),
+    [
+        (("2025-04-03,2025-04-03", "2025-04-31,2025-04-03"), "date", "not a real date"),
+        (("INR,2350.40,0,", "INR,2350.40,5,"), "credit", "not both"),
+        (("INR,2350.40,0,", "INR,\"2,350.40\",0,"), "debit", "not a plain decimal"),
+        (("INR,2350.40,0,", "INR,-2350.40,0,"), "debit", "below zero"),
+    ],
+)
+def test_a_bank_line_that_does_not_read_is_refused_at_its_row(tmp_path, change, column, said):
+    text = bank_samples.BANK.decode().replace(*change, 1)
+    with pytest.raises(RowError, match=said) as refused:
+        run_case(make_case(tmp_path / "case", text.encode()))
+    assert (refused.value.page, refused.value.row, refused.value.column) == (None, 3, column)
+
+
+def test_the_bank_template_is_recognised_by_its_columns_only():
+    adapter = BankStatementCsv()
+    assert adapter.detect(bank_samples.BANK) == "arthtrace.bank_statement_csv/v1"
+    assert adapter.detect(b"date,narration,amount\n2025-04-01,x,1\n") is None
+    assert "missing columns: value_date, reference, currency, debit, credit, balance" in adapter.explain(b"date,narration\n")
+    assert adapter.detect(ledger_samples.LEDGER) is None
+
+
+def test_both_statements_are_needed_and_one_ledger_per_case(tmp_path):
+    with pytest.raises(MissingInput, match="bank.statement"):
+        run_case(_ledger_only(tmp_path))
+    folder = make_case(tmp_path / "two")
+    (folder / "ledger-2.pdf").write_bytes(ledger_samples.TWO_PAGES)
+    case = json.loads((folder / "case.json").read_text())
+    (folder / "case.json").write_text(json.dumps(dict(case, documents=case["documents"] + ["ledger-2.pdf"])))
+    with pytest.raises(CaseFileError, match="one funds ledger per case, and this case has 2"):
+        run_case(folder)
+
+
+def _ledger_only(tmp_path: Path) -> Path:
+    folder = tmp_path / "ledger-only"
+    folder.mkdir()
+    (folder / "ledger.pdf").write_bytes(ledger_samples.LEDGER)
+    (folder / "case.json").write_text(json.dumps(dict(bank_samples.CASE, documents=["ledger.pdf"])), encoding="utf-8")
+    return folder
+
+
+def test_the_same_files_give_the_same_run_and_a_decision_changes_no_figure(tmp_path):
+    first = run_case(make_case(tmp_path / "a", bank_samples.PROBLEMS))
+    pdf.forget()
+    again = run_case(make_case(tmp_path / "b", bank_samples.PROBLEMS))
+    assert first.manifest_sha256 == again.manifest_sha256
+    folder = make_case(tmp_path / "c", bank_samples.PROBLEMS)
+    case = json.loads((folder / "case.json").read_text())
+    decisions = [{"exception_id": finding.id, "decision": "rejected", "note": "", "reviewer_ref": "CA-1"}
+                 for finding in first.findings]  # fmt: skip
+    (folder / "case.json").write_text(json.dumps(dict(case, decisions=decisions)))
+    decided = run_case(folder)
+    assert decided.manifest_sha256 != first.manifest_sha256
+    assert decided.manifest["computed"] == first.manifest["computed"]
+
+
+def test_a_workflow_without_a_match_step_logs_its_note(tmp_path):
+    folder = tmp_path / "ledger"
+    folder.mkdir()
+    (folder / "ledger.pdf").write_bytes(ledger_samples.LEDGER)
+    (folder / "case.json").write_text(json.dumps(dict(ledger_samples.CASE, documents=["ledger.pdf"])), encoding="utf-8")
+    result = run(load_case(folder), FUNDS_LEDGER, local_ports(folder))
+    assert dict(result.stages)["match"] == FUNDS_LEDGER.match_note and result.matched is None
+    assert "links" not in result.manifest["records"]
+
+
+def test_the_files_and_the_working_paper(tmp_path):
+    folder = make_case(tmp_path / "case", bank_samples.PROBLEMS)
+    case = load_case(folder)
+    result = run(case, LEDGER_BANK, local_ports(folder))
+    out = tmp_path / "out"
+    checked = write_all(result, case, out)
+    stored = json.loads((out / "recon.json").read_text(encoding="utf-8"))
+    assert [line["status"] for line in stored["ledger"]] == [
+        "matched", "matched", "ambiguous", "missing from the bank", "matched",
+    ]  # fmt: skip
+    assert len(stored["links"]) == 3 and len(stored["ambiguities"]) == 1
+    assert len((out / "statement_lines.jsonl").read_text(encoding="utf-8").splitlines()) == 13 + 24
+    book = load_workbook(out / "working_paper.xlsx")
+    assert book.sheetnames == ["Cover", "Summary", "Ledger", "Bank", "Matches", "Exceptions", "Sources"]
+    summary = {row[0]: row for row in book["Summary"].iter_rows(values_only=True) if row and row[0]}
+    assert summary["  withdrawals with no bank line (E15)"][2] == (
+        '=SUMIFS(Ledger!$E$2:$E$6,Ledger!$D$2:$D$6,"withdrawal",Ledger!$F$2:$F$6,"missing from the bank")'
+    )
+    assert book["Matches"]["G2"].value == "=F2-D2"
+    exceptions = [row for row in book["Exceptions"].iter_rows(min_row=2, values_only=True)]
+    assert sorted(row[0] for row in exceptions) == ["E15", "E16"]
+    if formula_check.find_libreoffice() is None:
+        assert checked.status == "skipped"
+        pytest.skip("LibreOffice is not installed, so the formulas were not recalculated")
+    assert (checked.status, checked.problems) == ("passed", [])
+
+
+def test_the_command_line_prints_the_reconciliation(tmp_path, capsys):
+    folder = make_case(tmp_path / "case", bank_samples.PROBLEMS)
+    out = tmp_path / "out"
+    assert cli.main(["run", str(folder), "--pack", "ledger_bank", "--out", str(out)]) == 0
+    printed = capsys.readouterr().out
+    assert "Statement lines: 37, each tied to its source row" in printed
+    assert "E15 high" in printed and "ledger.pdf page 1, line 12 (the ledger entry)" in printed
+    assert "bank-1.csv row 14 (a bank line)" in printed
+    assert "Withdrawals    3 for ₹37,000.00: 2 matched, 1 with no bank line (₹20,000.00)" in printed
+    assert cli.main(["verify", str(folder), str(out)]) == 0

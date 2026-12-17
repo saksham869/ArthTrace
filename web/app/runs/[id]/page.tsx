@@ -7,6 +7,7 @@ import {
   ApiError,
   DIVIDENDS,
   LEDGER,
+  RECON,
   type CaseRecord,
   type ConversionEvidence,
   type DividendsEvidence,
@@ -16,6 +17,9 @@ import {
   type LedgerEntryEvidence,
   type LedgerEvidence,
   type MatchEvidence,
+  type ReconEvidence,
+  type ReconItem,
+  type ReconLineEvidence,
   type Run,
   call,
   inr,
@@ -38,6 +42,7 @@ const TRADEBOOK_ORDER = ["symbol", "isin", "trade_date", "exchange", "segment", 
   "price", "trade_id", "order_id", "order_execution_time", "expiry_date"];
 const DIVIDEND_ORDER = ["pay_date", "payer", "isin", "country", "currency", "gross", "tax_withheld",
   "Pay date", "Security", "ISIN", "Country", "Currency", "Gross", "Tax withheld"];
+const BANK_ORDER = ["date", "value_date", "narration", "reference", "currency", "debit", "credit", "balance"];
 const LEDGER_ORDER = ["Transaction Date", "Settlement Date", "Exchange", "Segment Type", "Settlement Number", "Bill Cheque No.",
   "Transaction Type", "Particulars/narration", "Voucher No.", "Credit(Rs.)", "Debit(Rs.)", "Closing Balance"];
 
@@ -57,6 +62,21 @@ function inFileOrder(cells: Record<string, string>, order: string[]): string[] {
 const exactRupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 6 });
 function exact(amount: string): string {
   return exactRupees.format(Number(amount));
+}
+
+// The line a click 2 is about, in words: "withdrawal of ₹5,000.00 on 02 May 2025".
+function reconSubject(pairing: ReconLineEvidence): string {
+  const item = [...pairing.ledger, ...pairing.bank].find((one) => pairing.value.id.endsWith(one.id));
+  if (!item) return pairing.value.label;
+  return item.entry
+    ? `${item.kind} of ${inr(reconAmount(item))} on ${day(item.traded ?? "")}`
+    : `${item.narration}, ${inr(reconAmount(item))} on ${day(item.posted ?? "")}`;
+}
+
+// What moved on a ledger entry or a bank line, as a positive amount.
+function reconAmount(item: ReconItem): string {
+  if (item.amount !== undefined) return item.amount;
+  return Number(item.credit ?? 0) > 0 ? (item.credit as string) : (item.debit ?? "0");
 }
 
 // One source row as its file has it; a CSV counts rows, a PDF counts lines on the page.
@@ -112,6 +132,8 @@ export default function RunPage() {
   const [conversion, setConversion] = useState<ConversionEvidence | null>(null);
   const [ledger, setLedger] = useState<LedgerEvidence | null>(null);
   const [entry, setEntry] = useState<LedgerEntryEvidence | null>(null);
+  const [recon, setRecon] = useState<ReconEvidence | null>(null);
+  const [pairing, setPairing] = useState<ReconLineEvidence | null>(null);
   const [reviewer, setReviewer] = useState("CA-1");
   const [error, setError] = useState("");
 
@@ -154,6 +176,11 @@ export default function RunPage() {
     setLedger(await evidence<LedgerEvidence>(chosen.id));
   }
 
+  async function openRecon(chosen: Figure) {
+    setPairing(null);
+    setRecon(await evidence<ReconEvidence>(chosen.id));
+  }
+
   async function decide(exception: Exception, decision: "accepted" | "rejected" | "noted") {
     try {
       const result = await post<{ run: Run }>(`/exceptions/${exception.id}/decisions`, { decision, reviewer_ref: reviewer });
@@ -177,6 +204,7 @@ export default function RunPage() {
 
   const dividends = run.workflow?.id === DIVIDENDS;
   const isLedger = run.workflow?.id === LEDGER;
+  const isRecon = run.workflow?.id === RECON;
   const byField = Object.fromEntries(run.figures.map((item) => [item.field, item]));
   const awaitingAny = run.figures.some((item) => item.awaiting_ca_confirmation);
   const fileNames = Object.fromEntries((kase?.documents ?? []).map((document) => [document.sha256, document.name]));
@@ -199,6 +227,11 @@ export default function RunPage() {
             {counts.dividends} dividends counted
             {counts.set_aside > 0 && `, ${counts.set_aside} set aside as duplicates`} · {counts.findings} exceptions ·{" "}
             {counts.rates_from_an_earlier_date} used the last SBI rate before their date ·{" "}
+          </>
+        ) : isRecon ? (
+          <>
+            {counts.ledger_movements} deposits and withdrawals, {counts.pairings} paired with {counts.bank_lines} bank lines ·{" "}
+            {counts.findings} {counts.findings === 1 ? "exception" : "exceptions"} ·{" "}
           </>
         ) : isLedger ? (
           <>
@@ -324,6 +357,114 @@ export default function RunPage() {
                 {conversion.rate.value}
               </p>
               {conversion.conversion.note && <p className="meta">{conversion.conversion.note}</p>}
+            </div>
+          )}
+        </>
+      ) : isRecon ? (
+        <>
+          <h2>Funds ledger against the bank statement</h2>
+          <p className="note">
+            Each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount, within three days.
+            Click a figure to see its lines. Click a line to see it beside the line it paired with, each in its own statement.
+          </p>
+          <table>
+            <thead>
+              <tr>
+                <th>Line</th>
+                <th className="num">Lines</th>
+                <th className="num">Amount (INR)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {run.figures.map((item) => {
+                const total = item.field.split(".").length === 2 && !item.field.startsWith("recon.bank");
+                return (
+                  <tr key={item.id} className={`pick ${recon?.value.id === item.id ? "on" : ""}`} onClick={() => openRecon(item)}>
+                    <td style={{ paddingLeft: total || item.field.startsWith("recon.bank") ? undefined : 28 }}>
+                      {total ? <strong>{item.label}</strong> : item.label}
+                    </td>
+                    <td className="num">{item.entries ?? ""}</td>
+                    <td className="num">{total ? <strong>{inr(item.amount)}</strong> : inr(item.amount)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div id="evidence" />
+          {recon && (
+            <div className="panel step">
+              <h3>
+                Click 1: {recon.value.label}, {inr(recon.value.amount)}{" "}
+                <span className="badge rule">
+                  {recon.rule.id} {recon.rule.version}
+                </span>
+                {recon.awaiting_ca_confirmation && <span className="badge awaiting">Awaiting CA confirmation</span>}
+              </h3>
+              <p className="note">
+                {recon.lines.length === 0
+                  ? "No lines."
+                  : `${recon.lines.length} ${recon.lines.length === 1 ? "line" : "lines"}, oldest first.`}
+              </p>
+              {recon.lines.length > 0 && (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Date</th>
+                      <th>{recon.lines[0].entry ? "Kind" : "Narration"}</th>
+                      <th className="num">Amount</th>
+                      <th>Status</th>
+                      <th>Where</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recon.lines.map((item, index) => (
+                      <tr
+                        key={item.id}
+                        className={`pick ${pairing && [...pairing.ledger, ...pairing.bank].some((one) => one.id === item.id) ? "on" : ""}`}
+                        onClick={async () => setPairing(await evidence<ReconLineEvidence>(recon.next[index]))}
+                      >
+                        <td style={{ whiteSpace: "nowrap" }}>{day(item.traded ?? item.posted ?? "")}</td>
+                        <td>{item.entry ? item.kind : item.narration}</td>
+                        <td className="num">{inr(reconAmount(item))}</td>
+                        <td>{item.status}</td>
+                        <td className="meta">{place(item.place)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          )}
+
+          {pairing && (
+            <div className="panel step">
+              <h3>Click 2: {reconSubject(pairing)}</h3>
+              <p>
+                <strong>{pairing.status}</strong>: {pairing.said}.
+              </p>
+              <h3>Funds ledger</h3>
+              {pairing.ledger.length === 0 && <p className="meta">No ledger deposit or withdrawal.</p>}
+              {pairing.ledger.map((item) => (
+                <div key={item.id}>
+                  <p>
+                    {item.kind} of {inr(reconAmount(item))} on {day(item.traded ?? "")}. Source: <code>{item.place.file}</code>,{" "}
+                    {place(item.place)}
+                  </p>
+                  <SourceRow source={item.place} order={LEDGER_ORDER} />
+                </div>
+              ))}
+              <h3>Bank statement</h3>
+              {pairing.bank.length === 0 && <p className="meta">No bank line of the same amount within three days.</p>}
+              {pairing.bank.map((item) => (
+                <div key={item.id}>
+                  <p>
+                    {item.narration}, {inr(reconAmount(item))} on {day(item.posted ?? "")}. Source: <code>{item.place.file}</code>,{" "}
+                    {place(item.place)}
+                  </p>
+                  <SourceRow source={item.place} order={BANK_ORDER} />
+                </div>
+              ))}
             </div>
           )}
         </>

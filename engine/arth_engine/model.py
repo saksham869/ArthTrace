@@ -116,7 +116,9 @@ class RawRow:
 
 @dataclass(frozen=True)
 class Finding:
-    """Something a check found. It carries its exception type (E1 to E14) and severity."""
+    """Something a check found. It carries its exception type and severity: E1 to E14 from the Engine
+    Spec, then E15 (a record one source shows and the other does not) and E16 (a record that could pair
+    more than one way) for reconciliation."""
 
     id: str
     check_id: str
@@ -150,6 +152,7 @@ class RunResult:
     computed: Any = None  # the pack's compute result, for its exports
     references: tuple[ReferenceFile, ...] = ()  # the reference files the run read
     decisions: tuple[Decision, ...] = ()  # the CA's decisions the run applied
+    matched: Any = None  # the pack's match result (stage 5), for its exports; None if it matches nothing
 
     @property
     def excluded_record_ids(self) -> frozenset[str]:

@@ -16,8 +16,9 @@
     POST /exceptions/{id}/decisions  record the CA's decision; a decision starts a new run
     POST /runs/{id}/export           the evidence pack: working paper, manifest and records
 
-Three workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
-statement, and SBI's rates) and the funds ledger (a broker's record of a client's money).
+Four workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
+statement, and SBI's rates), the funds ledger (a broker's record of a client's money) and the funds
+ledger against the bank (each deposit and withdrawal matched to the bank statement).
 
 A run's ID is the first 16 characters of its manifest hash, so the same inputs give the same run.
 Runs never change once written. Every response says whether the case holds real or synthetic data,
@@ -48,7 +49,7 @@ from arth_engine.model import set_aside
 from arth_engine.local import DirectoryReader, EventList, SystemClock, check_case_refs, parse_consent, parse_decisions
 from arth_engine.model import CaseInput
 from arth_engine.outputs import write_all
-from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, PACKS
+from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS
 from arth_engine.ports import Ports
 from arth_engine.runner import run
 from arth_engine.version import ENGINE_VERSION
@@ -76,6 +77,7 @@ PACK_FILES = {
     ITR3_FNO.id: ("pnl.json",),
     FSI_DIVIDENDS.id: ("dividends.json", "references.json"),
     FUNDS_LEDGER.id: ("ledger.json",),
+    LEDGER_BANK.id: ("recon.json",),
 }
 
 # The funds ledger's figures, in the order a CA reads a statement: what each is, and how it is shown.
@@ -87,6 +89,14 @@ LEDGER_FIGURES = (
     ("other", "Other entries, net: for the CA to classify"),
     ("closing_balance", "Closing balance, after the newest entry"),
     ("difference", "Difference: zero when the statement adds up"),
+)
+
+# The ledger against the bank: for deposits and withdrawals, each status a figure shows, and its words.
+RECON_STATUSES = (
+    ("", None, "in the ledger"),
+    ("matched", "matched", "matched to the bank"),
+    ("missing", "missing from the bank", "with no bank line (E15)"),
+    ("ambiguous", "ambiguous", "that could pair more than one way (E16)"),
 )
 
 
@@ -192,6 +202,8 @@ def create_app(root: Path | None = None) -> FastAPI:
             counts, figures = dividend_figures(run_id, manifest, findings, excluded)
         elif manifest["pack"]["id"] == FUNDS_LEDGER.id:
             counts, figures, statement = ledger_figures(run_id, manifest, findings)
+        elif manifest["pack"]["id"] == LEDGER_BANK.id:
+            counts, figures = recon_figures(run_id, manifest, findings)
         else:
             counts, figures = trade_figures(run_id, manifest, findings, excluded)
         body = {
@@ -317,6 +329,37 @@ def create_app(root: Path | None = None) -> FastAPI:
         statement = {key: totals[key] for key in ("currency", "period", "dates", "other_codes")}
         return counts, figures, statement
 
+    def recon_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict]]:
+        stored = store.read_output(run_id, "recon.json")
+        totals = stored["totals"]["recon"]
+        awaiting = any(not rule.get("ca_confirmed") for rule in stored["rules"])
+        figures = []
+
+        def figure(field: str, label: str, amount: str, entries: int) -> None:
+            figures.append({"id": f"{run_id}~recon.{field}", "field": f"recon.{field}", "label": label, "amount": amount,
+                            "entries": entries, "rule": "LEDGER-BANK-TOTALS",
+                            "awaiting_ca_confirmation": awaiting})  # fmt: skip
+
+        for kind, side in (("deposit", "deposits"), ("withdrawal", "withdrawals")):
+            for key, status, words in RECON_STATUSES:
+                figures_here = totals[side] if status is None else totals[side][status]
+                field = kind if not key else f"{kind}.{key}"
+                figure(field, f"{side.capitalize()} {words}", figures_here["amount"], figures_here["count"])
+        for direction, column, words in (("out", "debit", "money out"), ("in", "credit", "money in")):
+            lines = [line for line in stored["bank"] if line["status"] == "not matched" and Decimal(line[column]) > 0]
+            amount = totals["bank"]["not matched"][f"{column}s"]
+            figure(f"bank.{direction}", f"Bank {words} not paired with the ledger", amount, len(lines))
+        counts = {
+            "documents": len(manifest["inputs"]),
+            "ledger_movements": len(stored["ledger"]),
+            "bank_lines": len(stored["bank"]),
+            "pairings": totals["links"],
+            "findings": len(findings),
+            "missing": sum(1 for finding in findings if finding["code"] == "E15"),
+            "ambiguous": sum(1 for finding in findings if finding["code"] == "E16"),
+        }
+        return counts, figures
+
     def source_of(run_id: str, raw_row_id: str) -> dict:
         row = {row["id"]: row for row in store.read_output(run_id, "raw_rows.jsonl")}[raw_row_id]
         names = {document["sha256"]: document["name"] for document in store.read_output(run_id, "documents.json")}
@@ -440,6 +483,76 @@ def create_app(root: Path | None = None) -> FastAPI:
                 "printed": line["balance"],
                 "difference": str(Decimal(line["balance"]) - Decimal(line["expected_balance"])),
             },
+        }  # fmt: skip
+
+    def recon_evidence(run_id: str, value_id: str, what: str) -> dict:
+        stored = store.read_output(run_id, "recon.json")
+        rule = next(item for item in stored["rules"] if item["id"] == "MATCH-LEDGER-BANK")
+        awaiting = any(not item.get("ca_confirmed") for item in stored["rules"])
+        records = {item["id"]: item for item in store.read_output(run_id, "statement_lines.jsonl")}
+
+        def ledger_item(entry: dict) -> dict:
+            return dict(entry, id=entry["entry"], place=source_of(run_id, records[entry["entry"]]["raw_row_id"]))
+
+        def bank_item(line: dict) -> dict:
+            return dict(line, id=line["line"], place=source_of(run_id, records[line["line"]]["raw_row_id"]))
+
+        if what.startswith("recon."):
+            figure = next((item for item in recon_figures(run_id, store.read_output(run_id, "manifest.json")["manifest"],
+                                                          [])[1] if item["field"] == what), None)  # fmt: skip
+            if figure is None:
+                raise HTTPException(404, f"no figure {value_id}")
+            field = what.removeprefix("recon.")
+            if field.startswith("bank."):
+                column = "debit" if field == "bank.out" else "credit"
+                chosen = [bank_item(line) for line in stored["bank"]
+                          if line["status"] == "not matched" and Decimal(line[column]) > 0]  # fmt: skip
+            else:
+                kind, _, key = field.partition(".")
+                status = dict((name, words) for name, words, _ in RECON_STATUSES)[key]
+                chosen = [ledger_item(entry) for entry in stored["ledger"]
+                          if entry["kind"] == kind and (status is None or entry["status"] == status)]  # fmt: skip
+            return {
+                "value": {"id": value_id, "field": what, "label": figure["label"], "amount": figure["amount"]},
+                "rule": rule,
+                "awaiting_ca_confirmation": awaiting,
+                "lines": chosen,
+                "next": [f"{run_id}~{item['id']}" for item in chosen],
+            }
+        listed = [("ledger", entry["entry"], entry) for entry in stored["ledger"]]
+        listed += [("bank", line["line"], line) for line in stored["bank"]]
+        found = [item for item in listed if item[1].startswith(what)] if len(what) >= 12 else []
+        if len(found) != 1:
+            raise HTTPException(404, f"no figure or statement line {value_id}")
+        side, record_id, item = found[0]
+        link = next((link for link in stored["links"] if record_id in link["left"] + link["right"]), None)
+        ambiguity = next((group for group in stored["ambiguities"] if record_id in group["left"] + group["right"]), None)
+        alone = {"left": [record_id] if side == "ledger" else [], "right": [record_id] if side == "bank" else []}
+        group = link or ambiguity or alone
+        ledger_lines = {entry["entry"]: entry for entry in stored["ledger"]}
+        bank_lines = {line["line"]: line for line in stored["bank"]}
+        if item["status"] == "missing from the bank":
+            said = f"no bank line of the same amount within {stored['totals']['recon']['days']} days (exception E15)"
+        elif item["status"] == "ambiguous":
+            said = "these lines could pair more than one way, so the engine paired none (exception E16)"
+        elif item["status"] == "matched":
+            said = f"paired by {rule['id']}: the same amount, {link['kind'].replace('_', ' ')}"
+        else:
+            said = "no ledger deposit or withdrawal pairs with this bank line"
+        label = (f"{item['kind'].capitalize()} of {item['amount']} on {item['traded']}" if side == "ledger"
+                 else f"{item['narration']}, {item['posted']}")  # fmt: skip
+        moved = item["amount"] if side == "ledger" else (item["credit"] if Decimal(item["credit"]) else item["debit"])
+        return {
+            "value": {"id": value_id, "field": "line", "label": label, "amount": moved},
+            "rule": rule,
+            "awaiting_ca_confirmation": awaiting,
+            "status": item["status"],
+            "said": said,
+            "link": link,
+            "ledger": sorted((ledger_item(ledger_lines[record]) for record in group["left"] if record in ledger_lines),
+                             key=lambda entry: entry["sequence"]),
+            "bank": sorted((bank_item(bank_lines[record]) for record in group["right"] if record in bank_lines),
+                           key=lambda line: (line["posted"], line["place"]["file"], line["sequence"])),
         }  # fmt: skip
 
     @app.get("/")
@@ -604,6 +717,8 @@ def create_app(root: Path | None = None) -> FastAPI:
                 return dividend_evidence(run_id, value_id, what)
             if workflow == FUNDS_LEDGER.id:
                 return ledger_evidence(run_id, value_id, what)
+            if workflow == LEDGER_BANK.id:
+                return recon_evidence(run_id, value_id, what)
             pnl = store.read_output(run_id, "pnl.json")
         except NotFound as exc:
             raise fail(exc) from exc

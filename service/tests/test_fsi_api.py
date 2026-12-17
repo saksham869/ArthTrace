@@ -55,7 +55,7 @@ def ready_case(client) -> str:
 
 def test_the_workflows_are_listed_with_what_they_read_and_need(client):
     listed = {item["id"]: item for item in client.get("/workflows").json()}
-    assert set(listed) == {"itr3_fno", "fsi_dividends", "funds_ledger"}
+    assert set(listed) == {"itr3_fno", "fsi_dividends", "funds_ledger", "ledger_bank"}
     assert (listed["fsi_dividends"]["inputs"], listed["fsi_dividends"]["references"]) == (
         ["foreign.dividends"],
         ["sbi.tt_buying_rates"],

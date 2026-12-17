@@ -4,6 +4,7 @@ export const API = process.env.NEXT_PUBLIC_ARTH_API ?? "http://127.0.0.1:8000";
 export const FNO = "itr3_fno";
 export const DIVIDENDS = "fsi_dividends";
 export const LEDGER = "funds_ledger";
+export const RECON = "ledger_bank";
 
 export type Workflow = {
   id: string;
@@ -158,6 +159,44 @@ export type LedgerEntryEvidence = {
   awaiting_ca_confirmation: boolean;
   entry: { record: Record<string, unknown>; source: Source };
   balance: { before: string; before_is: string; credit: string; debit: string; expected: string; printed: string; difference: string };
+};
+
+// A line of the funds ledger (a deposit or withdrawal) or of the bank statement, with its status in the
+// reconciliation and its place in its own statement.
+export type ReconItem = {
+  id: string;
+  sequence: number;
+  status: string; // matched, missing from the bank, ambiguous, or (a bank line) not matched
+  link: string | null;
+  place: Source;
+  entry?: string; // a ledger entry
+  kind?: string;
+  traded?: string;
+  amount?: string;
+  line?: string; // a bank line
+  posted?: string;
+  narration?: string;
+  debit?: string;
+  credit?: string;
+};
+
+export type ReconEvidence = {
+  value: { id: string; field: string; label: string; amount: string };
+  rule: Rule;
+  awaiting_ca_confirmation: boolean;
+  lines: ReconItem[];
+  next: string[];
+};
+
+export type ReconLineEvidence = {
+  value: { id: string; field: string; label: string; amount: string };
+  rule: Rule;
+  awaiting_ca_confirmation: boolean;
+  status: string;
+  said: string;
+  link: { id: string; kind: string; left_total: string; right_total: string; difference: string } | null;
+  ledger: ReconItem[];
+  bank: ReconItem[];
 };
 
 // A copy of a duplicate dividend, as exception E4 lists it.

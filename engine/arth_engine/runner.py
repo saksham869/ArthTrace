@@ -2,8 +2,9 @@
 
 Pure: the same case, pack, rule versions and engine version give the same result. Each stage reads
 only what earlier stages produced and never edits it. The kernel runs the stages and keeps the
-evidence; the pack supplies the adapters, reference data, checks, computation and exports
-(workflow.py), and this module calls only what the pack declares. Match and review gain their own steps as packs need them.
+evidence; the pack supplies the adapters, reference data, checks, matching, computation and
+exports (workflow.py), and this module calls only what the pack declares. Review gains its own step
+when a pack needs one.
 """
 from __future__ import annotations
 
@@ -115,14 +116,22 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     names = ", ".join(check.ID for check in pack.checks) or "no checks"
     stages.append(("validate", f"{len(findings)} findings from {names}"))
 
-    # 5. Match: no matching step yet; the pack says what will come.
-    stages.append(("match", pack.match_note))
-
-    # 6. Compute: the pack's rules, on the records that count. A CA's decisions are inputs: a rejected
-    # exception reverses what its check set aside (model.set_aside).
+    # 5. Match: the pack pairs the records that count across their sources, if it has a match step. A
+    # CA's decisions are inputs: a rejected exception reverses what its check set aside (model.set_aside).
     excluded = excluded_record_ids(findings, case.decisions)
     counted = tuple(record for record in records_t if record.id not in excluded)
-    computation = pack.compute(counted, case, references)
+    matching = pack.match(counted, case) if pack.match is not None else None
+    if matching is not None:
+        findings.extend(matching.findings)
+    stages.append(("match", matching.note if matching is not None else pack.match_note))
+
+    # 6. Compute: the pack's rules, on the records that count after matching, and what it matched.
+    excluded = excluded_record_ids(findings, case.decisions)
+    counted = tuple(record for record in records_t if record.id not in excluded)
+    if matching is None:
+        computation = pack.compute(counted, case, references)
+    else:
+        computation = pack.compute(counted, case, references, matching.result)
     findings.extend(computation.findings)
     stages.append(("compute", computation.note))
 
@@ -148,6 +157,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         findings=findings_t,
         computation=computation,
         references=reference_files,
+        matching=matching,
     )
     stages.append(("export", f"manifest {short(sha)}"))
 
@@ -187,4 +197,5 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         computed=computation.result,
         references=reference_files,
         decisions=tuple(case.decisions),
+        matched=matching.result if matching is not None else None,
     )

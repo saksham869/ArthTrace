@@ -2,13 +2,14 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ApiError, API, DIVIDENDS, FNO, LEDGER, type CaseRecord, type Run, type Workflow, call, post } from "@/lib/api";
+import { ApiError, API, DIVIDENDS, FNO, LEDGER, RECON, type CaseRecord, type Run, type Workflow, call, post } from "@/lib/api";
 
 // What a workflow's consent covers, in the client's words, and the data category the service records.
 const CONSENT: Record<string, { words: string; category: string }> = {
   [FNO]: { words: "broker statements", category: "broker_statements" },
   [DIVIDENDS]: { words: "statements of dividends from abroad", category: "foreign_income_statements" },
   [LEDGER]: { words: "funds ledger (their broker's record of their money)", category: "broker_statements" },
+  [RECON]: { words: "funds ledger and bank statement", category: "broker_and_bank_statements" },
 };
 const REFERENCE_NAMES: Record<string, string> = { "sbi.tt_buying_rates": "SBI TT buying rates (CSV)" };
 
@@ -226,6 +227,12 @@ export default function NewCase() {
             For the demo: run <code>python3 testpack/fsi_samples.py</code> and <code>python3 testpack/pdf_samples.py</code>, then
             choose <code>testpack/out/pdf/statement.pdf</code> (or <code>statement-locked.pdf</code> with the password 1234) and
             the rate file <code>testpack/out/fsi/sbi-tt-rates.csv</code>. Mark the data as synthetic.
+          </>
+        ) : workflow === RECON ? (
+          <>
+            For the demo: run <code>python3 testpack/bank_samples.py</code>, then choose <code>testpack/out/bank/ledger.pdf</code>{" "}
+            and <code>bank.csv</code>, or <code>bank-problems.csv</code> in a second case to see a payout missing from the bank and
+            a deposit that could pair two ways. Mark the data as synthetic.
           </>
         ) : workflow === LEDGER ? (
           <>

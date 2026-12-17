@@ -1,0 +1,123 @@
+"""The service runs the funds ledger against the bank: each deposit and withdrawal matched to a bank
+line, on made-up files (testpack/ledger_samples.py and bank_samples.py). Two clicks lead from a figure
+to a ledger entry and the bank line it paired with, each at its place in its own statement."""
+import io
+import sys
+import zipfile
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO / "testpack"))
+
+import bank_samples  # noqa: E402
+import ledger_samples  # noqa: E402
+
+from arth_service.main import create_app  # noqa: E402
+
+CASE = {
+    "firm_ref": "FIRM-DEMO",
+    "case_ref": "SYN-RECON-001",
+    "tax_year": "2025-26",
+    "origin": "synthetic",
+    "workflow": "ledger_bank",
+}
+
+
+@pytest.fixture
+def client(tmp_path) -> TestClient:
+    return TestClient(create_app(tmp_path / "data"))
+
+
+def run_recon(client, bank: bytes = bank_samples.BANK, case_ref: str = CASE["case_ref"]) -> dict:
+    case_id = client.post("/cases", json=dict(CASE, case_ref=case_ref)).json()["id"]
+    assert client.post(f"/cases/{case_id}/consent", json=bank_samples.CONSENT).status_code == 200
+    files = [("files", ("ledger.pdf", ledger_samples.LEDGER, "application/pdf")),
+             ("files", ("bank.csv", bank, "text/csv"))]  # fmt: skip
+    assert client.post(f"/cases/{case_id}/documents", files=files).status_code == 200
+    response = client.post(f"/cases/{case_id}/runs")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def figure(run: dict, field: str) -> dict:
+    return next(item for item in run["figures"] if item["field"] == field)
+
+
+def test_the_reconciliation_is_listed_with_both_statements(client):
+    listed = {item["id"]: item for item in client.get("/workflows").json()}
+    assert listed["ledger_bank"]["inputs"] == ["broker.funds_ledger", "bank.statement"]
+    assert "bank statement" in listed["ledger_bank"]["reads"]
+
+
+def test_a_run_gives_what_matched_what_is_missing_and_what_is_ambiguous(client):
+    run = run_recon(client)
+    assert run["workflow"]["id"] == "ledger_bank"
+    assert run["counts"] == {"documents": 2, "ledger_movements": 5, "bank_lines": 24, "pairings": 5, "findings": 0,
+                             "missing": 0, "ambiguous": 0}  # fmt: skip
+    assert [item["field"] for item in run["figures"]] == [
+        "recon.deposit", "recon.deposit.matched", "recon.deposit.missing", "recon.deposit.ambiguous",
+        "recon.withdrawal", "recon.withdrawal.matched", "recon.withdrawal.missing", "recon.withdrawal.ambiguous",
+        "recon.bank.out", "recon.bank.in",
+    ]  # fmt: skip
+    assert (figure(run, "recon.deposit")["amount"], figure(run, "recon.deposit")["entries"]) == ("40000.00", 2)
+    matched = figure(run, "recon.withdrawal.matched")
+    assert (matched["amount"], matched["entries"]) == ("37000.00", 3)
+    assert (figure(run, "recon.bank.out")["amount"], figure(run, "recon.bank.out")["entries"]) == ("100691.15", 7)
+    assert (figure(run, "recon.bank.in")["amount"], figure(run, "recon.bank.in")["entries"]) == ("1020000.00", 12)
+    assert all(item["awaiting_ca_confirmation"] for item in run["figures"])
+
+
+def test_two_clicks_lead_from_a_figure_to_both_lines_of_a_pairing(client):
+    run = run_recon(client)
+    first = client.get(f"/values/{figure(run, 'recon.withdrawal.matched')['id']}/evidence").json()
+    assert [line["traded"] for line in first["lines"]] == ["2025-05-02", "2025-09-23", "2025-12-11"]
+    assert first["lines"][0]["place"]["page"] == 1
+    second = client.get(f"/values/{first['next'][0]}/evidence").json()
+    assert (second["status"], second["link"]["kind"]) == ("matched", "one_to_one")
+    (ledger,) = second["ledger"]
+    (bank,) = second["bank"]
+    assert (ledger["place"]["file"], ledger["place"]["page"], ledger["place"]["row"]) == ("ledger.pdf", 1, 22)
+    assert (bank["place"]["file"], bank["place"]["page"], bank["place"]["row"]) == ("bank.csv", None, 7)
+    assert bank["place"]["cells"]["credit"] == "5000.00" and bank["posted"] == "2025-05-03"
+    back = client.get(f"/values/{run['id']}~{bank['line']}/evidence").json()
+    assert back["link"] == second["link"]
+
+
+def test_a_missing_payout_and_an_ambiguous_deposit_show_what_the_ca_must_decide(client):
+    run = run_recon(client, bank_samples.PROBLEMS, case_ref="SYN-RECON-002")
+    assert (run["counts"]["missing"], run["counts"]["ambiguous"]) == (1, 1)
+    codes = sorted(item["code"] for item in client.get(f"/runs/{run['id']}/exceptions").json()["exceptions"])
+    assert codes == ["E15", "E16"]
+    missing = client.get(f"/values/{figure(run, 'recon.withdrawal.missing')['id']}/evidence").json()
+    entry = client.get(f"/values/{missing['next'][0]}/evidence").json()
+    assert entry["status"] == "missing from the bank" and entry["bank"] == [] and "E15" in entry["said"]
+    ambiguous = client.get(f"/values/{figure(run, 'recon.deposit.ambiguous')['id']}/evidence").json()
+    candidates = client.get(f"/values/{ambiguous['next'][0]}/evidence").json()
+    assert candidates["status"] == "ambiguous" and "E16" in candidates["said"]
+    assert sorted(line["posted"] for line in candidates["bank"]) == ["2025-08-01", "2025-08-02"]
+
+
+def test_a_bank_line_no_ledger_entry_explains_says_so(client):
+    run = run_recon(client)
+    out = client.get(f"/values/{figure(run, 'recon.bank.out')['id']}/evidence").json()
+    assert {line["narration"] for line in out["lines"]} >= {"Rent, April", "Insurance premium"}
+    line = client.get(f"/values/{out['next'][0]}/evidence").json()
+    assert line["status"] == "not matched" and line["ledger"] == [] and line["link"] is None
+    assert client.get(f"/values/{run['id']}~recon.nothing/evidence").status_code == 404
+
+
+def test_a_bank_file_in_another_layout_is_refused_at_upload_with_the_reason(client):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    sent = [("files", ("bank.csv", b"Date,Amount\n01-04-2025,10\n", "text/csv"))]
+    refused = client.post(f"/cases/{case_id}/documents", files=sent)
+    assert refused.status_code == 422
+    assert "missing columns: value_date, narration, reference, currency, debit, credit, balance" in refused.json()["detail"]
+
+
+def test_the_evidence_pack_carries_the_reconciliation(client):
+    run = run_recon(client)
+    names = zipfile.ZipFile(io.BytesIO(client.post(f"/runs/{run['id']}/export").content)).namelist()
+    assert {"working_paper.xlsx", "manifest.json", "recon.json"} <= set(names)
