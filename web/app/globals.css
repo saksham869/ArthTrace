@@ -62,7 +62,7 @@ tr.on { background: #e3efff; }
 .error { color: var(--bad); background: #fff5f5; border: 1px solid #ffcecb; padding: 8px 12px; border-radius: 6px; margin: 10px 0; }
 form.grid { display: grid; grid-template-columns: 180px 1fr; gap: 10px 14px; align-items: center; max-width: 720px; }
 form.grid label { font-weight: 700; }
-input[type="text"], select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; font: inherit; width: 100%; }
+input[type="text"], input[type="password"], select { padding: 6px 8px; border: 1px solid var(--line); border-radius: 4px; font: inherit; width: 100%; }
 button {
   font: inherit;
   padding: 6px 14px;

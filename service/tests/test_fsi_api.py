@@ -103,6 +103,10 @@ def test_two_clicks_from_a_country_total_to_the_statement_row_and_the_rate_row(c
     first = client.get(f"/values/{us['id']}/evidence").json()
     assert [rule["id"] for rule in first["rules"]] == ["FSI-DIVIDENDS", "FX-SBI-TT"]
     assert sum(Decimal(conversion["rupees"]) for conversion in first["conversions"]) == Decimal(us["amount"])
+    assert [(item["dividend"]["pay_date"], item["dividend"]["payer"]) for item in first["conversions"]] == [
+        ("2025-09-15", "Example Software Inc"),
+        ("2025-11-20", "Example Software Inc"),
+    ]
     november = client.get(f"/values/{first['next'][1]}/evidence").json()  # by payment date: September, then November
     source = november["dividend"]["source"]
     assert (source["file"], source["row"], source["cells"]["gross"]) == ("dividends.csv", 3, "123.45")

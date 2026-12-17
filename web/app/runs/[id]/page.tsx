@@ -5,7 +5,10 @@ import { useCallback, useEffect, useState } from "react";
 import {
   API,
   ApiError,
+  DIVIDENDS,
   type CaseRecord,
+  type ConversionEvidence,
+  type DividendsEvidence,
   type Exception,
   type Figure,
   type FigureEvidence,
@@ -13,6 +16,8 @@ import {
   type Run,
   call,
   inr,
+  money,
+  place,
   post,
   shortId,
 } from "@/lib/api";
@@ -23,16 +28,53 @@ const BP_LABELS: Record<string, string> = {
   turnover_trade_basis: "Turnover, trade basis",
   turnover_contract_basis: "Turnover, contract basis",
 };
-// Zerodha's tradebook columns, in file order (testpack/README.md); anything else follows, sorted.
-const FILE_ORDER = ["symbol", "isin", "trade_date", "exchange", "segment", "series", "trade_type", "auction", "quantity",
-  "price", "trade_id", "order_id", "order_execution_time", "expiry_date"];
+const CG = ["equity_delivery.short_term_gain", "equity_delivery.long_term_gain", "equity_delivery.sale_value", "equity_delivery.cost"];
 
-function inFileOrder(cells: Record<string, string>): string[] {
-  const known = FILE_ORDER.filter((column) => column in cells);
-  return [...known, ...Object.keys(cells).filter((column) => !FILE_ORDER.includes(column)).sort()];
+// Columns in the order their files print them (testpack/README.md); anything else follows, sorted.
+const TRADEBOOK_ORDER = ["symbol", "isin", "trade_date", "exchange", "segment", "series", "trade_type", "auction", "quantity",
+  "price", "trade_id", "order_id", "order_execution_time", "expiry_date"];
+const DIVIDEND_ORDER = ["pay_date", "payer", "isin", "country", "currency", "gross", "tax_withheld",
+  "Pay date", "Security", "ISIN", "Country", "Currency", "Gross", "Tax withheld"];
+
+function inFileOrder(cells: Record<string, string>, order: string[]): string[] {
+  const known = order.filter((column) => column in cells);
+  return [...known, ...Object.keys(cells).filter((column) => !order.includes(column)).sort()];
 }
 
-const CG = ["equity_delivery.short_term_gain", "equity_delivery.long_term_gain", "equity_delivery.sale_value", "equity_delivery.cost"];
+// An exact rupee value with every digit it has: "10061.175000" reads "₹10,061.175".
+const exactRupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 6 });
+function exact(amount: string): string {
+  return exactRupees.format(Number(amount));
+}
+
+// One source row as its file has it; a CSV counts rows, a PDF counts lines on the page.
+function SourceRow({ source, order }: { source: { page: number | null; row: number; cells: Record<string, string> }; order: string[] }) {
+  const columns = inFileOrder(source.cells, order);
+  return (
+    <div className="scroll">
+      <table>
+        <thead>
+          <tr>
+            <th>{source.page === null ? "row" : "line"}</th>
+            {columns.map((column) => (
+              <th key={column}>{column}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>{source.row}</td>
+            {columns.map((column) => (
+              <td key={column}>
+                <code>{source.cells[column]}</code>
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 // One run: figures, two clicks to the source rows, exceptions with decisions, and the evidence pack.
 export default function RunPage() {
@@ -43,6 +85,8 @@ export default function RunPage() {
   const [exceptions, setExceptions] = useState<Exception[]>([]);
   const [figure, setFigure] = useState<FigureEvidence | null>(null);
   const [match, setMatch] = useState<MatchEvidence | null>(null);
+  const [income, setIncome] = useState<DividendsEvidence | null>(null);
+  const [conversion, setConversion] = useState<ConversionEvidence | null>(null);
   const [reviewer, setReviewer] = useState("CA-1");
   const [error, setError] = useState("");
 
@@ -61,13 +105,23 @@ export default function RunPage() {
     load();
   }, [load]);
 
-  async function openFigure(chosen: Figure) {
-    setMatch(null);
-    setFigure(await call<FigureEvidence>(`/values/${encodeURIComponent(chosen.id)}/evidence`));
+  async function evidence<T>(valueId: string): Promise<T | null> {
+    try {
+      return await call<T>(`/values/${encodeURIComponent(valueId)}/evidence`);
+    } catch (problem) {
+      setError(problem instanceof ApiError ? problem.message : `Could not reach the service at ${API}.`);
+      return null;
+    }
   }
 
-  async function openMatch(valueId: string) {
-    setMatch(await call<MatchEvidence>(`/values/${encodeURIComponent(valueId)}/evidence`));
+  async function openFigure(chosen: Figure) {
+    setMatch(null);
+    setFigure(await evidence<FigureEvidence>(chosen.id));
+  }
+
+  async function openIncome(chosen: Figure) {
+    setConversion(null);
+    setIncome(await evidence<DividendsEvidence>(chosen.id));
   }
 
   async function decide(exception: Exception, decision: "accepted" | "rejected" | "noted") {
@@ -91,8 +145,12 @@ export default function RunPage() {
   if (error) return <div className="error">{error}</div>;
   if (!run) return <p className="note">Loading run {id}…</p>;
 
+  const dividends = run.workflow?.id === DIVIDENDS;
   const byField = Object.fromEntries(run.figures.map((item) => [item.field, item]));
   const awaitingAny = run.figures.some((item) => item.awaiting_ca_confirmation);
+  const fileNames = Object.fromEntries((kase?.documents ?? []).map((document) => [document.sha256, document.name]));
+  const countries = run.figures.filter((item) => item.field.startsWith("dividends.country."));
+  const counts = run.counts;
 
   return (
     <>
@@ -102,143 +160,249 @@ export default function RunPage() {
         {awaitingAny && <span className="badge awaiting">Awaiting CA confirmation</span>}
       </h1>
       <p className="meta">
-        Run <code>{run.id}</code> · engine {run.engine} · manifest <code>{run.manifest_sha256}</code>
+        Run <code>{run.id}</code> · workflow {run.workflow?.id ?? "itr3_fno"} · engine {run.engine} · manifest{" "}
+        <code>{run.manifest_sha256}</code>
         <br />
-        {run.counts.trades} trades read, {run.counts.trades_counted} counted · {run.counts.findings} exceptions ·{" "}
-        {run.counts.open_positions} open at the end · formula check{" "}
-        <span className={`badge ${run.formula_check.status}`}>{run.formula_check.status}</span>
+        {dividends ? (
+          <>
+            {counts.dividends} dividends counted
+            {counts.set_aside > 0 && `, ${counts.set_aside} set aside as duplicates`} · {counts.findings} exceptions ·{" "}
+            {counts.rates_from_an_earlier_date} used the last SBI rate before their date ·{" "}
+          </>
+        ) : (
+          <>
+            {counts.trades} trades read, {counts.trades_counted} counted · {counts.findings} exceptions ·{" "}
+            {counts.open_positions} open at the end ·{" "}
+          </>
+        )}
+        formula check <span className={`badge ${run.formula_check.status}`}>{run.formula_check.status}</span>
         {run.formula_check.status === "passed" && `${run.formula_check.checked} figures equal the engine's to the paisa`}
       </p>
 
-      <h2>Schedule BP, before charges</h2>
-      <p className="note">Click a figure to see the closed trades and rule behind it. Click a closed trade to see its source rows.</p>
-      <table>
-        <thead>
-          <tr>
-            <th>Line</th>
-            <th className="num">Non-speculative: F&amp;O</th>
-            <th className="num">Speculative: same-day equity</th>
-          </tr>
-        </thead>
-        <tbody>
-          {BP.map((name) => (
-            <tr key={name}>
-              <td>{BP_LABELS[name]}</td>
-              {["fo", "equity_intraday"].map((bucket) => {
-                const item = byField[`${bucket}.${name}`];
-                const on = figure?.value.id === item.id;
-                return (
-                  <td key={bucket} className={`num ${on ? "on" : ""}`}>
-                    <a href="#evidence" onClick={() => openFigure(item)}>
-                      {inr(item.amount)}
-                    </a>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-
-      <h2>Schedule CG, before expenses</h2>
-      <table>
-        <tbody>
-          {CG.map((field) => {
-            const item = byField[field];
-            return (
-              <tr key={field} className={`pick ${figure?.value.id === item.id ? "on" : ""}`} onClick={() => openFigure(item)}>
-                <td>{item.label}</td>
-                <td className="num">{inr(item.amount)}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-
-      <div id="evidence" />
-      {figure && (
-        <div className="panel step">
-          <h3>
-            Click 1: {figure.value.label}, {inr(figure.value.amount)}{" "}
-            <span className="badge rule">
-              {figure.rule.id} {figure.rule.version}
-            </span>
-            {figure.awaiting_ca_confirmation && <span className="badge awaiting">Awaiting CA confirmation</span>}
-          </h3>
-          <p className="note">{figure.matches.length} closed quantities, first in, first out.</p>
+      {dividends ? (
+        <>
+          <h2>Schedule FSI: dividends from abroad, gross, in rupees</h2>
+          <p className="note">
+            Click a figure to see its dividends and the SBI rate behind each. Click a dividend to see its line in the statement
+            and its row in the rate file.
+          </p>
           <table>
             <thead>
               <tr>
-                <th>Instrument</th>
-                <th className="num">Quantity</th>
-                <th>Bought</th>
-                <th className="num">Buy price</th>
-                <th>Sold</th>
-                <th className="num">Sell price</th>
-                <th className="num">P&amp;L</th>
+                <th>Source country</th>
+                <th className="num">Gross income (INR)</th>
               </tr>
             </thead>
             <tbody>
-              {figure.matches.map((item, index) => (
+              {countries.map((item) => (
+                <tr key={item.id} className={`pick ${income?.value.id === item.id ? "on" : ""}`} onClick={() => openIncome(item)}>
+                  <td>{item.field.replace("dividends.country.", "")}</td>
+                  <td className="num">{inr(item.amount)}</td>
+                </tr>
+              ))}
+              {byField["dividends.gross_inr"] && (
                 <tr
-                  key={item.id}
-                  className={`pick ${match?.match.id === item.id ? "on" : ""}`}
-                  onClick={() => openMatch(figure.next[index])}
+                  className={`pick ${income?.value.id === byField["dividends.gross_inr"].id ? "on" : ""}`}
+                  onClick={() => openIncome(byField["dividends.gross_inr"])}
                 >
                   <td>
-                    {item.instrument_key}
-                    {item.opened_by === "SELL" && <span className="meta"> (short: sold first)</span>}
+                    <strong>Total</strong>
                   </td>
-                  <td className="num">{item.quantity}</td>
-                  <td>{item.buy.date}</td>
-                  <td className="num">{Number(item.buy.price).toFixed(2)}</td>
-                  <td>{item.sell.date}</td>
-                  <td className="num">{Number(item.sell.price).toFixed(2)}</td>
-                  <td className="num">{inr(item.pnl)}</td>
+                  <td className="num">
+                    <strong>{inr(byField["dividends.gross_inr"].amount)}</strong>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+
+          <div id="evidence" />
+          {income && (
+            <div className="panel step">
+              <h3>
+                Click 1: {income.value.label}, {inr(income.value.amount)}{" "}
+                {income.rules.map((rule) => (
+                  <span key={rule.id} className="badge rule">
+                    {rule.id} {rule.version}
+                  </span>
+                ))}
+                {income.awaiting_ca_confirmation && <span className="badge awaiting">Awaiting CA confirmation</span>}
+              </h3>
+              <p className="note">
+                {income.conversions.length} dividends, each converted at SBI&apos;s TT buying rate for its specified date.
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Paid</th>
+                    <th>Payer</th>
+                    <th>ISIN</th>
+                    <th className="num">Gross</th>
+                    <th>Specified date</th>
+                    <th>SBI rate</th>
+                    <th className="num">Rupees</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {income.conversions.map((item, index) => (
+                    <tr
+                      key={item.id}
+                      className={`pick ${conversion?.conversion.id === item.id ? "on" : ""}`}
+                      onClick={async () => setConversion(await evidence<ConversionEvidence>(income.next[index]))}
+                    >
+                      <td>{item.dividend.pay_date}</td>
+                      <td>{item.dividend.payer}</td>
+                      <td>
+                        <code>{item.dividend.isin}</code>
+                      </td>
+                      <td className="num">{money(item.original)}</td>
+                      <td>{item.specified_date}</td>
+                      <td>
+                        {item.rate.value} on {item.rate_date}
+                        {item.rate_date !== item.specified_date && <div className="meta">none published that day; the last rate before it</div>}
+                      </td>
+                      <td className="num">{inr(item.rupees)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {conversion && (
+            <div className="panel step">
+              <h3>
+                Click 2: {conversion.value.label}, {inr(conversion.value.amount)}
+              </h3>
+              <p>
+                {money(conversion.conversion.original)} × {conversion.rate.value} (SBI TT buying rate,{" "}
+                {conversion.conversion.original.currency}, {conversion.rate.date}) = {exact(conversion.conversion.converted.amount)},
+                rounded to the paisa: {inr(conversion.value.amount)}.
+              </p>
+              <p>
+                Source: <code>{conversion.dividend.source.file}</code>, {place(conversion.dividend.source)}
+              </p>
+              <SourceRow source={conversion.dividend.source} order={DIVIDEND_ORDER} />
+              <p>
+                Rate: <code>{conversion.rate.file}</code>, row {conversion.rate.row}: {conversion.rate.date},{" "}
+                {conversion.rate.value}
+              </p>
+              {conversion.conversion.note && <p className="meta">{conversion.conversion.note}</p>}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <h2>Schedule BP, before charges</h2>
+          <p className="note">Click a figure to see the closed trades and rule behind it. Click a closed trade to see its source rows.</p>
+          <table>
+            <thead>
+              <tr>
+                <th>Line</th>
+                <th className="num">Non-speculative: F&amp;O</th>
+                <th className="num">Speculative: same-day equity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {BP.map((name) => (
+                <tr key={name}>
+                  <td>{BP_LABELS[name]}</td>
+                  {["fo", "equity_intraday"].map((bucket) => {
+                    const item = byField[`${bucket}.${name}`];
+                    const on = figure?.value.id === item.id;
+                    return (
+                      <td key={bucket} className={`num ${on ? "on" : ""}`}>
+                        <a href="#evidence" onClick={() => openFigure(item)}>
+                          {inr(item.amount)}
+                        </a>
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
           </table>
-        </div>
-      )}
 
-      {match && (
-        <div className="panel step">
-          <h3>
-            Click 2: {match.value.label}, P&amp;L {inr(match.value.amount)}
-          </h3>
-          {match.trades.map((item) => (
-            <div key={item.trade.id}>
-              <p>
-                <strong>{item.trade.side}</strong> {String(item.trade.quantity)} at {String(item.trade.price)} on{" "}
-                {String(item.trade.trade_date)}, trade {item.trade.trade_id}. Source: <code>{item.source.file}</code>, row{" "}
-                {item.source.row}
-              </p>
-              <div className="scroll">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>row</th>
-                      {inFileOrder(item.source.cells).map((column) => (
-                        <th key={column}>{column}</th>
-                      ))}
+          <h2>Schedule CG, before expenses</h2>
+          <table>
+            <tbody>
+              {CG.map((field) => {
+                const item = byField[field];
+                return (
+                  <tr key={field} className={`pick ${figure?.value.id === item.id ? "on" : ""}`} onClick={() => openFigure(item)}>
+                    <td>{item.label}</td>
+                    <td className="num">{inr(item.amount)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <div id="evidence" />
+          {figure && (
+            <div className="panel step">
+              <h3>
+                Click 1: {figure.value.label}, {inr(figure.value.amount)}{" "}
+                <span className="badge rule">
+                  {figure.rule.id} {figure.rule.version}
+                </span>
+                {figure.awaiting_ca_confirmation && <span className="badge awaiting">Awaiting CA confirmation</span>}
+              </h3>
+              <p className="note">{figure.matches.length} closed quantities, first in, first out.</p>
+              <table>
+                <thead>
+                  <tr>
+                    <th>Instrument</th>
+                    <th className="num">Quantity</th>
+                    <th>Bought</th>
+                    <th className="num">Buy price</th>
+                    <th>Sold</th>
+                    <th className="num">Sell price</th>
+                    <th className="num">P&amp;L</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {figure.matches.map((item, index) => (
+                    <tr
+                      key={item.id}
+                      className={`pick ${match?.match.id === item.id ? "on" : ""}`}
+                      onClick={async () => setMatch(await evidence<MatchEvidence>(figure.next[index]))}
+                    >
+                      <td>
+                        {item.instrument_key}
+                        {item.opened_by === "SELL" && <span className="meta"> (short: sold first)</span>}
+                      </td>
+                      <td className="num">{item.quantity}</td>
+                      <td>{item.buy.date}</td>
+                      <td className="num">{Number(item.buy.price).toFixed(2)}</td>
+                      <td>{item.sell.date}</td>
+                      <td className="num">{Number(item.sell.price).toFixed(2)}</td>
+                      <td className="num">{inr(item.pnl)}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>{item.source.row}</td>
-                      {inFileOrder(item.source.cells).map((column) => (
-                        <td key={column}>
-                          <code>{item.source.cells[column]}</code>
-                        </td>
-                      ))}
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          ))}
-        </div>
+          )}
+
+          {match && (
+            <div className="panel step">
+              <h3>
+                Click 2: {match.value.label}, P&amp;L {inr(match.value.amount)}
+              </h3>
+              {match.trades.map((item) => (
+                <div key={item.trade.id}>
+                  <p>
+                    <strong>{item.trade.side}</strong> {String(item.trade.quantity)} at {String(item.trade.price)} on{" "}
+                    {String(item.trade.trade_date)}, trade {item.trade.trade_id}. Source: <code>{item.source.file}</code>,{" "}
+                    {place(item.source)}
+                  </p>
+                  <SourceRow source={item.source} order={TRADEBOOK_ORDER} />
+                </div>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       <h2>Exceptions</h2>
@@ -269,18 +433,26 @@ export default function RunPage() {
                   <td>
                     {item.detail.what}
                     {Array.isArray(item.detail.rows) && ` (rows ${(item.detail.rows as number[]).join(", ")})`}
+                    {item.detail.copies?.map((copy) => (
+                      <div key={copy.record} className="meta">
+                        <code>{fileNames[copy.document_sha256] ?? shortId(copy.document_sha256)}</code> {place(copy)}:{" "}
+                        {item.detail.excluded?.includes(copy.record) ? "set aside" : "counted"}
+                      </div>
+                    ))}
                   </td>
                   <td>{item.status}</td>
-                  <td className="row">
-                    <button className="quiet" onClick={() => decide(item, "accepted")}>
-                      Accept
-                    </button>
-                    <button className="quiet" onClick={() => decide(item, "rejected")}>
-                      Reject
-                    </button>
-                    <button className="quiet" onClick={() => decide(item, "noted")}>
-                      Note
-                    </button>
+                  <td>
+                    <span className="row">
+                      <button className="quiet" onClick={() => decide(item, "accepted")}>
+                        Accept
+                      </button>
+                      <button className="quiet" onClick={() => decide(item, "rejected")}>
+                        Reject
+                      </button>
+                      <button className="quiet" onClick={() => decide(item, "noted")}>
+                        Note
+                      </button>
+                    </span>
                   </td>
                 </tr>
               ))}

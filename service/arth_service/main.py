@@ -280,12 +280,18 @@ def create_app(root: Path | None = None) -> FastAPI:
             chosen = [c for c in income["conversions"] if country is None or lines[c["id"]]["country"] == country]
             chosen.sort(key=lambda conversion: (lines[conversion["id"]]["pay_date"], conversion["id"]))
             amount = totals["gross_inr"] if country is None else totals["by_country"][country]["gross_inr"]
+            records = {item["id"]: item for item in store.read_output(run_id, "dividends.jsonl")}
+            keep = ("pay_date", "payer", "isin", "country", "gross", "tax_withheld")
             return {
                 "value": {"id": value_id, "field": what, "label": f"Dividends from {country or 'abroad'}, gross (INR)",
                           "amount": amount},
                 "rules": [rules["FSI-DIVIDENDS"], rules["FX-SBI-TT"]],
                 "awaiting_ca_confirmation": awaiting,
-                "conversions": [dict(conversion, rupees=lines[conversion["id"]]["rupees"]) for conversion in chosen],
+                "conversions": [
+                    dict(conversion, rupees=lines[conversion["id"]]["rupees"],
+                         dividend={key: records[lines[conversion["id"]]["dividend"]][key] for key in keep})
+                    for conversion in chosen
+                ],
                 "next": [f"{run_id}~{conversion['id']}" for conversion in chosen],
             }  # fmt: skip
         found = [c for c in income["conversions"] if c["id"].startswith(what)] if len(what) >= 12 else []
