@@ -19,7 +19,11 @@ from typing import Any
 DATA_ENV = "ARTH_DATA"
 DEFAULT_WORKFLOW = "itr3_fno"
 REPO = Path(__file__).resolve().parents[2]
-_SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._ ()-]{0,150}")
+# A file keeps the name it was uploaded with, so a download such as "Groww Ledger (01 Apr, 2025 - 31 Mar,
+# 2026).pdf" works as it is, in any script. A name must start with a letter or digit and may not hold a
+# character some systems do not allow in file names, so it can never point outside the case's folder.
+_SAFE_NAME = re.compile(r'[^\W_][^/\\:*?"<>|\x00-\x1f\x7f]{0,150}')
+_NAME_RULE = 'must start with a letter or digit and may not contain / \\ : * ? " < > or |'
 
 
 class NotFound(LookupError):
@@ -110,7 +114,7 @@ class Store:
         for raw_name, blob in items:
             name = Path(raw_name).name
             if not _SAFE_NAME.fullmatch(name) or name == "case.json":
-                raise Conflict(f"{name!r} is not a plain file name")
+                raise Conflict(f"{name!r} cannot be kept under that name: a file name {_NAME_RULE}; rename the file")
             if name in taken:
                 raise Conflict(f"{name} is already this case's reference file; rename one of them")
             sha = hashlib.sha256(blob).hexdigest()
@@ -144,7 +148,7 @@ class Store:
         case = self.load_case(case_id)
         name = Path(raw_name).name
         if not _SAFE_NAME.fullmatch(name) or name == "case.json":
-            raise Conflict(f"{name!r} is not a plain file name")
+            raise Conflict(f"{name!r} cannot be kept under that name: a file name {_NAME_RULE}; rename the file")
         if name in {document["name"] for document in case["documents"]}:
             raise Conflict(f"{name} is already one of this case's documents; rename one of them")
         if any(reference["name"] == name for other, reference in case["references"].items() if other != kind):

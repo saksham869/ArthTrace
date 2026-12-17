@@ -4,6 +4,7 @@ import io
 import sys
 import zipfile
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -35,10 +36,10 @@ def upload(client, case_id: str, *files: tuple[str, bytes]):
     return client.post(f"/cases/{case_id}/documents", files=sent)
 
 
-def run_ledger(client, blob: bytes = ledger_samples.LEDGER, case_ref: str = CASE["case_ref"]) -> dict:
+def run_ledger(client, blob: bytes = ledger_samples.LEDGER, case_ref: str = CASE["case_ref"], name: str = "ledger.pdf"):
     case_id = client.post("/cases", json=dict(CASE, case_ref=case_ref)).json()["id"]
     assert client.post(f"/cases/{case_id}/consent", json=ledger_samples.CASE["consent"]).status_code == 200
-    assert upload(client, case_id, ("ledger.pdf", blob)).status_code == 200
+    assert upload(client, case_id, (name, blob)).status_code == 200
     response = client.post(f"/cases/{case_id}/runs")
     assert response.status_code == 200, response.text
     return response.json()
@@ -138,3 +139,22 @@ def test_the_evidence_pack_carries_the_ledger(client):
     assert response.status_code == 200
     names = zipfile.ZipFile(io.BytesIO(response.content)).namelist()
     assert {"working_paper.xlsx", "manifest.json", "ledger.json", "manifest.sha256"} <= set(names)
+
+
+@pytest.mark.parametrize("name", ["Groww Ledger (01 Apr, 2025 - 31 Mar, 2026).pdf", "P&L ledger [copy].pdf", "खाता.pdf"])
+def test_a_download_keeps_the_name_it_came_with(client, name):
+    run = run_ledger(client, name=name)
+    figure = client.get(f"/values/{run['id']}~ledger.deposit/evidence").json()
+    entry = client.get(f"/values/{figure['next'][0]}/evidence").json()
+    assert entry["entry"]["source"]["file"] == name
+    taken_out = client.delete(f"/cases/{run['case_id']}/documents/{quote(name, safe='')}")  # as the screens send it
+    assert taken_out.status_code == 200 and taken_out.json()["documents"] == []
+
+
+@pytest.mark.parametrize("name", [".ledger.pdf", "_ledger.pdf", "ledger:2025.pdf", "ledger?.pdf", "ledger|2025.pdf"])
+def test_a_name_that_is_not_safe_on_every_system_is_refused_and_nothing_is_added(client, name):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    refused = upload(client, case_id, (name, ledger_samples.LEDGER))
+    assert refused.status_code == 409
+    assert "cannot be kept under that name" in refused.json()["detail"] and "rename the file" in refused.json()["detail"]
+    assert client.get(f"/cases/{case_id}").json()["documents"] == []

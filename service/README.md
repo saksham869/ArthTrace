@@ -15,7 +15,7 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 | `GET /workflows` | The workflows this engine runs: what each reads, and the reference data it needs |
 | `POST /cases` | Create a case for a client reference, year and `workflow` (default `itr3_fno`), marked `real` or `synthetic` |
 | `POST /cases/{id}/consent` | Record consent; runs are refused without it |
-| `POST /cases/{id}/documents` | Upload files; a file the case's workflow cannot read, or the same file twice, is refused, with each reader's reason. A password-protected PDF comes with a `password` field: the service keeps an unlocked copy and the locked file's hash, and never stores the password |
+| `POST /cases/{id}/documents` | Upload files; each keeps the name it came with, commas and all. A file the case's workflow cannot read, the same file twice, or a name some systems do not allow (one starting with a dot, or holding / \ : * ? " < > \|) is refused, with the reason. A password-protected PDF comes with a `password` field: the service keeps an unlocked copy and the locked file's hash, and never stores the password |
 | `PUT /cases/{id}/references/{kind}` | Upload the case's reference file of that kind, such as `sbi.tt_buying_rates`; it is read before it is kept, and replaces any earlier one |
 | `DELETE /cases/{id}/references/{kind}` | Take it out again |
 | `POST /cases/{id}/runs` | Run the engine; returns counts, figures and the formula check |
