@@ -2,9 +2,10 @@
 
 It reads ArthTrace's dividend schedule (a CSV) or a dividend statement PDF in a made-up sample
 layout, and, as reference data, a file of SBI's TT buying rates. It converts each dividend under
-FX-SBI-TT, totals the rupee income by source country (FSI-DIVIDENDS), and writes dividends.json and
-a working paper. A dividend read from a PDF keeps its page and line. A dividend given in two files is
-counted once (FSI-DUP, exception E4). Built in steps 4 and 5 of the shared-engine plan to
+FX-SBI-TT, totals the rupee income by source country (FSI-DIVIDENDS), works out the credit for the
+tax withheld abroad (FTC, with the CA's inputs: the rate of Indian tax and each treaty rate), and
+writes dividends.json and a working paper. A dividend read from a PDF keeps its page and line. A
+dividend given in two files is counted once (FSI-DUP, exception E4). Built in steps 4 and 5 of the shared-engine plan to
 test whether a second module reuses the kernel: the kernel gained reference data in runs and the
 shared workbook writer for it, and nothing else.
 """
@@ -18,7 +19,7 @@ from arth_engine.model import CaseInput, RunResult
 from arth_engine.outputs import write_json
 from arth_engine.workflow import Computation, WorkflowPack
 
-from .foreign_income import compute, duplicates, workbook
+from .foreign_income import compute, credit, duplicates, workbook
 from .foreign_income.adapters.dividend_schedule import DividendSchedule
 from .foreign_income.adapters.sample_statement import SampleDividendStatement
 from .foreign_income.model import Dividend
@@ -28,17 +29,22 @@ RATES = SbiTtRates.kind
 
 
 def compute_dividends(dividends: tuple[Dividend, ...], case: CaseInput, references: dict[str, Any]) -> Computation:
-    """Stage 6: each dividend in rupees at SBI's rate, and the totals by source country."""
-    income = compute.run(dividends, case.tax_year, references[RATES])
+    """Stage 6: each dividend in rupees at SBI's rate, the totals by source country, and the credit for
+    the tax withheld abroad (E14 where it is above the treaty rate or waits for the CA's inputs)."""
+    income = compute.run(dividends, case.tax_year, references[RATES], dict(case.ca_inputs))
     earlier = income.totals["dividends"]["rates_from_an_earlier_date"]
+    credit = income.credit.totals
+    waits = f", waiting for {', '.join(credit['waiting_for'])}" if credit["waiting_for"] else ""
     return Computation(
         result=income,
-        groups={"conversions": income.conversions},
+        groups={"conversions": income.conversions, "tax_conversions": income.credit.conversions},
         totals=income.totals,
         rules=income.rules,
+        findings=income.credit.findings,
         note=(
             f"{len(income.lines)} dividends converted at SBI TT buying rates; "
-            f"{earlier} used the last rate before their date"
+            f"{earlier} used the last rate before their date; "
+            f"foreign tax credit on {credit['dividends']} with tax withheld{waits}"
         ),
     )
 
@@ -63,6 +69,12 @@ def export(result: RunResult, case: CaseInput, out: Path) -> formula_check.Formu
                 for dividend, conversion in income.lines
             ],
             "conversions": [conversion.to_canonical() for conversion in income.conversions],
+            "foreign_tax": {
+                "note": "Each dividend with tax withheld abroad: its tax in rupees under FTC, the treaty's limit and "
+                "what is creditable. The figures by country are under totals.",
+                "lines": [line.to_canonical() for line in income.credit.lines],
+                "conversions": [conversion.to_canonical() for conversion in income.credit.conversions],
+            },
         },
     )
     paper = out / "working_paper.xlsx"
@@ -71,7 +83,7 @@ def export(result: RunResult, case: CaseInput, out: Path) -> formula_check.Formu
 
 FSI_DIVIDENDS = WorkflowPack(
     id="fsi_dividends",
-    version="0.1.0",
+    version="0.2.0",
     purpose="tax_working_paper",
     inputs=("foreign.dividends",),
     required=("foreign.dividends",),
@@ -81,6 +93,7 @@ FSI_DIVIDENDS = WorkflowPack(
     compute=compute_dividends,
     export=export,
     references=(SbiTtRates(),),
+    ca_inputs=credit.CA_INPUTS,
     classify_note="dividends from companies abroad as income from other sources, by source country (Schedule FSI)",
     title="Schedule FSI: dividends received from abroad",
     reads=(

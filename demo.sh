@@ -14,7 +14,7 @@ npm run build
 echo "Open http://localhost:3000"
 echo "  F&O: upload testpack/out/seeded/tradebook-EQ-2025-26.csv and tradebook-FO-2025-26.csv"
 echo "  Dividends: choose Schedule FSI; upload testpack/out/pdf/statement.pdf (or statement-locked.pdf with the password 1234)"
-echo "  and the rate file testpack/out/fsi/sbi-tt-rates.csv"
+echo "  and the rate file testpack/out/fsi/sbi-tt-rates.csv; for the foreign tax credit, give 31.2 and 25 on the run page"
 echo "  Funds ledger: choose Funds ledger; upload testpack/out/ledger/ledger.pdf (ledger-broken.pdf in a second case breaks)"
 echo "  Ledger against the bank: upload testpack/out/bank/ledger.pdf and bank.csv (bank-problems.csv in a second case)"
 npm start

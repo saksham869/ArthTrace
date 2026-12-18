@@ -1,16 +1,18 @@
 """The manifest: one canonical JSON document whose SHA-256 is the run's fingerprint.
 
 It holds the engine identity, each check's and rule's version, each input document's SHA-256, kind
-and layout, each reference file's kind and SHA-256, the CA's decisions, digests of every record and
-computed value, the findings, and the computed totals (Engine Spec, manifest). It holds no file names and no times, so the same files,
-rules, engine and decisions give the same hash on any machine, from any folder.
+and layout, each reference file's kind and SHA-256, the CA's inputs and decisions, digests of every
+record and computed value, the findings, and the computed totals (Engine Spec, manifest). It holds
+no file names and no times, so the same files, rules, engine, inputs and decisions give the same
+hash on any machine, from any folder.
 
 The record groups and computed totals come from the pack: its mapped records under the pack's own
 name for them (trades, for ITR-3 F&O), then whatever groups its matching and its computation hand
 back, such as the links between ledger entries and bank lines.
 
 Format 0.3 adds the reference files (step 4 of the shared-engine plan): a run that read a different
-rate file has a different hash, even where the figures come out the same.
+rate file has a different hash, even where the figures come out the same. Format 0.4 adds the CA's
+inputs, such as the rate of Indian tax for a foreign tax credit: a changed input gives a new run.
 """
 from __future__ import annotations
 
@@ -22,7 +24,7 @@ from .model import CaseInput, Document, Finding, RawRow, ReferenceFile
 from .version import engine_identity
 from .workflow import Computation, Matching, WorkflowPack
 
-FORMAT = "arthtrace.manifest/0.3"
+FORMAT = "arthtrace.manifest/0.4"
 
 
 def _digest_of(records) -> dict[str, Any]:
@@ -67,6 +69,7 @@ def build(
         "records": _record_groups(pack, raw_rows, records, computation, matching),
         "computed": computation.totals,
         "findings": sorted((finding.to_canonical() for finding in findings), key=lambda item: item["id"]),
+        "ca_inputs": dict(case.ca_inputs),  # figures only the CA can give, which count as inputs
         "decisions": sorted(  # the CA's review decisions, which count as inputs
             (decision.to_canonical() for decision in case.decisions), key=lambda item: item["exception_id"]
         ),

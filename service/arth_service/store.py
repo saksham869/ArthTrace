@@ -86,6 +86,7 @@ class Store:
             "consent": None,
             "documents": [],
             "references": {},
+            "ca_inputs": {},
             "decisions": [],
             "runs": [],
         }
@@ -96,6 +97,7 @@ class Store:
         case = _read(self.case_folder(case_id) / "case.json")
         case.setdefault("workflow", DEFAULT_WORKFLOW)  # cases made before workflows were chosen
         case.setdefault("references", {})
+        case.setdefault("ca_inputs", {})  # cases made before the CA could give inputs
         return case
 
     def save_case(self, case: dict) -> None:

@@ -140,7 +140,7 @@ def test_clean_pack_leaves_nothing_open_and_no_sale_without_a_purchase(packs):
 
 def test_manifest_carries_the_rules_and_the_totals(packs):
     manifest = run_case(packs / "clean").manifest
-    assert manifest["format"] == "arthtrace.manifest/0.3"
+    assert manifest["format"] == "arthtrace.manifest/0.4"
     assert manifest["references"] == []  # this workflow reads no reference data
     assert [rule["id"] for rule in manifest["rules"]] == ["PNL-FIFO", "TURNOVER-ICAI"]
     assert all(len(rule["params_sha256"]) == 64 and rule["ca_confirmed"] is False for rule in manifest["rules"])

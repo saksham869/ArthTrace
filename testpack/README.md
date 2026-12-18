@@ -2,7 +2,7 @@
 
 `make_pack.py` writes Zerodha-style tradebooks for one made-up client year, FY 2025-26, on real NSE market data. The output is byte-for-byte the same on every machine.
 
-`fsi_samples.py` holds made-up files for the dividend workflow (Schedule FSI): a dividend schedule, SBI rates and a case. `python3 testpack/fsi_samples.py` writes them to `out/fsi`.
+`fsi_samples.py` holds made-up files for the dividend workflow (Schedule FSI): a dividend schedule, SBI rates and a case, with the CA inputs for the foreign tax credit (31.2% Indian tax, the US treaty's 25%). `python3 testpack/fsi_samples.py` writes them to `out/fsi`.
 
 `pdf_samples.py` writes made-up PDFs byte by byte, with no PDF library, so they are the same on every machine: a two-page dividend statement from Example Global Brokerage (an invented platform) holding the same three dividends, the same statement locked with the password 1234, a scan with no text, a page in an unknown layout, and a statement whose totals do not add up. `python3 testpack/pdf_samples.py` writes them to `out/pdf`. No real company issued them.
 

@@ -8,6 +8,7 @@ when a pack needs one.
 """
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 from . import manifest as manifest_module
@@ -16,7 +17,7 @@ from .errors import CaseFileError, ConsentMissing, DuplicateDocument, InputNotUs
 from .kernel.ids import document_id, short
 from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, RunResult, excluded_record_ids, latest_decisions
 from .ports import Ports
-from .workflow import WorkflowPack
+from .workflow import WorkflowPack, check_ca_inputs
 
 STAGES = ("intake", "parse", "standardise", "validate", "match", "compute", "classify", "review", "export")
 
@@ -67,8 +68,9 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     """Pure: same case, pack, rule versions and engine version give the same result."""
     stages: list[tuple[str, str]] = []
 
-    # 1. Intake: consent first, then every document hashed. The same file twice is refused.
+    # 1. Intake: consent first, then the CA's inputs, then every document hashed. The same file twice is refused.
     _consent_gate(case, pack)
+    case = replace(case, ca_inputs=check_ca_inputs(pack, case.ca_inputs, f"case {case.case_ref}"))
     received: list[tuple[str, bytes, str]] = []
     seen: dict[str, str] = {}
     for ref in case.documents:
@@ -80,7 +82,8 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         received.append((ref, blob, sha))
     reference_files, references = _read_references(case, pack, ports)
     hashed = f"{len(received)} documents" + (f" and {len(reference_files)} reference files" if reference_files else "")
-    stages.append(("intake", f"consent checked; {hashed} hashed"))
+    given = f"; {len(case.ca_inputs)} CA inputs recorded" if case.ca_inputs else ""
+    stages.append(("intake", f"consent checked; {hashed} hashed{given}"))
 
     # 2. Parse: each file detected by its contents and read as raw rows, untouched.
     documents: list[Document] = []

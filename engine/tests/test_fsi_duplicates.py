@@ -83,7 +83,7 @@ def test_two_identical_lines_in_one_file_both_count_until_a_ca_confirms(tmp_path
 def test_the_file_listing_a_dividend_most_often_is_counted(tmp_path):
     twice = (HEADER + SEPTEMBER + "".join(LINES)).encode("utf-8")
     result = run_case(make_case(tmp_path / "case", {"statement.pdf": pdf_samples.STATEMENT, "dividends.csv": twice}))
-    september = next(finding for finding in result.findings if finding.detail["pay_date"] == "2025-09-15")
+    september = next(item for item in result.findings if item.code == "E4" and item.detail["pay_date"] == "2025-09-15")
     assert len(september.detail["counted"]) == 2 and len(september.detail["excluded"]) == 1
     assert "counted 2 times, as the file listing it most often has it" in september.detail["what"]
     assert totals(result)["US"] == "16461.18"
@@ -93,7 +93,7 @@ def test_copies_that_disagree_on_tax_withheld_are_high_severity(tmp_path):
     changed = fsi_samples.DIVIDENDS.replace(b"USD,40.00,10.00", b"USD,40.00,12.00")
     files = {"dividends.csv": changed, "statement.pdf": pdf_samples.STATEMENT}
     result = run_case(make_case(tmp_path / "case", files))
-    september = next(finding for finding in result.findings if finding.detail["pay_date"] == "2025-09-15")
+    september = next(item for item in result.findings if item.code == "E4" and item.detail["pay_date"] == "2025-09-15")
     assert september.severity == "high" and "disagree on the source country or the tax withheld" in september.detail["what"]
     counted = next(dividend for dividend in result.records if dividend.id in september.detail["counted"])
     assert counted.tax_withheld.amount == Decimal("12.00")  # the schedule, given first, is the copy counted
@@ -103,7 +103,7 @@ def test_the_working_paper_and_the_command_line_show_every_copy(tmp_path, capsys
     files = {"dividends.csv": fsi_samples.DIVIDENDS, "statement.pdf": pdf_samples.STATEMENT}
     folder = make_case(tmp_path / "case", files)
     first = run_case(folder)
-    september = next(finding for finding in first.findings if finding.detail["pay_date"] == "2025-09-15")
+    september = next(item for item in first.findings if item.code == "E4" and item.detail["pay_date"] == "2025-09-15")
     decision = {"exception_id": september.id, "decision": "accepted", "note": "same payment", "reviewer_ref": "CA-1"}
     folder = make_case(tmp_path / "case", files, decisions=[decision])
     result = run_case(folder)

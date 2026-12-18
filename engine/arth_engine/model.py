@@ -60,6 +60,7 @@ class CaseInput:
     documents: tuple[str, ...]  # references the document reader can fetch
     decisions: tuple[Decision, ...] = ()
     references: tuple[tuple[str, str], ...] = ()  # (kind, file) for reference data such as a rate file
+    ca_inputs: tuple[tuple[str, str], ...] = ()  # (name, value), sorted: figures only the CA can give, such as a tax rate
 
 
 @dataclass(frozen=True)

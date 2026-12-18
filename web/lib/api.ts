@@ -6,6 +6,9 @@ export const DIVIDENDS = "fsi_dividends";
 export const LEDGER = "funds_ledger";
 export const RECON = "ledger_bank";
 
+// A figure only the CA can give a workflow, such as the rate of Indian tax for the foreign tax credit.
+export type CaInputSpec = { name: string; pattern: string; label: string; help: string; unit: string };
+
 export type Workflow = {
   id: string;
   version: string;
@@ -13,13 +16,14 @@ export type Workflow = {
   reads: string;
   inputs: string[];
   references: string[];
+  ca_inputs?: CaInputSpec[];
 };
 
 export type Figure = {
   id: string;
   field: string;
   label: string;
-  amount: string;
+  amount: string; // a foreign tax credit that waits for the CA's inputs has none (null)
   entries?: number | null; // a funds ledger figure: how many entries it adds up, where it adds any
   rule: string;
   awaiting_ca_confirmation: boolean;
@@ -49,6 +53,36 @@ export type Run = {
   formula_check: { status: string; checked: number; problems: string[] };
   decisions: { exception_id: string; decision: string; note: string; reviewer_ref: string }[];
   statement?: Statement; // funds ledger runs only
+  ca_inputs?: Record<string, string>; // the CA's inputs this run recorded
+  foreign_tax?: ForeignTax; // dividend runs: the credit for tax withheld abroad
+};
+
+// The foreign tax credit for one country, or for all of them: null where it waits for a CA input.
+export type CountryCredit = {
+  dividends: number;
+  income_inr: string;
+  foreign_tax_inr: string;
+  treaty_rate?: string | null;
+  creditable_inr: string | null;
+  above_treaty_inr: string | null;
+  indian_tax_inr: string | null;
+  credit_inr: string | null;
+};
+
+export type CreditStatement = {
+  form: string;
+  law: string;
+  due: string;
+  accountant_threshold: string | null;
+  accountant_needed_for_these: boolean | null;
+};
+
+export type ForeignTax = CountryCredit & {
+  indian_tax_rate: string | null;
+  by_country: Record<string, CountryCredit>;
+  waiting_for: string[];
+  rates_from_an_earlier_date: number;
+  statement: CreditStatement;
 };
 
 export type Leg = { trade: string; date: string; price: string };
@@ -123,6 +157,39 @@ export type ConversionEvidence = {
   conversion: Conversion;
   dividend: { record: Record<string, unknown>; source: Source };
   rate: { file: string; row: number; date: string; value: string };
+};
+
+// One dividend's tax as a credit's evidence lists it: converted under FTC, and capped at the treaty rate.
+export type CreditLine = {
+  country: string;
+  pay_date: string;
+  currency: string;
+  gross: string;
+  withheld: string;
+  treaty_rate: string | null;
+  allowed: string | null;
+  creditable: string | null;
+  income_rupees: string;
+  rupees: string;
+  creditable_rupees: string | null;
+  conversion: Omit<Conversion, "rupees" | "dividend">;
+  dividend: Conversion["dividend"];
+};
+
+export type CreditEvidence = {
+  value: { id: string; field: string; label: string; amount: string | null };
+  rules: Rule[];
+  awaiting_ca_confirmation: boolean;
+  figures: CountryCredit;
+  indian_tax_rate: string | null;
+  waiting_for: string[];
+  statement: CreditStatement;
+  lines: CreditLine[];
+  next: string[];
+};
+
+export type TaxEvidence = ConversionEvidence & {
+  treaty: { treaty_rate: string | null; allowed: string | null; creditable: string | null; creditable_rupees: string | null };
 };
 
 // One funds ledger entry as a figure's evidence lists it: the balance printed after it, and the balance
@@ -237,6 +304,7 @@ export type CaseRecord = {
   workflow: string;
   documents: StoredFile[];
   references: Record<string, StoredFile>;
+  ca_inputs?: Record<string, string>; // what the CA has given; the next run records it
 };
 
 export async function call<T>(path: string, init?: RequestInit): Promise<T> {

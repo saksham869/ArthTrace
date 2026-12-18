@@ -12,12 +12,13 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 
 | Call | Does |
 |---|---|
-| `GET /workflows` | The workflows this engine runs: what each reads, and the reference data it needs |
+| `GET /workflows` | The workflows this engine runs: what each reads, the reference data it needs and the CA inputs it takes |
 | `POST /cases` | Create a case for a client reference, year and `workflow` (default `itr3_fno`), marked `real` or `synthetic` |
 | `POST /cases/{id}/consent` | Record consent; runs are refused without it |
 | `POST /cases/{id}/documents` | Upload files; each keeps the name it came with, commas and all. A file the case's workflow cannot read, the same file twice, or a name some systems do not allow (one starting with a dot, or holding / \ : * ? " < > \|) is refused, with the reason. A password-protected PDF comes with a `password` field: the service keeps an unlocked copy and the locked file's hash, and never stores the password |
 | `PUT /cases/{id}/references/{kind}` | Upload the case's reference file of that kind, such as `sbi.tt_buying_rates`; it is read before it is kept, and replaces any earlier one |
 | `DELETE /cases/{id}/references/{kind}` | Take it out again |
+| `PUT /cases/{id}/ca_inputs` | The CA's inputs the case's workflow takes, such as `{"ca_inputs": {"indian_tax_rate": "31.2", "treaty_rate.US": "25"}}` for the foreign tax credit. Checked as a run checks them, and they replace any earlier ones; `GET /workflows` lists what each workflow takes. A run records them in its manifest |
 | `POST /cases/{id}/runs` | Run the engine; returns counts, figures and the formula check |
 | `GET /runs/{id}` | The same summary for a finished run |
 | `GET /runs/{id}/exceptions` | The exception list, each open or decided, with the records it sets aside in this run (`set_aside`) |
@@ -48,10 +49,13 @@ curl -s -X POST localhost:8000/cases -H 'content-type: application/json' -d '{"f
 curl -s -X POST localhost:8000/cases/0ce8b3b371eb48a7/consent -H 'content-type: application/json' -d '{"notice_version":"synthetic-v1","purposes":["tax_working_paper"],"data_categories":["foreign_income_statements"],"given_at":"2026-12-17T10:00:00+05:30","channel":"synthetic test case"}'
 curl -s -X POST localhost:8000/cases/0ce8b3b371eb48a7/documents -F files=@testpack/out/fsi/dividends.csv
 curl -s -X PUT localhost:8000/cases/0ce8b3b371eb48a7/references/sbi.tt_buying_rates -F file=@testpack/out/fsi/sbi-tt-rates.csv
+curl -s -X PUT localhost:8000/cases/0ce8b3b371eb48a7/ca_inputs -H 'content-type: application/json' -d '{"ca_inputs":{"indian_tax_rate":"31.2","treaty_rate.US":"25"}}'
 curl -s -X POST localhost:8000/cases/0ce8b3b371eb48a7/runs
 ```
 
 The run's figures are the rupee dividends by source country (US 13,261.18, GB 8,420.00, total 21,681.18). Each figure's evidence lists its conversions, and each conversion leads to its row in the dividend schedule and its row in the rate file.
+
+The run also holds the credit for the US tax (the UK withheld none) under `foreign_tax`: 3,315.09 of foreign tax, all within the treaty's 25%, against Indian tax of 4,137.49 at 31.2%, so a credit of 3,315.09, claimed in Form 67 by 31 March 2027. The figure `foreign_tax.country.US` leads to each dividend's tax, and each tax to its statement row, its SBI rate (for the last day of the month before it was withheld) and the treaty's limit. Run it before the `ca_inputs` call and the credit waits, with two E14 exceptions that name the inputs to give.
 
 The same dividends also come as a PDF statement in a made-up layout. In a case of its own, so nothing is counted twice:
 

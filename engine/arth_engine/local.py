@@ -116,6 +116,20 @@ def parse_references(raw, where: str) -> tuple[tuple[str, str], ...]:
     return tuple(sorted((kind.strip(), name.strip()) for kind, name in raw.items()))
 
 
+def parse_ca_inputs(raw, where: str) -> tuple[tuple[str, str], ...]:
+    """ca_inputs in case.json: figures only the CA can give, each a name and a value in a string, such
+    as {"indian_tax_rate": "31.2"}. The workflow checks each name and value when it runs."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, dict) or not all(
+        isinstance(name, str) and name.strip() and isinstance(value, str) for name, value in raw.items()
+    ):
+        raise CaseFileError(
+            f'{where}: ca_inputs must map each name to its value in a string, such as {{"indian_tax_rate": "31.2"}}'
+        )
+    return tuple(sorted((name.strip(), value.strip()) for name, value in raw.items()))
+
+
 def load_case(case_dir: Path) -> CaseInput:
     path = case_dir / "case.json"
     if not path.is_file():
@@ -158,4 +172,5 @@ def load_case(case_dir: Path) -> CaseInput:
         documents=tuple(documents),
         decisions=parse_decisions(data.get("decisions"), str(path)),
         references=references,
+        ca_inputs=parse_ca_inputs(data.get("ca_inputs"), str(path)),
     )

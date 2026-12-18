@@ -46,10 +46,12 @@ def put_rates(client, case_id: str, name: str = fsi_samples.RATES_FILE, blob: by
 
 
 def ready_case(client) -> str:
+    """A dividend case with consent, the schedule, SBI's rates and the CA's inputs for the credit."""
     case_id = client.post("/cases", json=CASE).json()["id"]
     assert client.post(f"/cases/{case_id}/consent", json=fsi_samples.CONSENT).status_code == 200
     assert add_dividends(client, case_id).status_code == 200
     assert put_rates(client, case_id).status_code == 200
+    assert client.put(f"/cases/{case_id}/ca_inputs", json={"ca_inputs": fsi_samples.CA_INPUTS}).status_code == 200
     return case_id
 
 
@@ -90,6 +92,8 @@ def test_a_dividend_run_reports_its_figures_by_country(client):
         "dividends.gross_inr": "21681.18",
         "dividends.country.GB": "8420.00",
         "dividends.country.US": "13261.18",
+        "foreign_tax.country.US": "3315.09",
+        "foreign_tax.credit_inr": "3315.09",
     }
     assert all(figure["awaiting_ca_confirmation"] for figure in run["figures"])
     assert run["references"] == [{"kind": "sbi.tt_buying_rates", "sha256": hashlib.sha256(fsi_samples.RATES).hexdigest()}]
@@ -168,7 +172,7 @@ def test_a_pdf_statement_runs_like_the_schedule_and_its_evidence_names_page_and_
     assert added.status_code == 200
     assert put_rates(client, case_id).status_code == 200
     run = client.post(f"/cases/{case_id}/runs").json()
-    figures = {figure["field"]: figure["amount"] for figure in run["figures"]}
+    figures = {figure["field"]: figure["amount"] for figure in run["figures"] if figure["field"].startswith("dividends.")}
     assert figures == {
         "dividends.gross_inr": "21681.18",
         "dividends.country.GB": "8420.00",
@@ -245,7 +249,7 @@ def test_rejecting_a_duplicate_counts_both_copies_in_the_next_run(client):
     client.post(f"/cases/{case_id}/documents", files=statement)
     run = client.post(f"/cases/{case_id}/runs").json()
     listed = client.get(f"/runs/{run['id']}/exceptions").json()["exceptions"]
-    september = next(item for item in listed if item["detail"]["pay_date"] == "2025-09-15")
+    september = next(item for item in listed if item["code"] == "E4" and item["detail"]["pay_date"] == "2025-09-15")
     assert len(september["set_aside"]) == 1
     decision = {"decision": "rejected", "note": "two separate payments", "reviewer_ref": "CA-1"}
     after = client.post(f"/exceptions/{september['id']}/decisions", json=decision).json()["run"]

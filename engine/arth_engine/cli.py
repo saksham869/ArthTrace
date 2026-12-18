@@ -94,6 +94,29 @@ def _print_dividends(result: RunResult) -> None:
     print(f"  Total: {totals['count']} dividends, {_rupees(totals['gross_inr'])}")
     if totals["rates_from_an_earlier_date"]:
         print(f"  {totals['rates_from_an_earlier_date']} used the last SBI rate before their date (none published for it)")
+    credit = result.computed.totals["foreign_tax"]
+    statement = credit["statement"]
+    print(f"Foreign tax credit under {statement['law']}, claimed in {statement['form']}")
+    if not credit["dividends"]:
+        print("  No tax was withheld abroad on these dividends")
+        return
+    for country, figures in credit["by_country"].items():
+        line = (
+            f"  {country}: tax withheld on {figures['dividends']} dividend{'s' if figures['dividends'] != 1 else ''}, "
+            f"{_rupees(figures['foreign_tax_inr'])} on income of {_rupees(figures['income_inr'])}"
+        )
+        if figures["creditable_inr"] is not None:
+            line += f"; within the treaty's {figures['treaty_rate']}%: {_rupees(figures['creditable_inr'])}"
+        if figures["indian_tax_inr"] is not None:
+            line += f"; Indian tax at {credit['indian_tax_rate']}%: {_rupees(figures['indian_tax_inr'])}"
+        if figures["credit_inr"] is not None:
+            line += f"; credit {_rupees(figures['credit_inr'])}"
+        print(line)
+    if credit["waiting_for"]:
+        print(f"  The credit waits for the CA's inputs: {', '.join(credit['waiting_for'])} (ca_inputs in case.json)")
+    else:
+        due = f"{statement['form']} is due by {statement['due']} if the return is filed on time"
+        print(f"  Credit: {_rupees(credit['credit_inr'])}; {due}")
 
 
 def _print_ledger(result: RunResult) -> None:
@@ -162,6 +185,9 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         print(f"  {document.name:<{width}}  {document.layout}  {rows:>4} rows  sha256 {short(document.sha256)}")
     for file in result.references:
         print(f"  {file.name}  reference data: {file.kind}  sha256 {short(file.sha256)}")
+    given = result.manifest.get("ca_inputs", {})
+    if given:
+        print("CA inputs: " + ", ".join(f"{name} {value}" for name, value in sorted(given.items())))
     print(f"{result.pack.record_group.replace('_', ' ').capitalize()}: {len(result.records)}, each tied to its source row")
     print(f"Findings: {len(result.findings)}")
     latest = latest_decisions(result.decisions)

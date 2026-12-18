@@ -59,13 +59,13 @@ def test_dividends_are_converted_at_sbi_rates_and_totalled_by_country(tmp_path):
         "US": {"count": 2, "gross_inr": Decimal("13261.18")},
     }
     assert (totals["count"], totals["gross_inr"], totals["rates_from_an_earlier_date"]) == (3, Decimal("21681.18"), 2)
-    assert [rule["id"] for rule in result.manifest["rules"]] == ["FSI-DIVIDENDS", "FX-SBI-TT"]
+    assert [rule["id"] for rule in result.manifest["rules"]] == ["FSI-DIVIDENDS", "FTC", "FX-SBI-TT"]
     assert all(rule["ca_confirmed"] is False for rule in result.manifest["rules"])
 
 
 def test_the_manifest_names_the_rate_file_by_its_hash(tmp_path):
     result = run_fsi(make_case(tmp_path / "case"))
-    assert result.manifest["format"] == "arthtrace.manifest/0.3"
+    assert result.manifest["format"] == "arthtrace.manifest/0.4"
     assert result.manifest["references"] == [{"kind": "sbi.tt_buying_rates", "sha256": document_id(RATES)}]
     assert result.manifest["records"]["conversions"]["count"] == 3
 
@@ -101,6 +101,11 @@ def test_reference_data_is_required_and_must_be_the_kind_the_workflow_reads(tmp_
 
 def test_the_f_and_o_workflow_refuses_a_rate_file_it_does_not_use(tmp_path):
     with pytest.raises(InputNotUsed):
+        run(load_case(make_case(tmp_path / "case", ca_inputs=None)), ITR3_FNO, local_ports(tmp_path / "case"))
+
+
+def test_the_f_and_o_workflow_refuses_ca_inputs_it_does_not_take(tmp_path):
+    with pytest.raises(CaseFileError, match="'indian_tax_rate' is not a CA input the itr3_fno workflow takes"):
         run(load_case(make_case(tmp_path / "case")), ITR3_FNO, local_ports(tmp_path / "case"))
 
 
@@ -152,7 +157,9 @@ def test_the_working_paper_recalculates_to_the_engines_figures(tmp_path):
     expected = "passed" if formula_check.find_libreoffice() else "skipped"
     assert checked.status == expected, checked.problems
     if expected == "passed":
-        assert checked.checked == 6  # three dividends, two countries and the total
+        # FSI: three dividends, two countries and the total (6). The credit: the two dividends with tax
+        # withheld (its rupees, income, treaty limit and creditable rupees: 8), the US (5) and the total (6).
+        assert checked.checked == 25
     written = sorted(path.name for path in (tmp_path / "out").iterdir())
     assert written == [
         "dividends.json", "dividends.jsonl", "documents.json", "findings.json", "manifest.json",

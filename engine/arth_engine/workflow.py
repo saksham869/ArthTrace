@@ -1,20 +1,23 @@
 """What a workflow pack gives the kernel.
 
 The kernel runs the nine stages and keeps the evidence: intake and consent, raw rows, findings,
-reviewer decisions and the manifest. Everything that depends on the domain comes from the pack:
-the adapters that read its files, the reference data it needs (such as SBI's rates), the checks that
-raise its findings, how its records pair up across sources (matching, with the kernel's matcher),
-the rules that compute its figures, and the files it writes for people. The
+the CA's inputs and decisions, and the manifest. Everything that depends on the domain comes from the
+pack: the adapters that read its files, the reference data it needs (such as SBI's rates), the
+figures only a CA can give it (CA inputs, such as a rate of tax), the checks that raise its findings,
+how its records pair up across sources (matching, with the kernel's matcher), the rules that compute
+its figures, and the files it writes for people. The
 kernel never imports a pack; the caller picks one and hands it to run(). tests/test_architecture.py
 holds the kernel to that.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+import re
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from .errors import CaseFileError
 from .model import CaseInput, Finding, RawRow
 
 if TYPE_CHECKING:
@@ -42,6 +45,38 @@ class ReferenceReader(Protocol):
     kind: str
 
     def read(self, blob: bytes, name: str) -> Any: ...
+
+
+@dataclass(frozen=True)
+class CaInput:
+    """A figure only the CA can give a workflow, such as the rate of Indian tax on foreign income: the
+    engine computes, the CA decides. The pack reads it in its computation; the kernel checks its name
+    and value before a run, and records it in the manifest, as it records the CA's decisions."""
+
+    name: str  # its name, or a family of names such as "treaty_rate.<country>", for people
+    pattern: str  # the names it covers, as a regular expression, such as r"treaty_rate\.[A-Z]{2}"
+    label: str  # what it is, for people
+    help: str  # what the workflow does with it, and what the CA decides in giving it
+    check: Callable[[str], str]  # why a value is refused, or "" when it is fine
+    unit: str = ""  # such as "%"
+
+
+def check_ca_inputs(pack: WorkflowPack, given: Iterable[tuple[str, str]], where: str) -> tuple[tuple[str, str], ...]:
+    """The CA inputs as a run records them, sorted by name: each one named and valued as the pack
+    declares, or the run is refused before it starts."""
+    checked: dict[str, str] = {}
+    for name, value in given:
+        spec = next((item for item in pack.ca_inputs if re.fullmatch(item.pattern, name)), None)
+        if spec is None:
+            takes = ", ".join(item.name for item in pack.ca_inputs) or "none"
+            raise CaseFileError(f"{where}: {name!r} is not a CA input the {pack.id} workflow takes (it takes {takes})")
+        if name in checked:
+            raise CaseFileError(f"{where}: the CA input {name} is given twice")
+        refused = spec.check(value)
+        if refused:
+            raise CaseFileError(f"{where}: the CA input {name} is {value!r}: {refused}")
+        checked[name] = value
+    return tuple(sorted(checked.items()))
 
 
 class Check(Protocol):
@@ -89,6 +124,7 @@ class WorkflowPack:
     compute: Callable[..., Computation]  # stage 6: records, case, references, and the matching if the pack matches
     export: Callable[[RunResult, CaseInput, Path], FormulaCheck]  # the pack's files for people
     references: tuple[ReferenceReader, ...] = ()  # reference files every case must supply, by kind
+    ca_inputs: tuple[CaInput, ...] = ()  # figures the CA may give; a workflow says what it does without them
     match: Callable[[tuple[Any, ...], CaseInput], Matching] | None = None  # stage 5, on the records that count
     match_note: str = "no matching step in this workflow"  # stage 5's log line when the pack has no match step
     classify_note: str = "no classification step in this workflow"  # stage 7, for the stage log

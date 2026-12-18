@@ -9,6 +9,8 @@
     DELETE /cases/{id}/documents/{n} take a file out of the case
     PUT  /cases/{id}/references/{k}  upload the case's reference file of kind k, such as SBI's rates
     DELETE /cases/{id}/references/{k} take it out again
+    PUT  /cases/{id}/ca_inputs       the CA's inputs the workflow takes, such as the rate of Indian tax
+                                     for the foreign tax credit; checked as a run checks them
     POST /cases/{id}/runs            run the engine; returns the run
     GET  /runs/{id}                  status, counts, figures and the formula check
     GET  /runs/{id}/exceptions       the exception list, with the CA's decisions
@@ -46,14 +48,22 @@ from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, Consen
 from arth_engine.kernel import pdf
 from arth_engine.kernel.ids import document_id
 from arth_engine.model import set_aside
-from arth_engine.local import DirectoryReader, EventList, SystemClock, check_case_refs, parse_consent, parse_decisions
+from arth_engine.local import (
+    DirectoryReader,
+    EventList,
+    SystemClock,
+    check_case_refs,
+    parse_ca_inputs,
+    parse_consent,
+    parse_decisions,
+)
 from arth_engine.model import CaseInput
 from arth_engine.outputs import write_all
 from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS
 from arth_engine.ports import Ports
 from arth_engine.runner import run
 from arth_engine.version import ENGINE_VERSION
-from arth_engine.workflow import WorkflowPack
+from arth_engine.workflow import WorkflowPack, check_ca_inputs
 
 from .store import Conflict, NotFound, Store, data_dir
 
@@ -117,6 +127,10 @@ class NewConsent(BaseModel):
     withdrawn_at: str | None = None
 
 
+class NewCaInputs(BaseModel):
+    ca_inputs: dict[str, str] = Field(description='each name and its value as a string: {"indian_tax_rate": "31.2"}')
+
+
 class NewDecision(BaseModel):
     decision: Literal["accepted", "rejected", "noted"]
     note: str = ""
@@ -165,6 +179,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             documents=tuple(document["name"] for document in case["documents"]),
             decisions=parse_decisions(case["decisions"], where),
             references=tuple(sorted((kind, reference["name"]) for kind, reference in case["references"].items())),
+            ca_inputs=parse_ca_inputs(case["ca_inputs"], where),
         )
         folder = store.case_folder(case_id) / "documents"
         result = run(engine_case, pack, Ports(reader=DirectoryReader(folder), clock=SystemClock(), events=EventList()))
@@ -219,11 +234,14 @@ def create_app(root: Path | None = None) -> FastAPI:
             "exceptions_by_code": by_code,
             "figures": figures,
             "references": manifest.get("references", []),
+            "ca_inputs": manifest.get("ca_inputs", {}),
             "formula_check": meta["formula_check"],
             "decisions": manifest["decisions"],
         }
         if statement is not None:
             body["statement"] = statement
+        if "foreign_tax" in manifest["computed"]:  # the credit for tax withheld abroad, by country
+            body["foreign_tax"] = manifest["computed"]["foreign_tax"]
         return body
 
     def set_aside_in(findings: list[dict], decisions: list[dict]) -> set[str]:
@@ -283,6 +301,21 @@ def create_app(root: Path | None = None) -> FastAPI:
                     "awaiting_ca_confirmation": awaiting,
                 }
             )
+        credit = income["totals"].get("foreign_tax")  # runs made before the credit have none
+        if credit is not None and credit["dividends"]:
+            ftc_awaiting = not next(rule for rule in income["rules"] if rule["id"] == "FTC").get("ca_confirmed")
+            for country, here in [*credit["by_country"].items(), (None, credit)]:
+                field = "foreign_tax.credit_inr" if country is None else f"foreign_tax.country.{country}"
+                figures.append(
+                    {
+                        "id": f"{run_id}~{field}",
+                        "field": field,
+                        "label": f"Foreign tax credit{'' if country is None else ', ' + country} (INR)",
+                        "amount": here["credit_inr"],  # None while it waits for the CA's inputs
+                        "rule": "FTC",
+                        "awaiting_ca_confirmation": ftc_awaiting,
+                    }
+                )
         counts = {
             "documents": len(manifest["inputs"]),
             "reference_files": len(manifest.get("references", [])),
@@ -404,13 +437,19 @@ def create_app(root: Path | None = None) -> FastAPI:
                 ],
                 "next": [f"{run_id}~{conversion['id']}" for conversion in chosen],
             }  # fmt: skip
+        tax = income.get("foreign_tax", {"lines": [], "conversions": []})
+        if what == "foreign_tax.credit_inr" or what.startswith("foreign_tax.country."):
+            return credit_evidence(run_id, value_id, what, income, rules)
         found = [c for c in income["conversions"] if c["id"].startswith(what)] if len(what) >= 12 else []
-        if len(found) != 1:
+        found_tax = [c for c in tax["conversions"] if c["id"].startswith(what)] if len(what) >= 12 else []
+        if len(found) + len(found_tax) != 1:
             raise HTTPException(404, f"no figure or conversion {value_id}")
+        rate_names = {item["sha256"]: item["name"] for item in store.read_output(run_id, "references.json")}
+        if found_tax:
+            return tax_evidence(run_id, value_id, found_tax[0], tax, rules, rate_names)
         conversion = found[0]
         line = lines[conversion["id"]]
         dividend = {item["id"]: item for item in store.read_output(run_id, "dividends.jsonl")}[line["dividend"]]
-        rate_names = {item["sha256"]: item["name"] for item in store.read_output(run_id, "references.json")}
         rate = conversion["rate"]
         return {
             "value": {"id": value_id, "field": "conversion", "label": f"{dividend['payer']}, {dividend['pay_date']}",
@@ -421,6 +460,54 @@ def create_app(root: Path | None = None) -> FastAPI:
             "dividend": {"record": dividend, "source": source_of(run_id, dividend["raw_row_id"])},
             "rate": {"file": rate_names.get(rate["source"]["document_sha256"], ""), "row": rate["source"]["row"],
                      "date": rate["on"], "value": rate["value"]},
+        }  # fmt: skip
+
+    def credit_evidence(run_id: str, value_id: str, what: str, income: dict, rules: dict) -> dict:
+        """Click 1 on a credit: the country's figures, the CA's inputs it used, and each dividend's tax."""
+        credit = income["totals"].get("foreign_tax")
+        country = None if what == "foreign_tax.credit_inr" else what.removeprefix("foreign_tax.country.")
+        if credit is None or not credit["dividends"] or (country is not None and country not in credit["by_country"]):
+            raise HTTPException(404, f"no figure {value_id}")
+        here = credit if country is None else credit["by_country"][country]
+        wanted = ("indian_tax_rate", f"treaty_rate.{country}")  # what one country's credit can wait for
+        conversions = {item["id"]: item for item in income["foreign_tax"]["conversions"]}
+        records = {item["id"]: item for item in store.read_output(run_id, "dividends.jsonl")}
+        chosen = [line for line in income["foreign_tax"]["lines"] if country is None or line["country"] == country]
+        keep = ("pay_date", "payer", "isin", "country", "gross", "tax_withheld")
+        names = ("dividends", "income_inr", "foreign_tax_inr", "creditable_inr", "above_treaty_inr", "indian_tax_inr",
+                 "credit_inr")  # fmt: skip
+        return {
+            "value": {"id": value_id, "field": what, "amount": here["credit_inr"],
+                      "label": f"Foreign tax credit, {country or 'every country'} (INR)"},
+            "rules": [rules["FTC"]],
+            "awaiting_ca_confirmation": not rules["FTC"].get("ca_confirmed"),
+            "figures": dict({name: here[name] for name in names}, treaty_rate=here.get("treaty_rate")),
+            "indian_tax_rate": credit["indian_tax_rate"],
+            "waiting_for": [name for name in credit["waiting_for"] if country is None or name in wanted],
+            "statement": credit["statement"],
+            "lines": [
+                dict(line, conversion=conversions[line["conversion"]],
+                     dividend={key: records[line["dividend"]][key] for key in keep})
+                for line in chosen
+            ],
+            "next": [f"{run_id}~{line['conversion']}" for line in chosen],
+        }  # fmt: skip
+
+    def tax_evidence(run_id: str, value_id: str, conversion: dict, tax: dict, rules: dict, rate_names: dict) -> dict:
+        """Click 2 on a dividend's tax: its line in the statement, the SBI rate for its date, and the treaty limit."""
+        line = next(item for item in tax["lines"] if item["conversion"] == conversion["id"])
+        dividend = {item["id"]: item for item in store.read_output(run_id, "dividends.jsonl")}[line["dividend"]]
+        rate = conversion["rate"]
+        return {
+            "value": {"id": value_id, "field": "tax_conversion", "amount": line["rupees"],
+                      "label": f"Tax withheld by {dividend['payer']}, {dividend['pay_date']}"},
+            "rule": rules["FTC"],
+            "awaiting_ca_confirmation": not rules["FTC"].get("ca_confirmed"),
+            "conversion": conversion,
+            "dividend": {"record": dividend, "source": source_of(run_id, dividend["raw_row_id"])},
+            "rate": {"file": rate_names.get(rate["source"]["document_sha256"], ""), "row": rate["source"]["row"],
+                     "date": rate["on"], "value": rate["value"]},
+            "treaty": {key: line[key] for key in ("treaty_rate", "allowed", "creditable", "creditable_rupees")},
         }  # fmt: skip
 
     def ledger_evidence(run_id: str, value_id: str, what: str) -> dict:
@@ -569,6 +656,10 @@ def create_app(root: Path | None = None) -> FastAPI:
                 "reads": pack.reads,
                 "inputs": list(pack.inputs),
                 "references": [reader.kind for reader in pack.references],
+                "ca_inputs": [
+                    {"name": spec.name, "pattern": spec.pattern, "label": spec.label, "help": spec.help, "unit": spec.unit}
+                    for spec in pack.ca_inputs
+                ],
             }
             for pack in PACKS.values()
         ]
@@ -678,6 +769,19 @@ def create_app(root: Path | None = None) -> FastAPI:
             store.remove_reference(case_id, kind)
             return store.load_case(case_id)
         except NotFound as exc:
+            raise fail(exc) from exc
+
+    @app.put("/cases/{case_id}/ca_inputs")
+    def put_ca_inputs(case_id: str, body: NewCaInputs) -> dict:
+        """Replaces the case's CA inputs: the same check a run makes, so a bad value never enters the case.
+        A run records them in its manifest, so new inputs make a new run."""
+        try:
+            case = store.load_case(case_id)
+            where = f"case {case_id}"
+            case["ca_inputs"] = dict(check_ca_inputs(pack_of(case), parse_ca_inputs(body.ca_inputs, where), where))
+            store.save_case(case)
+            return case
+        except (ArthError, NotFound) as exc:
             raise fail(exc) from exc
 
     @app.post("/cases/{case_id}/runs")

@@ -45,7 +45,7 @@ def us(result) -> str:
 
 
 def september(result):
-    return next(finding for finding in result.findings if finding.detail["pay_date"] == "2025-09-15")
+    return next(item for item in result.findings if item.code == "E4" and item.detail["pay_date"] == "2025-09-15")
 
 
 def test_rejecting_a_duplicate_across_files_counts_every_copy(tmp_path):

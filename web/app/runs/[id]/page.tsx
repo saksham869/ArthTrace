@@ -8,8 +8,10 @@ import {
   DIVIDENDS,
   LEDGER,
   RECON,
+  type CaInputSpec,
   type CaseRecord,
   type ConversionEvidence,
+  type CreditEvidence,
   type DividendsEvidence,
   type Exception,
   type Figure,
@@ -21,6 +23,8 @@ import {
   type ReconItem,
   type ReconLineEvidence,
   type Run,
+  type TaxEvidence,
+  type Workflow,
   call,
   inr,
   money,
@@ -79,6 +83,11 @@ function reconAmount(item: ReconItem): string {
   return Number(item.credit ?? 0) > 0 ? (item.credit as string) : (item.debit ?? "0");
 }
 
+// A credit figure, or what it waits for: "₹3,315.09", or "waits" where a CA input is missing.
+function credited(amount: string | null | undefined): React.ReactNode {
+  return amount === null || amount === undefined ? <span className="meta">waits</span> : inr(amount);
+}
+
 // One source row as its file has it; a CSV counts rows, a PDF counts lines on the page.
 // What Accept and Reject do to an exception that sets records aside, in the CA's words.
 function effect(item: Exception): string | null {
@@ -134,6 +143,12 @@ export default function RunPage() {
   const [entry, setEntry] = useState<LedgerEntryEvidence | null>(null);
   const [recon, setRecon] = useState<ReconEvidence | null>(null);
   const [pairing, setPairing] = useState<ReconLineEvidence | null>(null);
+  const [credit, setCredit] = useState<CreditEvidence | null>(null);
+  const [tax, setTax] = useState<TaxEvidence | null>(null);
+  const [specs, setSpecs] = useState<CaInputSpec[]>([]);
+  const [inputs, setInputs] = useState<Record<string, string>>({});
+  const [inputNote, setInputNote] = useState("");
+  const [saving, setSaving] = useState(false);
   const [reviewer, setReviewer] = useState("CA-1");
   const [error, setError] = useState("");
 
@@ -141,8 +156,12 @@ export default function RunPage() {
     try {
       const loaded = await call<Run>(`/runs/${id}`);
       setRun(loaded);
-      setKase(await call<CaseRecord>(`/cases/${loaded.case_id}`));
+      const record = await call<CaseRecord>(`/cases/${loaded.case_id}`);
+      setKase(record);
+      setInputs(record.ca_inputs ?? loaded.ca_inputs ?? {});
       setExceptions((await call<{ exceptions: Exception[] }>(`/runs/${id}/exceptions`)).exceptions);
+      const listed = await call<Workflow[]>("/workflows");
+      setSpecs(listed.find((item) => item.id === loaded.workflow?.id)?.ca_inputs ?? []);
     } catch (problem) {
       setError(problem instanceof ApiError ? problem.message : `Could not reach the service at ${API}.`);
     }
@@ -179,6 +198,41 @@ export default function RunPage() {
   async function openRecon(chosen: Figure) {
     setPairing(null);
     setRecon(await evidence<ReconEvidence>(chosen.id));
+  }
+
+  async function openCredit(chosen: Figure) {
+    setTax(null);
+    setCredit(await evidence<CreditEvidence>(chosen.id));
+  }
+
+  // The CA's inputs go into the case, and the run after them records them in its manifest.
+  async function saveInputs(event: React.FormEvent) {
+    event.preventDefault();
+    if (!run) return;
+    setSaving(true);
+    setInputNote("");
+    try {
+      const given = Object.fromEntries(
+        Object.entries(inputs)
+          .map(([name, value]) => [name, value.trim()])
+          .filter(([, value]) => value !== ""),
+      );
+      await call(`/cases/${run.case_id}/ca_inputs`, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ca_inputs: given }),
+      });
+      const next = await post<Run>(`/cases/${run.case_id}/runs`);
+      if (next.id === run.id) {
+        setInputNote("Nothing changed: the same inputs give the same run.");
+        setSaving(false);
+        return;
+      }
+      router.push(`/runs/${next.id}`);
+    } catch (problem) {
+      setInputNote(problem instanceof ApiError ? problem.message : "The inputs were not saved.");
+      setSaving(false);
+    }
   }
 
   async function decide(exception: Exception, decision: "accepted" | "rejected" | "noted") {
@@ -358,6 +412,225 @@ export default function RunPage() {
               </p>
               {conversion.conversion.note && <p className="meta">{conversion.conversion.note}</p>}
             </div>
+          )}
+
+          {run.foreign_tax && (
+            <>
+              <h2>Foreign tax credit: {run.foreign_tax.statement.form}</h2>
+              <p className="note">
+                For tax withheld abroad: each dividend&apos;s tax at SBI&apos;s rate for the last day of the month before it was
+                withheld, capped at the treaty rate; for each country, the lower of that and the Indian tax on the same income.
+                Under {run.foreign_tax.statement.law}, {run.foreign_tax.statement.form} is due by {day(run.foreign_tax.statement.due)} if
+                the return is filed on time.
+                {run.foreign_tax.statement.accountant_threshold !== null &&
+                  ` An accountant verifies it where the year's foreign tax is ${inr(run.foreign_tax.statement.accountant_threshold)} or more` +
+                    `: these dividends alone ${run.foreign_tax.statement.accountant_needed_for_these ? "reach" : "do not reach"} it.`}
+              </p>
+              {run.foreign_tax.dividends === 0 ? (
+                <p className="note">No tax was withheld abroad on these dividends, so there is no credit to claim.</p>
+              ) : (
+                <>
+                  <form className="panel" onSubmit={saveInputs}>
+                    <h3>CA inputs</h3>
+                    <p className="note">
+                      The engine computes; you decide these. They go into the manifest, so a change makes a new run.
+                    </p>
+                    <div style={{ display: "grid", gridTemplateColumns: "260px 120px 1fr", gap: "8px 12px", alignItems: "center" }}>
+                      {specs
+                        .filter((spec) => !spec.name.includes("<"))
+                        .map((spec) => (
+                          <span key={spec.name} style={{ display: "contents" }}>
+                            <label htmlFor={`input-${spec.name}`}>{spec.label} ({spec.unit})</label>
+                            <input
+                              id={`input-${spec.name}`}
+                              type="text"
+                              inputMode="decimal"
+                              value={inputs[spec.name] ?? ""}
+                              placeholder="e.g. 31.2"
+                              onChange={(e) => setInputs({ ...inputs, [spec.name]: e.target.value })}
+                            />
+                            <span className="meta">{spec.help}</span>
+                          </span>
+                        ))}
+                      {Object.keys(run.foreign_tax.by_country).map((country) => {
+                        const name = `treaty_rate.${country}`;
+                        const spec = specs.find((item) => item.name.startsWith("treaty_rate."));
+                        return (
+                          <span key={name} style={{ display: "contents" }}>
+                            <label htmlFor={`input-${name}`}>Treaty rate for dividends from {country} (%)</label>
+                            <input
+                              id={`input-${name}`}
+                              type="text"
+                              inputMode="decimal"
+                              value={inputs[name] ?? ""}
+                              placeholder="e.g. 25"
+                              onChange={(e) => setInputs({ ...inputs, [name]: e.target.value })}
+                            />
+                            <span className="meta">{spec?.help}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <p className="row" style={{ marginTop: 10 }}>
+                      <button type="submit" disabled={saving}>
+                        {saving ? "Running…" : "Save and run again"}
+                      </button>
+                      {run.foreign_tax.waiting_for.length > 0 && (
+                        <span className="meta">The credit waits for: {run.foreign_tax.waiting_for.join(", ")}</span>
+                      )}
+                    </p>
+                    {inputNote && <div className="error">{inputNote}</div>}
+                  </form>
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>Source country</th>
+                        <th className="num">Income (INR)</th>
+                        <th className="num">Foreign tax paid</th>
+                        <th className="num">Treaty rate</th>
+                        <th className="num">Creditable</th>
+                        <th className="num">Indian tax</th>
+                        <th className="num">Credit</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {Object.entries(run.foreign_tax.by_country).map(([country, here]) => {
+                        const chosen = byField[`foreign_tax.country.${country}`];
+                        return (
+                          <tr
+                            key={country}
+                            className={`pick ${credit?.value.id === chosen?.id ? "on" : ""}`}
+                            onClick={() => chosen && openCredit(chosen)}
+                          >
+                            <td>{country}</td>
+                            <td className="num">{inr(here.income_inr)}</td>
+                            <td className="num">{inr(here.foreign_tax_inr)}</td>
+                            <td className="num">{here.treaty_rate ? `${here.treaty_rate}%` : <span className="meta">waits</span>}</td>
+                            <td className="num">{credited(here.creditable_inr)}</td>
+                            <td className="num">{credited(here.indian_tax_inr)}</td>
+                            <td className="num">{credited(here.credit_inr)}</td>
+                          </tr>
+                        );
+                      })}
+                      {byField["foreign_tax.credit_inr"] && (
+                        <tr
+                          className={`pick ${credit?.value.id === byField["foreign_tax.credit_inr"].id ? "on" : ""}`}
+                          onClick={() => openCredit(byField["foreign_tax.credit_inr"])}
+                        >
+                          <td>
+                            <strong>Total</strong>
+                          </td>
+                          <td className="num">{inr(run.foreign_tax.income_inr)}</td>
+                          <td className="num">{inr(run.foreign_tax.foreign_tax_inr)}</td>
+                          <td />
+                          <td className="num">{credited(run.foreign_tax.creditable_inr)}</td>
+                          <td className="num">{credited(run.foreign_tax.indian_tax_inr)}</td>
+                          <td className="num">
+                            <strong>{credited(run.foreign_tax.credit_inr)}</strong>
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </>
+              )}
+
+              {credit && (
+                <div className="panel step">
+                  <h3>
+                    Click 1: {credit.value.label}, {credited(credit.value.amount)}{" "}
+                    {credit.rules.map((rule) => (
+                      <span key={rule.id} className="badge rule">
+                        {rule.id} {rule.version}
+                      </span>
+                    ))}
+                    {credit.awaiting_ca_confirmation && <span className="badge awaiting">Awaiting CA confirmation</span>}
+                  </h3>
+                  {credit.waiting_for.length > 0 ? (
+                    <p>The credit waits for the CA&apos;s inputs: {credit.waiting_for.join(", ")}. Everything else below is worked out.</p>
+                  ) : (
+                    <p>
+                      The lower of the creditable foreign tax, {inr(credit.figures.creditable_inr ?? "0")}, and the Indian tax on the same
+                      income, {inr(credit.figures.indian_tax_inr ?? "0")} ({credit.indian_tax_rate}% of {inr(credit.figures.income_inr)}):{" "}
+                      {inr(credit.value.amount ?? "0")}.
+                      {Number(credit.figures.above_treaty_inr ?? 0) > 0 &&
+                        ` ${inr(credit.figures.above_treaty_inr ?? "0")} was withheld above the treaty rate and gets no credit.`}
+                    </p>
+                  )}
+                  <p className="note">Click a dividend to see its line in the statement and the SBI rate for its tax.</p>
+                  <div className="scroll">
+                    <table>
+                      <thead>
+                        <tr>
+                          <th>Paid</th>
+                          <th>Payer</th>
+                          <th className="num">Gross</th>
+                          <th className="num">Tax withheld</th>
+                          <th className="num">Treaty allows</th>
+                          <th>Specified date</th>
+                          <th>SBI rate</th>
+                          <th className="num">Tax (INR)</th>
+                          <th className="num">Creditable (INR)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {credit.lines.map((line, index) => (
+                          <tr
+                            key={line.conversion.id}
+                            className={`pick ${tax?.conversion.id === line.conversion.id ? "on" : ""}`}
+                            onClick={async () => setTax(await evidence<TaxEvidence>(credit.next[index]))}
+                          >
+                            <td>{line.pay_date}</td>
+                            <td>{line.dividend.payer}</td>
+                            <td className="num">
+                              {line.currency} {line.gross}
+                            </td>
+                            <td className="num">
+                              {line.currency} {line.withheld}
+                            </td>
+                            <td className="num">{line.allowed === null ? <span className="meta">waits</span> : `${line.currency} ${line.allowed}`}</td>
+                            <td>{line.conversion.specified_date}</td>
+                            <td>
+                              {line.conversion.rate.value} on {line.conversion.rate_date}
+                            </td>
+                            <td className="num">{inr(line.rupees)}</td>
+                            <td className="num">{credited(line.creditable_rupees)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {tax && (
+                <div className="panel step">
+                  <h3>
+                    Click 2: {tax.value.label}, {inr(tax.value.amount)}
+                  </h3>
+                  <p>
+                    {money(tax.conversion.original)} × {tax.rate.value} (SBI TT buying rate, {tax.conversion.original.currency},{" "}
+                    {tax.rate.date}) = {exact(tax.conversion.converted.amount)}, rounded to the paisa: {inr(tax.value.amount)}. The tax
+                    was withheld when the dividend was paid, so the rate is for {tax.conversion.specified_date}, the last day of the month
+                    before.
+                  </p>
+                  <p>
+                    {tax.treaty.allowed === null
+                      ? "The treaty limit waits for the country's treaty rate (a CA input)."
+                      : `Treaty: ${tax.treaty.treaty_rate}% of the gross allows ${tax.conversion.original.currency} ${tax.treaty.allowed}, so ` +
+                        `${tax.conversion.original.currency} ${tax.treaty.creditable} is creditable: ${inr(tax.treaty.creditable_rupees ?? "0")}.`}
+                  </p>
+                  <p>
+                    Source: <code>{tax.dividend.source.file}</code>, {place(tax.dividend.source)}
+                  </p>
+                  <SourceRow source={tax.dividend.source} order={DIVIDEND_ORDER} />
+                  <p>
+                    Rate: <code>{tax.rate.file}</code>, row {tax.rate.row}: {tax.rate.date}, {tax.rate.value}
+                  </p>
+                  {tax.conversion.note && <p className="meta">{tax.conversion.note}</p>}
+                </div>
+              )}
+            </>
           )}
         </>
       ) : isRecon ? (

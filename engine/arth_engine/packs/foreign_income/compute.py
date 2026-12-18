@@ -3,8 +3,7 @@
 Each dividend's gross amount is converted under FX-SBI-TT (packs/india_tax/fx.py) as dividend income
 on its payment date. Its rupee value is rounded to the paisa, half up, line by line, as the working
 paper's ROUND formula shows it, and the totals add up the rounded lines. Tax withheld abroad is
-listed in its own currency only: the credit for it follows the foreign tax credit rules, whose
-conversion date this version does not apply yet.
+credited under FTC (credit.py), with its own conversion date and the CA's inputs.
 """
 from __future__ import annotations
 
@@ -18,18 +17,20 @@ from arth_engine.kernel.fx import Conversion, RateTable
 from arth_engine.kernel.ids import short
 from arth_engine.kernel.rules import RuleBook, RuleVersion
 
+from ..india_tax import ftc
 from ..india_tax import fx as india_fx
+from . import credit as credit_module
 from .model import Dividend
 
 ID = "FSI-DIVIDENDS"
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 PAISA = Decimal("0.01")
 
 PARAMS = {
     "conversion": "FX-SBI-TT, as dividend income, on the payment date",
     "rupee_value": "rounded to the paisa, half up, per dividend; totals add up the rounded values",
     "grouping": "by source country, as Schedule FSI asks",
-    "tax_withheld": "listed in its own currency; the foreign tax credit is not computed yet",
+    "tax_withheld": "credited under FTC, on the dividends from one country on which tax was withheld",
 }
 
 
@@ -60,18 +61,22 @@ def rupees(conversion: Conversion) -> Decimal:
 
 @dataclass(frozen=True)
 class DividendIncome:
-    """What FSI-DIVIDENDS hands to the working paper: each dividend with its conversion, and totals."""
+    """What FSI-DIVIDENDS hands to the working paper: each dividend with its conversion, the totals,
+    and the credit for the tax withheld on them."""
 
     lines: tuple[tuple[Dividend, Conversion], ...]  # by payment date, then file and row
     totals: dict[str, Any]
     rules: tuple[dict[str, Any], ...]
+    credit: credit_module.ForeignTaxCredit
 
     @property
     def conversions(self) -> tuple[Conversion, ...]:
         return tuple(conversion for _, conversion in self.lines)
 
 
-def run(dividends: tuple[Dividend, ...], tax_year: str, rates: RateTable) -> DividendIncome:
+def run(
+    dividends: tuple[Dividend, ...], tax_year: str, rates: RateTable, ca_inputs: dict[str, str] | None = None
+) -> DividendIncome:
     lines = []
     for dividend in sorted(dividends, key=lambda item: (item.pay_date, item.source.document_sha256, item.source.row)):
         try:
@@ -101,4 +106,11 @@ def run(dividends: tuple[Dividend, ...], tax_year: str, rates: RateTable) -> Div
             "rates_from_an_earlier_date": sum(1 for _, conversion in lines if conversion.note),
         }
     }
-    return DividendIncome(lines=tuple(lines), totals=totals, rules=(india_fx.rule(tax_year), rule(tax_year)))
+    credit = credit_module.run(lines, tax_year, rates, ca_inputs or {})
+    totals["foreign_tax"] = credit.totals
+    return DividendIncome(
+        lines=tuple(lines),
+        totals=totals,
+        rules=(india_fx.rule(tax_year), rule(tax_year), ftc.rule(tax_year)),
+        credit=credit,
+    )
