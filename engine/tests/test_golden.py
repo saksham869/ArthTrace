@@ -40,15 +40,19 @@ CASES = ("clean", "seeded")
 # on 18 Dec 2026 for manifest format 0.4, which adds the CA's inputs: only format and ca_inputs changed.
 # Re-pinned on 22 Dec 2026 for manifest format 0.5, where a rule can name the CA who confirmed it: only
 # format changed. The working paper's rule table gained its "CA confirmed" column ("not yet" for both rules).
+# Re-pinned on 22 Dec 2026 for manifest format 0.6, which adds the holder check: format and checks changed,
+# and the new holders section says the tradebooks name no holder. The working paper's Cover gained a Holder
+# line, and its Sources tab a holder table, which says the same.
 SECTIONS: dict[str, dict[str, str]] = {
     "clean": {
         "ca_inputs": "44136fa355b3",
         "case": "8b46a1a91e9f",
-        "checks": "45b1333671bc",
+        "checks": "2325d0482f5d",
         "computed": "5624d5b2ecfd",
         "decisions": "4f53cda18c2b",
         "findings": "4f53cda18c2b",
-        "format": "bfffa9bc2046",
+        "format": "a261cd6216c2",
+        "holders": "485a1e504026",
         "inputs": "b39a7cd637e6",
         "pack": "735ba2fd653e",
         "records": "e6e7ef093e60",
@@ -59,11 +63,12 @@ SECTIONS: dict[str, dict[str, str]] = {
     "seeded": {
         "ca_inputs": "44136fa355b3",
         "case": "8b46a1a91e9f",
-        "checks": "45b1333671bc",
+        "checks": "2325d0482f5d",
         "computed": "5624d5b2ecfd",
         "decisions": "4f53cda18c2b",
         "findings": "b30debf58594",
-        "format": "bfffa9bc2046",
+        "format": "a261cd6216c2",
+        "holders": "e1e9c96d41ea",
         "inputs": "1da34513db05",
         "pack": "735ba2fd653e",
         "records": "4eeb1786ee07",
@@ -100,8 +105,8 @@ _YEAR_TOTALS = {
 TOTALS: dict[str, dict] = {"clean": _YEAR_TOTALS, "seeded": _YEAR_TOTALS}
 
 WORKING_PAPER: dict[str, str] = {
-    "clean": "857469e7bd16622b08a9b209d71830157e4f34b2b45bcedc80f5012e43bac343",
-    "seeded": "95d3a1da1df64b5a09a1d536301c0e640a4fa84a0ff22c18f25294f5683c4c60",
+    "clean": "c0cceb0799f146787ed7d77ba10723dad4ad7299732f9bd7677de70855f8d2c7",
+    "seeded": "ac4e11720108c7142e6ec0172abb51a7ec12f2acb0eda7c13034e0c11438d953",
 }
 
 

@@ -121,3 +121,34 @@ def test_the_evidence_pack_carries_the_reconciliation(client):
     run = run_recon(client)
     names = zipfile.ZipFile(io.BytesIO(client.post(f"/runs/{run['id']}/export").content)).namelist()
     assert {"working_paper.xlsx", "manifest.json", "recon.json"} <= set(names)
+
+
+def test_the_holder_check_says_whether_both_statements_are_one_persons(client):
+    same = run_recon(client, bank_samples.NAMED, case_ref="SYN-RECON-003")
+    assert (same["holders"]["verdict"], same["holders"]["linked_by"]) == ("same", ["name"])
+    other = run_recon(client, bank_samples.OTHER, case_ref="SYN-RECON-004")
+    assert other["holders"]["verdict"] == "different"
+    (e17,) = [item for item in client.get(f"/runs/{other['id']}/exceptions").json()["exceptions"] if item["code"] == "E17"]
+    assert e17["severity"] == "high" and e17["status"] == "open"
+    assert {line["role"] for line in e17["detail"]["lines"]} == {"Client Name", "account_holder"}
+    noted = {"decision": "noted", "note": "the client's joint account", "reviewer_ref": "CA-01"}
+    decided = client.post(f"/runs/{other['id']}/exceptions/{e17['id']}/decisions", json=noted)
+    assert decided.status_code == 200, decided.text
+    amounts = [[(item["field"], item["amount"]) for item in run["figures"]] for run in (decided.json()["run"], other)]
+    assert amounts[0] == amounts[1]  # a new run, and no figure moves
+
+
+def test_no_holders_detail_reaches_what_the_service_keeps_for_a_run(client, tmp_path):
+    run = run_recon(client, bank_samples.NAMED, case_ref="SYN-RECON-005")
+    pack = client.post(f"/runs/{run['id']}/export")
+    assert pack.status_code == 200
+    kept = [path.read_bytes() for path in (tmp_path / "data" / "runs").rglob("*") if path.is_file()]
+    with zipfile.ZipFile(io.BytesIO(pack.content)) as files:
+        kept += [files.read(name) for name in files.namelist()]
+    for blob in list(kept):
+        if blob[:2] == b"PK":  # the working paper: look inside it too
+            with zipfile.ZipFile(io.BytesIO(blob)) as inner:
+                kept += [inner.read(name) for name in inner.namelist()]
+    everything = b"\n".join(kept)
+    for value in (b"ABCDE1234F", b"SAMPLE0000000001", b"Sample Client", b"XXXXXXXX4321"):
+        assert value not in everything, value

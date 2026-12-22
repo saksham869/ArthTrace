@@ -14,6 +14,7 @@ from typing import Any
 from . import manifest as manifest_module
 from . import registry
 from .errors import CaseFileError, ConsentMissing, DuplicateDocument, InputNotUsed, InvariantBroken, MissingInput
+from .kernel import holders
 from .kernel.ids import document_id, short
 from .kernel.rules import confirm
 from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, RunResult, excluded_record_ids, latest_decisions
@@ -94,15 +95,20 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     given = f"; {len(case.ca_inputs)} CA inputs recorded" if case.ca_inputs else ""
     stages.append(("intake", f"consent checked; {hashed} hashed{given}"))
 
-    # 2. Parse: each file detected by its contents and read as raw rows, untouched.
+    # 2. Parse: each file detected by its contents and read as raw rows, untouched. What a file prints about
+    # its holder (a PAN, a name, a client code) is read apart from its rows, for the holder check alone.
     documents: list[Document] = []
     raw_rows: list[RawRow] = []
+    marks: list[holders.HolderMark] = []
     parsed = []
     for ref, blob, sha in received:
         adapter, layout = registry.detect(blob, ref, pack.adapters)
         if adapter.kind not in pack.inputs:
             raise InputNotUsed(f"{ref} is a {adapter.kind} file, which the {pack.id} workflow does not read")
         rows = adapter.parse(blob, layout, sha, ref)
+        read_holder = getattr(adapter, "holder", None)
+        if read_holder is not None:
+            marks.extend(read_holder(blob, layout, sha, ref))
         documents.append(Document(sha256=sha, name=ref, size=len(blob), kind=adapter.kind, layout=layout))
         raw_rows.extend(rows)
         parsed.append((adapter, layout, ref, rows))
@@ -119,13 +125,18 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     _check_sources(records_t, raw_rows_t)
     stages.append(("standardise", f"{len(records_t)} {pack.record_group}, each tied to its source row"))
 
-    # 4. Validate: the pack's checks, in order.
+    # 4. Validate: the pack's checks, in order, then the kernel's holder check on every workflow: each file that
+    # names its holder must name the same one. The marks' values go no further than this check.
     findings: list[Finding] = []
     checks_run: list[dict[str, str]] = []
     for check in pack.checks:
         findings.extend(check.run(records_t))
         checks_run.append({"id": check.ID, "version": check.VERSION})
-    names = ", ".join(check.ID for check in pack.checks) or "no checks"
+    holder_findings, holder_summary = holders.check(tuple(documents), marks)
+    marks.clear()
+    findings.extend(holder_findings)
+    checks_run.append({"id": holders.ID, "version": holders.VERSION})
+    names = ", ".join([check.ID for check in pack.checks] + [holders.ID])
     stages.append(("validate", f"{len(findings)} findings from {names}"))
 
     # 5. Match: the pack pairs the records that count across their sources, if it has a match step. A
@@ -181,6 +192,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         computation=computation,
         references=reference_files,
         matching=matching,
+        holders=holder_summary,
     )
     stages.append(("export", f"manifest {short(sha)}"))
 
@@ -221,4 +233,5 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         references=reference_files,
         decisions=tuple(case.decisions),
         matched=matching.result if matching is not None else None,
+        holders=holder_summary,
     )

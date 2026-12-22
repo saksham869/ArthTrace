@@ -292,6 +292,8 @@ def create_app(root: Path | None = None) -> FastAPI:
             "formula_check": meta["formula_check"],
             "decisions": manifest["decisions"],
             "rules": manifest["rules"],  # each rule the run applied, and who confirmed it, as the run recorded
+            # where each file names its holder and whether they are one person's; None for a run made before
+            "holders": manifest.get("holders"),
         }
         if statement is not None:
             body["statement"] = statement

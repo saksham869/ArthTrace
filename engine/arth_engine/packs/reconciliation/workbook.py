@@ -15,7 +15,8 @@ from pathlib import Path
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
-from arth_engine.export.xlsx import DAY, FONT, MONEY, Checkpoint, Sheet, new_workbook, save
+from arth_engine.export.xlsx import DAY, FONT, MONEY, Checkpoint, Sheet, holder_rows, new_workbook, place_text, save
+from arth_engine.kernel import holders
 from arth_engine.kernel.ids import short
 from arth_engine.kernel.rules import confirmed_text
 from arth_engine.model import CaseInput, RunResult
@@ -137,11 +138,7 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
     decided = {decision.exception_id: decision.decision for decision in case.decisions}
     exceptions.row(["Code", "Severity", "What", "Where", "Record IDs", "Status"], header=True)
     for finding in result.findings:
-        places = []
-        for line in finding.detail.get("lines", []):
-            sha = line["document_sha256"]
-            where = f"row {line['row']}" if line["page"] is None else f"page {line['page']}, line {line['row']}"
-            places.append(f"{names.get(sha, short(sha))} {where} ({line['role']})")
+        places = [place_text(line, names) for line in finding.detail.get("lines", [])]
         record_ids = ", ".join(short(record) for record in finding.record_ids)
         exceptions.row([finding.code, finding.severity, finding.detail.get("what", ""), "; ".join(places), record_ids,
                         decided.get(finding.id, "open")])  # fmt: skip
@@ -152,6 +149,8 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
     sources.row(["Source file", "SHA-256", "Kind", "Layout"], header=True)
     for document in result.documents:
         sources.row([document.name, document.sha256, document.kind, document.layout])
+    sources.blank()
+    holder_rows(sources, result.holders, names)
     sources.blank()
     sources.row(["Rule", "Parameters SHA-256", "Version", "CA confirmed"], header=True)
     for rule in recon.rules:
@@ -179,6 +178,7 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
         ("Status", status),
         ("How it pairs", f"A ledger deposit with a bank debit and a withdrawal with a bank credit, of the same amount, "
                          f"within {totals['days']} days; a pairing the engine cannot choose is listed as ambiguous."),
+        ("Holder", holders.summary_text(result.holders)),
         ("How to check", "Each figure on Summary is a formula over Ledger and Bank. Each pairing on Matches names both "
                          "lines, and every line its file and its page and line or row."),
     ):  # fmt: skip

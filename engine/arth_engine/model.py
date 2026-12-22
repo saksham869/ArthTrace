@@ -5,7 +5,9 @@ workflow. Domain records such as trades and their matches belong to the pack tha
 kernel needs only that each carries an id, its raw row's id and its source location.
 
 Every record points back to the raw row it came from. The engine never stores a name or PAN: a case
-carries a client reference, and the app layer maps it to the person.
+carries a client reference, and the app layer maps it to the person. An adapter may read the holder a
+file names (its PAN, name or client code), but only for the holder check (kernel/holders.py), which keeps
+where each was printed and never the value.
 """
 from __future__ import annotations
 
@@ -145,7 +147,8 @@ class RawRow:
 class Finding:
     """Something a check found. It carries its exception type and severity: E1 to E14 from the Engine
     Spec, then E15 (a record one source shows and the other does not) and E16 (a record that could pair
-    more than one way) for reconciliation."""
+    more than one way) for reconciliation, and E17 (files that name different holders) and E18 (files that
+    may name one holder, which a CA confirms) from the holder check."""
 
     id: str
     check_id: str
@@ -180,6 +183,7 @@ class RunResult:
     references: tuple[ReferenceFile, ...] = ()  # the reference files the run read
     decisions: tuple[Decision, ...] = ()  # the CA's decisions the run applied
     matched: Any = None  # the pack's match result (stage 5), for its exports; None if it matches nothing
+    holders: dict[str, Any] | None = None  # the holder check, as the manifest keeps it: places, never values
 
     @property
     def excluded_record_ids(self) -> frozenset[str]:

@@ -59,6 +59,30 @@ export type Run = {
   ca_inputs?: Record<string, string>; // the CA's inputs this run recorded
   foreign_tax?: ForeignTax; // dividend runs: the credit for tax withheld abroad
   rules?: Rule[]; // each rule the run applied, and who confirmed it, as the run recorded
+  holders?: HolderCheck | null; // whether the files that name their holder name one person; null before the check
+};
+
+// The holder check (HOLDER-MATCH): where each file prints its holder (a PAN, a name, an account), by page and
+// line only, never the value, and whether the files make one holder. The engine keeps no value; the CA reads
+// it in the file, at the place given.
+export type HolderMarkPlace = {
+  id: string;
+  kind: "tax_id" | "name" | "account";
+  issuer: string;
+  label: string; // what the file calls it, such as "PAN" or "Client Name"
+  page: number | null; // null for a CSV
+  row: number;
+  masked: boolean;
+};
+
+export type HolderCheck = {
+  check: { id: string; version: string };
+  verdict: "none" | "single" | "same" | "different" | "unsure";
+  linked_by: ("tax_id" | "name" | "account")[];
+  raised: string[]; // E17, E18
+  documents: { document_sha256: string; holder: string | null; marks: HolderMarkPlace[] }[];
+  holders: { id: string; documents: string[] }[];
+  comparisons: { kind: string; issuer: string; documents: string[]; marks: string[]; outcome: string; how: string }[];
 };
 
 // The foreign tax credit for one country, or for all of them: null where it waits for a CA input.

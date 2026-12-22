@@ -242,6 +242,10 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .review-item dd { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 @media (max-width: 760px) { .review-item { grid-template-columns: minmax(0, 1fr); } }
 
+/* The holder check under a run's figures. */
+.plain-list { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.wrap-anywhere { overflow-wrap: anywhere; }
+
 /* Rules and sign-offs. */
 .rule { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); scroll-margin-top: 64px; }
 .rule h3 { font-size: 14px; }

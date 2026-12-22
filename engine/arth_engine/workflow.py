@@ -27,7 +27,13 @@ if TYPE_CHECKING:
 
 
 class Adapter(Protocol):
-    """Reads one kind of file: detects it by contents, keeps raw rows, maps them to records."""
+    """Reads one kind of file: detects it by contents, keeps raw rows, maps them to records.
+
+    An adapter whose files print their holder (a PAN, a name, a client code) may also define
+    holder(blob, layout, document_sha256, name) -> tuple[kernel.holders.HolderMark, ...]: what the file
+    says about whom it belongs to, each with its page and line. The kernel compares these across the
+    case's files and keeps no value; the adapter's raw rows leave them out.
+    """
 
     kind: str
 

@@ -14,7 +14,8 @@ Format 0.3 adds the reference files (step 4 of the shared-engine plan): a run th
 rate file has a different hash, even where the figures come out the same. Format 0.4 adds the CA's
 inputs, such as the rate of Indian tax for a foreign tax credit: a changed input gives a new run.
 Format 0.5 lets a rule entry name the CA who confirmed that version and the day (kernel/rules.confirm): a
-new sign-off gives a new run.
+new sign-off gives a new run. Format 0.6 adds the holder check (kernel/holders.py): where each file names
+its holder, by page and line and never by value, the holders the files make, and how each pair compares.
 """
 from __future__ import annotations
 
@@ -26,7 +27,7 @@ from .model import CaseInput, Document, Finding, RawRow, ReferenceFile
 from .version import engine_identity
 from .workflow import Computation, Matching, WorkflowPack
 
-FORMAT = "arthtrace.manifest/0.5"
+FORMAT = "arthtrace.manifest/0.6"
 
 
 def _digest_of(records) -> dict[str, Any]:
@@ -58,7 +59,10 @@ def build(
     computation: Computation,
     references: tuple[ReferenceFile, ...] = (),
     matching: Matching | None = None,
+    holders: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], str]:
+    if holders is None:
+        raise InvariantBroken("a manifest records the holder check; the run gave none")
     body = {
         "format": FORMAT,
         "engine": engine_identity(),
@@ -71,6 +75,7 @@ def build(
         "records": _record_groups(pack, raw_rows, records, computation, matching),
         "computed": computation.totals,
         "findings": sorted((finding.to_canonical() for finding in findings), key=lambda item: item["id"]),
+        "holders": holders,  # where each file names its holder, never the value, and how the files compare
         "ca_inputs": dict(case.ca_inputs),  # figures only the CA can give, which count as inputs
         "decisions": sorted(  # the CA's review decisions, which count as inputs
             (decision.to_canonical() for decision in case.decisions), key=lambda item: item["exception_id"]

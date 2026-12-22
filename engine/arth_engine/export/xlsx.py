@@ -12,9 +12,13 @@ import zipfile
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
+
+from ..kernel import holders
+from ..kernel.ids import short
 
 FONT = "Arial"
 MONEY = "#,##0.00;-#,##0.00;0.00"
@@ -55,6 +59,30 @@ class Sheet:
 
     def blank(self) -> None:
         self.row([])
+
+
+def where_text(page: int | None, row: int) -> str:
+    """A place in a file, for people: a PDF's page and line, or a CSV's row."""
+    return f"row {row}" if page is None else f"page {page}, line {row}"
+
+
+def place_text(place: dict[str, Any], names: dict[str, str]) -> str:
+    """A line a finding points at, for people: its file, its page and line (a CSV's row), and its role."""
+    sha = place["document_sha256"]
+    role = f" ({place['role']})" if place.get("role") else ""
+    return f"{names.get(sha, short(sha))} {where_text(place.get('page'), place['row'])}{role}"
+
+
+def holder_rows(sheet: Sheet, summary: dict[str, Any] | None, names: dict[str, str]) -> None:
+    """The holder check on a Sources tab: where each file names its holder, and which holder that is. The
+    values stay in the files; the CA reads them at the page and line given."""
+    sheet.row(["Holder detail", "File", "Where", "Holder"], header=True)
+    marks = [(item, mark) for item in (summary or {}).get("documents", []) for mark in item["marks"]]
+    for item, mark in sorted(marks, key=lambda pair: (names.get(pair[0]["document_sha256"], ""), pair[1]["row"])):
+        sha = item["document_sha256"]
+        holder = short(item["holder"] or "")
+        sheet.row([mark["label"], names.get(sha, short(sha)), where_text(mark["page"], mark["row"]), holder])
+    sheet.row([holders.summary_text(summary), "", "", ""])  # with no marks, this says so
 
 
 def ref(sheet: str, column: str, row: int) -> str:

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .errors import ArthError
 from .outputs import write_all, write_json, write_jsonl
-from .kernel import pdf
+from .kernel import holders, pdf
 from .kernel.ids import document_id, short
 from .model import latest_decisions, set_aside
 from .local import load_case, local_ports
@@ -216,6 +216,7 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         if decision:
             line += f" (CA: {decision})"
         print(line)
+    print(f"Holder: {holders.summary_text(result.holders)}")
     if result.pack is ITR3_FNO:
         _print_pnl(result)
     elif result.pack.id == "fsi_dividends":

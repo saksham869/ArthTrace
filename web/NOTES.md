@@ -84,6 +84,7 @@ Status is never shown by colour alone: every badge carries its words.
 | `lib/evidence.ts` | Names the shape of an evidence answer |
 | `lib/navigation.ts` | Where to go after a decision, new inputs or a change in sign-offs, and the banner on the new run |
 | `lib/rules.ts` | Rule versions and sign-offs: keys, dates, the CA reference check, rules by workflow, and what changed at the firm since a run |
+| `lib/holders.ts` | The holder check in words, and where each file prints its holder |
 | `lib/storage.ts` | Recent cases and the theme in this browser |
 | `lib/uploads.ts`, `lib/download.ts` | Reading an upload refusal; saving the evidence pack |
 | `components/shell` | Sidebar, top bar, toasts |
@@ -96,7 +97,7 @@ Status is never shown by colour alone: every badge carries its words.
 
 ## Verified
 
-- `npm test`: 82 tests in 9 files pass (after update 26) (API parsing and errors, upload refusals and the password rule, null and Indian formatting, consent gating, CA input checks, reviewer references, decision navigation (including a decision the service records in another case), the old run's address, recent-case storage, export download, the rule sign-off calls, the CA reference check, rules by workflow, what changed at the firm since a run, and a case's latest run).
+- `npm test`: 88 tests in 10 files pass (after update 27) (API parsing and errors, upload refusals and the password rule, null and Indian formatting, consent gating, CA input checks, reviewer references, decision navigation (including a decision the service records in another case), the old run's address, recent-case storage, export download, the rule sign-off calls, the CA reference check, rules by workflow, what changed at the firm since a run, a case's latest run, and the holder check's words and places).
 - `npm run build`: compiles and type-checks every page and test.
 - In a browser against the service, on synthetic files: all four workflows from a new case to the run; a locked PDF (wrong then right password) and a scanned PDF refused with its reason; the dividend figures (US ₹13,261.18, GB ₹8,420.00, total ₹21,681.18), the credit waiting, a bad input refused, then 31.2 and 25 giving the US credit ₹3,315.09 in a new run; an F&O decision moving to a new run with both ids while the old run stays as it was; the evidence pack downloaded as `arthtrace-evidence-{run_id}.zip`; the funds ledger closing at ₹6,749.50 with a difference of ₹0.00, and the broken ledger's E3 naming page 1, lines 20 and 22; the ledger against the bank with E15 and E16; both themes; 390, 820, 1280, 1440 and 1920 pixels wide, with no sideways scrolling; and every screen with the service stopped.
 
@@ -124,3 +125,9 @@ The run page says which of its rules await a sign-off and links to them. When th
 A case's latest run is now the run its inputs gave last (`latest_run` from the service), not the last one made: withdrawing a sign-off or a decision gives an earlier run again, and that run is then the latest.
 
 Checked in a browser against the service on the synthetic F&O case: the notice and its link landing on PNL-FIFO; a name refused as the CA reference and the review tick required; the sign-off recorded; the run offering a new run, which showed PNL-FIFO confirmed by CA-01 and TURNOVER-ICAI still waiting; the evidence drawer naming CA-01; withdrawal kept in the list; running again giving the first run back, marked Latest on the case page; both themes; 390 and 1280 pixels wide, with no sideways scrolling.
+
+## Update 27
+
+Every run now checks that the case's files are one person's. Under the figures, a Holder line says what the check found: every file that names its holder names the same one (with how they are linked, such as by name or PAN), the files name different holders (E17), or ArthTrace could not confirm one holder (E18, or nothing to compare). "Where each file names its holder" lists each file's places, such as PAN (page 1, line 2), and never a value: the engine keeps none, so the CA reads the value in the file. The two new exceptions open in the drawer like the others, pointing at the lines that differ.
+
+Checked in a browser against the service: a ledger with its client's bank statement (one holder, linked by name), and with another made-up client's (E17 at both name lines, with a note recorded on it); both themes; 390 pixels wide, with no sideways scrolling.

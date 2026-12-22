@@ -19,6 +19,7 @@ import ExportPanel from "./ExportPanel";
 import FiguresTable from "./FiguresTable";
 import RunHeader from "./RunHeader";
 import RulesNotice from "./RulesNotice";
+import HolderPanel from "./HolderPanel";
 import WorkflowPanel from "./WorkflowPanel";
 
 type Load<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "failed"; status: number; message: string };
@@ -260,8 +261,9 @@ export default function RunWorkspace({ runId }: { runId: string }) {
         <div className="section-body flush">
           {groups.length ? <FiguresTable groups={groups} onTrace={onTrace} /> : <EmptyState title="No figures">This run reported no figures.</EmptyState>}
         </div>
-        <div className="section-body" style={{ borderTop: "1px solid var(--border)" }}>
+        <div className="section-body stack" style={{ borderTop: "1px solid var(--border)", gap: 14 }}>
           <WorkflowPanel run={current} />
+          <HolderPanel check={current.holders} fileNames={fileNames} />
         </div>
       </section>
 

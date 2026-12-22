@@ -9,6 +9,9 @@ file is refused. An adapter for a real platform's statement takes the same shape
 
 The header repeats on every page. Dates read "15 Sep 2025"; amounts read "1,234.56", in the
 currency paid. After the last dividend, one line per currency reads "Total USD 163.45 40.86".
+
+The account the statement is for, printed under the title, is read only for the holder check (holder(),
+kernel/holders.py): no raw row holds it.
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from decimal import Decimal
 
 from arth_engine.errors import RowError
 from arth_engine.kernel import pdf
+from arth_engine.kernel.holders import ACCOUNT, HolderMark
 from arth_engine.kernel.ids import record_id
 from arth_engine.model import RawRow, SourceLocation
 
@@ -30,6 +34,8 @@ SUBTITLE = "Dividend and withholding statement"
 COLUMNS = ("Pay date", "Security", "ISIN", "Country", "Currency", "Gross", "Tax withheld")
 NAMES = dict(zip(fields.FIELDS, COLUMNS))  # each field and the statement's column for it
 END = re.compile(r"^Total\b")
+ACCOUNT_LINE = re.compile(r"Account (\S+)(?: \(made up\))?")  # the made-up statement says so after its account
+ISSUER = "example.global_brokerage"
 SKIP = re.compile(r"^Made-up statement\b|\bPage \d+ of \d+$")  # the page footer
 
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -72,6 +78,15 @@ class SampleDividendStatement:
         ]
         _check_totals(found, rows, name)
         return rows
+
+    def holder(self, blob: bytes, layout: str, document_sha256: str, name: str) -> tuple[HolderMark, ...]:
+        """The account the statement is for, from the first page."""
+        for line in pdf.read(blob).pages[0].lines:
+            found = ACCOUNT_LINE.fullmatch(line.text.strip())
+            if found:
+                source = SourceLocation(document_sha256, line.page, line.number)
+                return (HolderMark(ACCOUNT, ISSUER, "Account", source, found.group(1)),)
+        return ()
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[Dividend]:
         return [_dividend(row, name) for row in rows]

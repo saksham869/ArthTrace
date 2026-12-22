@@ -7,6 +7,9 @@ ledger (ledger_samples.py) against the bank account its money moves through.
                 exactly one bank line.
     PROBLEMS    the same account with the 20,000.00 payout of 24 Sep 2025 missing, and a 15,000.00 rent
                 payment on 2 Aug 2025, the day after the 15,000.00 deposit, so two bank lines fit it
+    NAMED       BANK with the template's two holder columns filled on every line: the sample client's
+                name and the account number as a bank prints it, most digits hidden
+    OTHER       BANK as another made-up client's statement: the holder check tells it apart (E17)
     CASE        a case.json for the ledger and BANK
 
 The client, the broker, the employer and every amount are made up; no bank issued these files.
@@ -29,6 +32,8 @@ HEADER = "date,value_date,narration,reference,currency,debit,credit,balance"
 BROKER_IN = "UPI to Sample Broker (made up), funds added"
 BROKER_OUT = "Payout from Sample Broker (made up)"
 SALARY = "Salary, Example Employer (made up)"
+HOLDER = ("Sample Client (made up)", "XXXXXXXX4321")  # as ledger_samples names the client; most digits hidden
+OTHER_HOLDER = ("Other Client (made up)", "XXXXXXXX8765")
 
 # (date, narration, reference, debit, credit), oldest first.
 LINES = (
@@ -59,15 +64,17 @@ LINES = (
 )
 
 
-def statement(lines: tuple[tuple[str, str, str, str, str], ...], opening: Decimal = OPENING) -> bytes:
-    """The CSV, each line with the balance after it."""
+def statement(
+    lines: tuple[tuple[str, str, str, str, str], ...], opening: Decimal = OPENING, holder: tuple[str, str] | None = None
+) -> bytes:
+    """The CSV, each line with the balance after it; with holder, its name and account number on every line."""
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
-    writer.writerow(HEADER.split(","))
+    writer.writerow(HEADER.split(",") + (["account_holder", "account_number"] if holder else []))
     balance = opening
     for day, narration, reference, debit, credit in lines:
         balance += Decimal(credit) - Decimal(debit)
-        writer.writerow([day, day, narration, reference, "INR", debit, credit, f"{balance:.2f}"])
+        writer.writerow([day, day, narration, reference, "INR", debit, credit, f"{balance:.2f}"] + list(holder or ()))
     return out.getvalue().encode("utf-8")
 
 
@@ -80,6 +87,8 @@ def problems() -> tuple[tuple[str, str, str, str, str], ...]:
 
 BANK = statement(LINES)
 PROBLEMS = statement(problems())
+NAMED = statement(LINES, holder=HOLDER)
+OTHER = statement(LINES, holder=OTHER_HOLDER)
 CONSENT = dict(ledger_samples.CASE["consent"], data_categories=["broker_statements", "bank_statements"])
 CASE = {
     "firm_ref": "FIRM-DEMO",
@@ -88,7 +97,13 @@ CASE = {
     "consent": CONSENT,
     "documents": ["ledger.pdf", "bank.csv"],
 }
-FILES = {"ledger.pdf": ledger_samples.LEDGER, "bank.csv": BANK, "bank-problems.csv": PROBLEMS}
+FILES = {
+    "ledger.pdf": ledger_samples.LEDGER,
+    "bank.csv": BANK,
+    "bank-problems.csv": PROBLEMS,
+    "bank-named.csv": NAMED,
+    "bank-other-holder.csv": OTHER,
+}
 
 
 def write(folder: Path) -> Path:

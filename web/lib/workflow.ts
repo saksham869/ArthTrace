@@ -134,6 +134,8 @@ export const CODES: Record<string, string> = {
   E14: "Foreign tax is above the treaty rate, or a CA input is missing",
   E15: "One statement has a line the other does not",
   E16: "A line could be matched in more than one way",
+  E17: "The files name different holders",
+  E18: "The files may name one holder, which a CA confirms",
 };
 
 export const DECISIONS = {

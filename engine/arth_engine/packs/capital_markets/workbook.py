@@ -15,7 +15,20 @@ from pathlib import Path
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
-from arth_engine.export.xlsx import DAY, FONT, MONEY, PRICE, WHOLE, Checkpoint, Sheet, new_workbook, save
+from arth_engine.export.xlsx import (
+    DAY,
+    FONT,
+    MONEY,
+    PRICE,
+    WHOLE,
+    Checkpoint,
+    Sheet,
+    holder_rows,
+    new_workbook,
+    place_text,
+    save,
+)
+from arth_engine.kernel import holders
 from arth_engine.kernel.ids import short
 from arth_engine.kernel.rules import confirmed_text
 from arth_engine.model import RunResult
@@ -177,6 +190,8 @@ def write(
         detail = finding.detail
         if "rows" in detail:
             where = "rows " + ", ".join(str(row) for row in detail["rows"])
+        elif "lines" in detail:  # a finding that points at lines, such as the holder check's
+            where = "; ".join(place_text(line, names) for line in detail["lines"])
         else:
             where = f"{detail.get('instrument_key', '')} {detail.get('side', '')} {detail.get('quantity', '')}".strip()
         status = decided.get(finding.id, "open")
@@ -197,6 +212,8 @@ def write(
     for document in result.documents:
         sources.row([document.name, document.sha256, document.kind, document.layout])
     sources.blank()
+    holder_rows(sources, result.holders, names)
+    sources.blank()
     sources.row(["Rule", "Parameters SHA-256", "Version", "CA confirmed"], header=True)
     for rule in pnl.rules:
         sources.row([rule["id"], rule["params_sha256"], rule["version"], confirmed_text(rule)])
@@ -216,6 +233,7 @@ def write(
         ("Manifest hash", result.manifest_sha256),
         ("Status", "Draft for CA review. Figures are before charges until contract notes are supplied."
                    + (" Awaiting CA confirmation of the treatment rules." if awaiting else "")),
+        ("Holder", holders.summary_text(result.holders)),
         ("How to check", "Every figure on BP and CG is a formula over Matches; every match names its two trades; every trade names its file and row."),
     ):
         cover.row([label, value])

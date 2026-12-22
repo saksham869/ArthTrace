@@ -22,6 +22,7 @@ This repository holds the engine first. The service, screens and API connect to 
 4. The same files, rules and engine always give the same manifest hash.
 5. The NSE rows in `testpack/market/` belong to NSE and are here only as test input. Raw NSE downloads stay outside the repo.
 6. The CA decides. Every exception stays visible, and a CA's decision is an input that starts a new run: rejecting an exception reverses what the engine did with it, such as a duplicate it set aside. Figures from a rule say "awaiting CA confirmation" until a CA of the firm signs off that rule version.
+7. The engine never stores a name or PAN. A case carries a client reference. A file's holder details (its PAN, name or account) are read only to check that every file in a case is one person's, and a run keeps where each is printed, never the value.
 
 ## Week 1 check
 
@@ -74,6 +75,22 @@ Every rule the engine applies has an id, a version, its basis in words (the law,
 A CA signs off one rule version by its id, version and parameter hash, with the CA's reference (a membership number or the firm's own reference, never a name) and the day. A sign-off is an input, like a decision: the run records it on that rule in the manifest (format 0.5), in the workflow's own files and in the working paper's rule table ("yes, by CA-01 on 2026-12-22"), so the run hash changes and figures from that rule stop saying "awaiting CA confirmation". The figures themselves do not change. A sign-off never stretches to other parameters: when the engine changes a rule's parameters, that is a new version, and it waits for a sign-off of its own. One version of a rule can hold different parameters for different years (FX-SBI-TT under rule 115 and under rule 206), which is why the hash, not the version alone, is what a CA confirms.
 
 In a case folder, sign-offs go under `rule_confirmations` in `case.json` (`[{"rule_id": "PNL-FIFO", "version": "0.1.0", "params_sha256": "…", "confirmed_by": "CA-01", "confirmed_on": "2026-12-22"}]`). In the service and the web app, a CA of the firm signs off a rule version once, on the Rules page, and each of the firm's cases records it from its next run; a run made before keeps what it had.
+
+## One holder per case
+
+Every run checks that the files that name their holder name the same one (HOLDER-MATCH, in `engine/arth_engine/kernel/holders.py`), on every workflow. An adapter whose files print a holder reads what they print: the Groww ledger its client's PAN, name and codes, the bank template its optional `account_holder` and `account_number` columns, the sample dividend statement its account. The check compares them across the case's files:
+
+- A tax id (a PAN) from one issuer that differs tells two holders apart, whatever else agrees. An account printed in full and equal on two files links them; accounts that differ are no conflict, because one holder can have several.
+- Names are compared without case, punctuation, word order or honorifics. Equal names link files that no PAN tells apart. Names that could be one person's, such as an initial for a first name, link nothing: the CA confirms. Names that cannot be one person's tell two holders apart, unless a PAN or an account links the files.
+
+E17 (high) says the files name different holders and points at the lines that differ: the engine cannot tell which is the client's, so the CA removes the other person's files or records a decision. E18 (medium) says the files may name one holder in a way a CA must confirm. The manifest (format 0.6) records where each file names its holder, by page and line, the holders the files make and how each pair compares, never a value. The working paper's Cover says what the check found, and its Sources tab lists the places. A record still keeps its own columns as printed: a real Groww statement's settlement numbers begin with the client's code.
+
+```bash
+python3 testpack/bank_samples.py
+cd engine && uv run arth run ../testpack/out/bank --pack ledger_bank --out ../runs/recon
+```
+
+Swap `bank.csv` for `bank-named.csv` in that case to see the ledger and the bank statement linked by name, or for `bank-other-holder.csv` to see E17.
 
 ## The funds ledger
 

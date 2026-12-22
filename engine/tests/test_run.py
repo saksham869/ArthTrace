@@ -140,7 +140,7 @@ def test_clean_pack_leaves_nothing_open_and_no_sale_without_a_purchase(packs):
 
 def test_manifest_carries_the_rules_and_the_totals(packs):
     manifest = run_case(packs / "clean").manifest
-    assert manifest["format"] == "arthtrace.manifest/0.5"
+    assert manifest["format"] == "arthtrace.manifest/0.6"
     assert manifest["references"] == []  # this workflow reads no reference data
     assert [rule["id"] for rule in manifest["rules"]] == ["PNL-FIFO", "TURNOVER-ICAI"]
     assert all(len(rule["params_sha256"]) == 64 and rule["ca_confirmed"] is False for rule in manifest["rules"])
@@ -154,7 +154,7 @@ def test_manifest_carries_the_rules_and_the_totals(packs):
 def test_a_pack_without_r2_runs_no_duplicate_check(packs):
     no_checks = replace(ITR3_FNO, checks=())
     result = run(load_case(packs / "seeded"), no_checks, local_ports(packs / "seeded"))
-    assert result.manifest["checks"] == []
+    assert result.manifest["checks"] == [{"id": "HOLDER-MATCH", "version": "0.1.0"}]  # the kernel's, on every workflow
     assert len(result.counted_records) == len(result.records)  # nothing set aside, so the copy counts twice
     # The extra copy is left open at year end, so E13 replaces the E4 that R2 would have raised.
     assert [finding.code for finding in result.findings] == ["E13"]

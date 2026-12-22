@@ -9,8 +9,12 @@ client's codes, then a table under a header printed over two lines:
 
 Entries run newest first, so the last one printed is the oldest. A payment reference or a voucher
 number too long for its column wraps onto the line below, and its pieces join without a space. Dates
-read 01/04/2025; amounts read 1234.56, 1234.5 or 0, in rupees. The client's name, PAN and codes,
-printed above the table, are never read.
+read 01/04/2025; amounts read 1234.56, 1234.5 or 0, in rupees.
+
+The client's codes, PAN and name, printed above the table as label and value pairs, are read only for
+the holder check (holder(), kernel/holders.py), which keeps their places, never their values; the raw
+rows leave the block out. A real statement's settlement numbers and bill references begin with the
+client's code, and the entries keep them as printed.
 
 An entry's kind comes from its segment type: GROWW_UPI is a deposit, GROWW_WITHDRAW a withdrawal and
 STOCKS_SETTLEMENT a settlement bill. A segment type not seen yet is kept as "other", with its code,
@@ -28,6 +32,7 @@ from decimal import Decimal
 
 from arth_engine.errors import RowError
 from arth_engine.kernel import pdf
+from arth_engine.kernel.holders import ACCOUNT, NAME, TAX_ID, HolderMark
 from arth_engine.kernel.ids import record_id
 from arth_engine.kernel.money import Money
 from arth_engine.model import RawRow, SourceLocation
@@ -47,6 +52,12 @@ WRAPS = ("Bill Cheque No.", "Voucher No.")  # the columns whose values wrap onto
 STATEMENT = "Statement"  # the raw row holding the title line, from which every entry takes the period
 KINDS = {"GROWW_UPI": DEPOSIT, "GROWW_WITHDRAW": WITHDRAWAL, "STOCKS_SETTLEMENT": SETTLEMENT}
 NOT_GIVEN = "N/A"
+CLIENT = {  # each label printed above the table, and the holder mark its value gives
+    "Unique Client Code:": (ACCOUNT, "groww.ucc"),
+    "PAN:": (TAX_ID, "IN"),
+    "Client Name:": (NAME, ""),
+    "Back-office Client Code:": (ACCOUNT, "groww.back_office"),
+}
 
 _DATE = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
 _AMOUNT = re.compile(r"\d+(?:\.\d{1,2})?")
@@ -100,6 +111,24 @@ class GrowwFundsLedger:
         return [raw(title.page, title.number, ((STATEMENT, title.text),))] + [
             raw(row.page, row.line, row.cells) for row in found.rows
         ]
+
+    def holder(self, blob: bytes, layout: str, document_sha256: str, name: str) -> tuple[HolderMark, ...]:
+        """The client's codes, PAN and name: each label above the table, and the value printed after it on
+        its line. A label printed without a value gives nothing."""
+        marks: list[HolderMark] = []
+        seen: set[str] = set()
+        for line in pdf.read(blob).pages[0].lines[1:]:
+            segments = [segment.text.strip() for segment in line.segments()]
+            if segments and segments[0] == KEY.split()[0]:  # the table's header: the client's block is above it
+                break
+            for index, label in enumerate(segments):
+                if label not in CLIENT or label in seen or index + 1 >= len(segments) or segments[index + 1] in CLIENT:
+                    continue
+                seen.add(label)
+                kind, issuer = CLIENT[label]
+                source = SourceLocation(document_sha256, line.page, line.number)
+                marks.append(HolderMark(kind, issuer, label.rstrip(":"), source, segments[index + 1]))
+        return tuple(marks)
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[LedgerEntry]:
         """Every entry, numbered oldest first, with the period from the title."""

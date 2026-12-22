@@ -18,7 +18,8 @@ from pathlib import Path
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
-from arth_engine.export.xlsx import DAY, FONT, MONEY, PRICE, Checkpoint, Sheet, new_workbook, save
+from arth_engine.export.xlsx import DAY, FONT, MONEY, PRICE, Checkpoint, Sheet, holder_rows, new_workbook, save
+from arth_engine.kernel import holders
 from arth_engine.kernel.ids import short
 from arth_engine.kernel.rules import confirmed_text
 from arth_engine.model import CaseInput, RunResult
@@ -180,6 +181,8 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
     for document in result.documents:
         sources.row([document.name, document.sha256, document.kind, document.layout])
     sources.blank()
+    holder_rows(sources, result.holders, names)
+    sources.blank()
     sources.row(["Reference file", "SHA-256", "Kind", ""], header=True)
     for file in result.references:
         sources.row([file.name, file.sha256, file.kind, ""])
@@ -219,6 +222,7 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
         ("Manifest hash", result.manifest_sha256),
         ("Status", status),
         ("Foreign tax credit", _credit_words(income)),
+        ("Holder", holders.summary_text(result.holders)),
         ("How to check", "Each country's total on FSI is a formula over Dividends; each dividend names its SBI rate, "
                          "with the rate file's row on Rates, and its own file and row (for a PDF, page and line). "
                          "The credit on Credit is a formula over Withheld, where each dividend's tax has its own SBI "
