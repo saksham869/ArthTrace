@@ -15,7 +15,18 @@ from pathlib import Path
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils import get_column_letter
 
-from arth_engine.export.xlsx import DAY, FONT, MONEY, Checkpoint, Sheet, holder_rows, new_workbook, place_text, save
+from arth_engine.export.xlsx import (
+    DAY,
+    FONT,
+    MONEY,
+    Checkpoint,
+    Sheet,
+    holder_rows,
+    map_rows,
+    new_workbook,
+    place_text,
+    save,
+)
 from arth_engine.kernel import holders
 from arth_engine.kernel.ids import short
 from arth_engine.kernel.rules import confirmed_text
@@ -150,6 +161,7 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
     for document in result.documents:
         sources.row([document.name, document.sha256, document.kind, document.layout])
     sources.blank()
+    map_rows(sources, result.maps)
     holder_rows(sources, result.holders, names)
     sources.blank()
     sources.row(["Rule", "Parameters SHA-256", "Version", "CA confirmed"], header=True)

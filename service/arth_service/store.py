@@ -9,7 +9,8 @@ files, such as a rate file, sit side by side in its documents folder, so no two 
 
 A firm's sign-offs on rule versions sit in firms/, one file per firm, named by a hash of the firm's
 reference. A withdrawn sign-off stays in the file with the time it was withdrawn, so the record of who
-confirmed what, and when, is never lost.
+confirmed what, and when, is never lost. The firm's maps of statement layouts sit beside them, every
+version kept: a map is never changed, only followed by a new version or withdrawn.
 """
 from __future__ import annotations
 
@@ -238,6 +239,48 @@ class Store:
                 _write(self._firm_file(firm_ref), {"firm_ref": firm_ref, "confirmations": listed})
                 return item
         raise NotFound(f"firm {firm_ref} has no sign-off on {key[0]} {key[1]} with that parameter hash")
+
+
+    # Maps: a firm's CA writes a map once for a layout no adapter reads, and each later run of the firm's cases uses it
+
+    def _maps_file(self, firm_ref: str) -> Path:
+        return self._firm_file(firm_ref).with_name("maps.json")
+
+    def maps(self, firm_ref: str) -> list[dict]:
+        """Every map version the firm has recorded, oldest first, withdrawn ones included."""
+        path = self._maps_file(firm_ref)
+        return _read(path)["maps"] if path.is_file() else []
+
+    def active_maps(self, firm_ref: str) -> list[dict]:
+        """Each map's newest version, unless it was withdrawn: a withdrawn map reads nothing until a new version."""
+        newest: dict[str, dict] = {}
+        for item in self.maps(firm_ref):
+            newest[item["id"]] = item
+        return [item for item in newest.values() if not item.get("withdrawn_at")]
+
+    def add_map(self, firm_ref: str, entry: dict) -> dict:
+        """A map's next version: 1 for a new map, else one more than its newest, so no version is ever replaced."""
+        listed = self.maps(firm_ref)
+        expected = max((item["version"] for item in listed if item["id"] == entry["id"]), default=0) + 1
+        if entry["version"] != expected:
+            raise Conflict(
+                f"map {entry['id']} is at version {expected - 1}, so the next is version {expected}, not "
+                f"{entry['version']}; nothing was recorded"
+            )
+        path = self._maps_file(firm_ref)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write(path, {"firm_ref": firm_ref, "maps": [*listed, entry]})
+        return entry
+
+    def withdraw_map(self, firm_ref: str, map_id: str, at: str) -> dict:
+        """Marks the map's newest version withdrawn; every version stays in the file."""
+        listed = self.maps(firm_ref)
+        versions = [item for item in listed if item["id"] == map_id]
+        if not versions or versions[-1].get("withdrawn_at"):
+            raise NotFound(f"firm {firm_ref} has no map {map_id} in use")
+        versions[-1]["withdrawn_at"] = at
+        _write(self._maps_file(firm_ref), {"firm_ref": firm_ref, "maps": listed})
+        return versions[-1]
 
 
 def _rule_key(item: dict) -> tuple[str, str, str]:

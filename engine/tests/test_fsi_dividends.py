@@ -83,7 +83,7 @@ def test_a_schedule_kept_in_excel_gives_the_same_figures_as_its_csv(tmp_path):
 
 def test_the_manifest_names_the_rate_file_by_its_hash(tmp_path):
     result = run_fsi(make_case(tmp_path / "case"))
-    assert result.manifest["format"] == "arthtrace.manifest/0.6"
+    assert result.manifest["format"] == "arthtrace.manifest/0.7"
     assert result.manifest["references"] == [{"kind": "sbi.tt_buying_rates", "sha256": document_id(RATES)}]
     assert result.manifest["records"]["conversions"]["count"] == 3
 

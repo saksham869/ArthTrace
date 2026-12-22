@@ -1,7 +1,8 @@
 """Funds ledger against the bank statement: every deposit and withdrawal matched to the bank account.
 
 The fourth workflow, and the first to pair two sources. It reads a funds ledger (today Groww's PDF)
-and the bank statements of the accounts its money moves through (today ArthTrace's CSV template).
+and the bank statements of the accounts its money moves through: ArthTrace's template, as a CSV file or an
+Excel workbook, or a bank's own download in a layout a CA has mapped (banking/adapters/bank_map.py).
 Both statements' running balances are checked line by line (LEDGER-BALANCE, BANK-BALANCE: E3 where
 one breaks). MATCH-LEDGER-BANK then pairs each deposit with a bank debit and each withdrawal with a
 bank credit, of the same amount, within three days, using the kernel's matcher: E15 for a deposit or
@@ -18,9 +19,10 @@ from typing import Any
 from arth_engine.export import formula_check
 from arth_engine.model import CaseInput, RunResult
 from arth_engine.outputs import write_json
-from arth_engine.workflow import Computation, WorkflowPack
+from arth_engine.workflow import Computation, MapKind, WorkflowPack
 
 from .banking import balance as bank_balance
+from .banking.adapters import bank_map
 from .banking.adapters.bank_statement import BankStatementTemplate
 from .funds import balance as ledger_balance
 from .funds.adapters.groww_ledger import GrowwFundsLedger
@@ -93,6 +95,8 @@ LEDGER_BANK = WorkflowPack(
     title="Funds ledger against the bank: every deposit and withdrawal matched to the bank statement",
     reads=(
         "a Groww funds ledger PDF, and the bank statement in ArthTrace's template "
-        "(date, value_date, narration, reference, currency, debit, credit, balance) as a CSV file or an Excel workbook"
+        "(date, value_date, narration, reference, currency, debit, credit, balance) as a CSV file or an Excel workbook, "
+        "or a bank's own download in a layout the firm has mapped"
     ),    rule_catalog=(ledger_bank.INFO, compute.INFO),
+    maps=(MapKind(bank_map.KIND, bank_map.FIELDS, bank_map.check, bank_map.MappedBankStatement),),
 )

@@ -135,3 +135,7 @@ Checked in a browser against the service: a ledger with its client's bank statem
 ## Update 28
 
 A bank statement or a dividend schedule in ArthTrace's template can be uploaded as an Excel workbook (`.xlsx`). The service reads it, and the screens show it as they show a CSV: each line at its row, with its cells as the workbook holds them (5000 where the CSV writes 5000.00). A workbook locked with a password is refused with the service's words, and no password is asked for, since ArthTrace does not unlock workbooks: the refusal says to save a copy without one (`tests/uploads.test.ts`). No screen changed.
+
+## Update 29
+
+A firm can read a bank's own download once a CA has mapped its layout (`POST /firms/{firm}/maps` in the service). The uploader then accepts the bank's file, as every file is checked as a run reads it, and a bank line's evidence shows its row with the cells under the bank's own titles, as printed (5,000.00, 2,05,000.00 Cr). A run's response lists the maps that read its files (`maps`). No screen changed: the screen where a CA builds a map from a refused upload comes next.

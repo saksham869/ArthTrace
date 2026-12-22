@@ -8,6 +8,7 @@ when a pack needs one.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import fields, is_dataclass, replace
 from typing import Any
 
@@ -17,9 +18,19 @@ from .errors import CaseFileError, ConsentMissing, DuplicateDocument, InputNotUs
 from .kernel import holders
 from .kernel.ids import document_id, short
 from .kernel.rules import confirm
-from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, RunResult, excluded_record_ids, latest_decisions
+from .model import (
+    CaseInput,
+    Document,
+    Finding,
+    RawRow,
+    ReferenceFile,
+    RunResult,
+    StatementMap,
+    excluded_record_ids,
+    latest_decisions,
+)
 from .ports import Ports
-from .workflow import WorkflowPack, check_ca_inputs
+from .workflow import Adapter, WorkflowPack, check_ca_inputs
 
 STAGES = ("intake", "parse", "standardise", "validate", "match", "compute", "classify", "review", "export")
 
@@ -66,6 +77,28 @@ def _read_references(
     return tuple(files), parsed
 
 
+def mapped_adapters(maps: Iterable[StatementMap], pack: WorkflowPack) -> tuple[Adapter, ...]:
+    """An adapter for each map of a kind this workflow reads, for detection beside the pack's own adapters.
+    A firm keeps maps for every workflow, so a map of another kind is not this run's input; one id given
+    in two versions is refused. The service checks uploads with the same adapters a run uses."""
+    kinds = {spec.kind: spec for spec in pack.maps}
+    given: dict[str, int] = {}
+    adapters: list[Adapter] = []
+    for statement_map in maps:
+        if statement_map.id in given:
+            versions = f"versions {given[statement_map.id]} and {statement_map.version}"
+            raise CaseFileError(f"the map {statement_map.id} is given twice ({versions}); give one")
+        given[statement_map.id] = statement_map.version
+        spec = kinds.get(statement_map.kind)
+        if spec is None:
+            continue
+        refused = spec.check(statement_map)
+        if refused:
+            raise CaseFileError(f"map {statement_map.id} v{statement_map.version}: {refused}")
+        adapters.append(spec.adapter(statement_map))
+    return tuple(adapters)
+
+
 def _with_rules(result: Any, rules: tuple[dict[str, Any], ...], pack: WorkflowPack) -> Any:
     """The pack's own result carries the rules it applied, for its files: it gets the confirmed ones."""
     if not (is_dataclass(result) and any(item.name == "rules" for item in fields(result))):
@@ -95,14 +128,17 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     given = f"; {len(case.ca_inputs)} CA inputs recorded" if case.ca_inputs else ""
     stages.append(("intake", f"consent checked; {hashed} hashed{given}"))
 
-    # 2. Parse: each file detected by its contents and read as raw rows, untouched. What a file prints about
-    # its holder (a PAN, a name, a client code) is read apart from its rows, for the holder check alone.
+    # 2. Parse: each file detected by its contents and read as raw rows, untouched, by the pack's adapters or by
+    # a CA's map of its layout. What a file prints about its holder (a PAN, a name, a client code) is read apart
+    # from its rows, for the holder check alone.
+    adapters = pack.adapters + mapped_adapters(case.maps, pack)
     documents: list[Document] = []
     raw_rows: list[RawRow] = []
     marks: list[holders.HolderMark] = []
+    used: dict[str, StatementMap] = {}
     parsed = []
     for ref, blob, sha in received:
-        adapter, layout = registry.detect(blob, ref, pack.adapters)
+        adapter, layout = registry.detect(blob, ref, adapters)
         if adapter.kind not in pack.inputs:
             raise InputNotUsed(f"{ref} is a {adapter.kind} file, which the {pack.id} workflow does not read")
         rows = adapter.parse(blob, layout, sha, ref)
@@ -112,10 +148,15 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         documents.append(Document(sha256=sha, name=ref, size=len(blob), kind=adapter.kind, layout=layout))
         raw_rows.extend(rows)
         parsed.append((adapter, layout, ref, rows))
+        statement_map = getattr(adapter, "statement_map", None)
+        if statement_map is not None:
+            used[statement_map.id] = statement_map
     missing = sorted(set(pack.required) - {document.kind for document in documents})
     if missing:
         raise MissingInput(f"the {pack.id} workflow needs {', '.join(missing)}, and none was supplied")
-    stages.append(("parse", f"{len(raw_rows)} raw rows from {len(documents)} documents"))
+    maps_used = tuple(used[key] for key in sorted(used))
+    read_by = f"; {len(maps_used)} map(s) read their layouts" if maps_used else ""
+    stages.append(("parse", f"{len(raw_rows)} raw rows from {len(documents)} documents{read_by}"))
 
     # 3. Standardise: raw rows become the pack's records, each tied to its source row.
     records: list[Any] = []
@@ -193,6 +234,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         references=reference_files,
         matching=matching,
         holders=holder_summary,
+        maps=maps_used,
     )
     stages.append(("export", f"manifest {short(sha)}"))
 
@@ -234,4 +276,5 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         decisions=tuple(case.decisions),
         matched=matching.result if matching is not None else None,
         holders=holder_summary,
+        maps=maps_used,
     )

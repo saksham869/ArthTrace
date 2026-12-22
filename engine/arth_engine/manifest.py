@@ -16,6 +16,8 @@ inputs, such as the rate of Indian tax for a foreign tax credit: a changed input
 Format 0.5 lets a rule entry name the CA who confirmed that version and the day (kernel/rules.confirm): a
 new sign-off gives a new run. Format 0.6 adds the holder check (kernel/holders.py): where each file names
 its holder, by page and line and never by value, the holders the files make, and how each pair compares.
+Format 0.7 adds the maps (kernel/maps.py): each map a CA wrote for a layout no adapter reads that read one
+of the run's files, with its definition, its hash and who confirmed it; a new version gives a new run.
 """
 from __future__ import annotations
 
@@ -23,11 +25,11 @@ from typing import Any
 
 from .errors import InvariantBroken
 from .kernel.canonical import digest
-from .model import CaseInput, Document, Finding, RawRow, ReferenceFile
+from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, StatementMap
 from .version import engine_identity
 from .workflow import Computation, Matching, WorkflowPack
 
-FORMAT = "arthtrace.manifest/0.6"
+FORMAT = "arthtrace.manifest/0.7"
 
 
 def _digest_of(records) -> dict[str, Any]:
@@ -60,6 +62,7 @@ def build(
     references: tuple[ReferenceFile, ...] = (),
     matching: Matching | None = None,
     holders: dict[str, Any] | None = None,
+    maps: tuple[StatementMap, ...] = (),
 ) -> tuple[dict[str, Any], str]:
     if holders is None:
         raise InvariantBroken("a manifest records the holder check; the run gave none")
@@ -72,6 +75,7 @@ def build(
         "checks": sorted(checks, key=lambda check: check["id"]),
         "inputs": sorted((document.manifest_entry() for document in documents), key=lambda entry: entry["sha256"]),
         "references": sorted((file.manifest_entry() for file in references), key=lambda entry: entry["kind"]),
+        "maps": sorted((item.manifest_entry() for item in maps), key=lambda entry: entry["id"]),  # each layout map used
         "records": _record_groups(pack, raw_rows, records, computation, matching),
         "computed": computation.totals,
         "findings": sorted((finding.to_canonical() for finding in findings), key=lambda item: item["id"]),

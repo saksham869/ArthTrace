@@ -17,9 +17,9 @@ import pytest
 from openpyxl import load_workbook
 
 from arth_engine import cli
-from arth_engine.errors import CaseFileError, MissingInput, RowError
+from arth_engine.errors import AmbiguousLayout, CaseFileError, MissingInput, RowError, UnknownLayout
 from arth_engine.export import formula_check
-from arth_engine.kernel import pdf, xlsx
+from arth_engine.kernel import maps, pdf, xlsx
 from arth_engine.local import load_case, local_ports
 from arth_engine.outputs import write_all
 from arth_engine.packs import FUNDS_LEDGER, LEDGER_BANK
@@ -322,3 +322,143 @@ def test_the_command_line_prints_the_reconciliation(tmp_path, capsys):
     assert "bank-1.csv row 14 (a bank line)" in printed
     assert "Withdrawals    3 for ₹37,000.00: 2 matched, 1 with no bank line (₹20,000.00)" in printed
     assert cli.main(["verify", str(folder), str(out)]) == 0
+
+
+def mapped_case(folder: Path, bank: bytes = bank_samples.EXAMPLE, *raws: dict, name: str = "example-bank.csv") -> Path:
+    """The ledger with a bank's own download, and the case's maps as files beside them."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "ledger.pdf").write_bytes(ledger_samples.LEDGER)
+    (folder / name).write_bytes(bank)
+    listed = []
+    for index, raw in enumerate(raws or (bank_samples.EXAMPLE_MAP,)):
+        listed.append(f"map-{index + 1}.json")
+        (folder / listed[-1]).write_text(json.dumps(raw), encoding="utf-8")
+    case = dict(bank_samples.CASE, documents=["ledger.pdf", name], maps=listed)
+    (folder / "case.json").write_text(json.dumps(case), encoding="utf-8")
+    return folder
+
+
+def without_rows(result) -> list[tuple]:
+    return [line[1:] for line in bank_lines(result)]
+
+
+def test_a_banks_own_download_read_by_a_cas_map_pairs_like_the_template(tmp_path):
+    template = run_case(make_case(tmp_path / "template"))
+    mapped = run_case(mapped_case(tmp_path / "mapped"))
+    assert without_rows(mapped) == without_rows(template)
+    assert mapped.computed.totals == template.computed.totals and mapped.findings == ()
+    layouts = {document.name: document.layout for document in mapped.documents}
+    assert layouts["example-bank.csv"] == "map:example-bank-savings/v1"
+    (entry,) = mapped.manifest["maps"]
+    assert (entry["id"], entry["version"], entry["confirmed_by"], entry["confirmed_on"]) == (
+        "example-bank-savings", 1, "CA-01", "2026-12-23",
+    )  # fmt: skip
+    assert entry["sha256"] == maps.parse(bank_samples.EXAMPLE_MAP, "test").sha256
+    assert template.manifest["maps"] == [] and [item.id for item in mapped.maps] == ["example-bank-savings"]
+    assert dict(mapped.stages)["parse"].endswith("; 1 map(s) read their layouts")
+    workbook = run_case(mapped_case(tmp_path / "workbook", bank_samples.EXAMPLE_WORKBOOK, name="example-bank.xlsx"))
+    assert without_rows(workbook) == without_rows(template)
+
+
+def test_the_working_paper_names_the_map_that_read_the_bank_statement(tmp_path):
+    folder = mapped_case(tmp_path / "case")
+    case = load_case(folder)
+    result = run(case, LEDGER_BANK, local_ports(folder))
+    checked = write_all(result, case, tmp_path / "out")
+    sources = [row for row in load_workbook(tmp_path / "out" / "working_paper.xlsx")["Sources"].iter_rows(values_only=True)]
+    (row,) = [row for row in sources if row[0] == "example-bank-savings v1"]
+    assert row[1:] == (result.maps[0].sha256, "Example Bank (made up): savings account download", "CA-01 on 2026-12-23")
+    if formula_check.find_libreoffice() is None:
+        assert checked.status == "skipped"
+        pytest.skip("LibreOffice is not installed, so the formulas were not recalculated")
+    assert (checked.status, checked.problems) == ("passed", [])
+
+
+def test_without_its_map_a_banks_download_is_refused_not_guessed(tmp_path):
+    folder = mapped_case(tmp_path / "case")
+    case = json.loads((folder / "case.json").read_text())
+    (folder / "case.json").write_text(json.dumps(dict(case, maps=[])))
+    with pytest.raises(UnknownLayout, match="example-bank.csv: unknown layout") as refused:
+        run_case(folder)
+    assert any("missing columns: date, value_date" in reason for reason in refused.value.reasons)
+
+
+def test_a_new_version_of_the_map_gives_a_new_run_with_the_same_figures(tmp_path):
+    first = run_case(mapped_case(tmp_path / "v1"))
+    second = run_case(mapped_case(tmp_path / "v2", bank_samples.EXAMPLE, dict(bank_samples.EXAMPLE_MAP, version=2)))
+    assert second.manifest_sha256 != first.manifest_sha256
+    assert second.computed.totals == first.computed.totals
+    assert second.documents[1].layout == "map:example-bank-savings/v2"
+    confirmed_again = dict(bank_samples.EXAMPLE_MAP, confirmed_by="CA-02")  # the same map, confirmed by another CA
+    third = run_case(mapped_case(tmp_path / "again", bank_samples.EXAMPLE, confirmed_again))
+    assert third.maps[0].sha256 == first.maps[0].sha256 and third.manifest_sha256 != first.manifest_sha256
+
+
+@pytest.mark.parametrize(
+    ("raws", "error", "said"),
+    [
+        ((bank_samples.EXAMPLE_MAP, dict(bank_samples.EXAMPLE_MAP, version=2)), CaseFileError,
+         r"the map example-bank-savings is given twice \(versions 1 and 2\)"),  # fmt: skip
+        ((bank_samples.EXAMPLE_MAP, dict(bank_samples.EXAMPLE_MAP, id="example-bank-copy")), AmbiguousLayout,
+         "matches more than one layout"),  # fmt: skip
+        ((dict(bank_samples.EXAMPLE_MAP, columns={"date": "Txn Date", "narration": "Description", "debit": "Debit",
+                                                   "credit": "Credit"}),), CaseFileError,
+         "map example-bank-savings v1: the map names no column for balance"),  # fmt: skip
+    ],
+)
+def test_maps_that_cannot_be_used_together_or_at_all_are_refused(tmp_path, raws, error, said):
+    with pytest.raises(error, match=said):
+        run_case(mapped_case(tmp_path / "case", bank_samples.EXAMPLE, *raws))
+
+
+def test_a_map_of_a_kind_this_workflow_does_not_read_is_not_its_input(tmp_path):
+    other = dict(bank_samples.EXAMPLE_MAP, kind="broker.contract_notes")
+    folder = mapped_case(tmp_path / "case", bank_samples.BANK, other, name="bank.csv")
+    result = run_case(folder)
+    assert result.manifest["maps"] == [] and result.documents[1].layout == "arthtrace.bank_statement_csv/v1"
+
+
+@pytest.mark.parametrize(
+    ("listed", "files", "said"),
+    [
+        (["missing.json"], {}, "the map missing.json is listed but is not a file"),
+        (["broken.json"], {"broken.json": "{not json"}, "the map broken.json is not valid JSON"),
+        (["example-bank.csv"], {}, "is listed both as a document and as reference data or a map"),
+        ("map.json", {}, "maps must list the map files"),
+    ],
+)
+def test_a_case_files_maps_are_files_beside_it(tmp_path, listed, files, said):
+    folder = mapped_case(tmp_path / "case")
+    for name, text in files.items():
+        (folder / name).write_text(text)
+    case = json.loads((folder / "case.json").read_text())
+    (folder / "case.json").write_text(json.dumps(dict(case, maps=listed)))
+    with pytest.raises(CaseFileError, match=said):
+        load_case(folder)
+
+
+def test_the_command_line_runs_a_mapped_case_and_tries_a_map_on_a_file(tmp_path, capsys):
+    folder = mapped_case(tmp_path / "case")
+    assert cli.main(["run", str(folder), "--pack", "ledger_bank", "--out", str(tmp_path / "out")]) == 0
+    printed = capsys.readouterr().out
+    assert "example-bank.csv  map:example-bank-savings/v1" in printed
+    assert "map example-bank-savings v1: Example Bank (made up): savings account download, sha256" in printed
+    assert "confirmed by CA-01 on 2026-12-23" in printed
+    assert cli.main(["verify", str(folder), str(tmp_path / "out")]) == 0
+    capsys.readouterr()
+    assert cli.main(["map", "check", str(folder / "example-bank.csv"), str(folder / "map-1.json")]) == 0
+    printed = capsys.readouterr().out
+    assert "example-bank.csv: header at row 7; 24 lines, rows 8 to 31; the table ends at row 33" in printed
+    assert "Opening balance 120000.00 INR, closing balance 1036308.85 INR; every balance follows" in printed
+    draft = {key: value for key, value in bank_samples.EXAMPLE_MAP.items() if not key.startswith("confirmed")}
+    (tmp_path / "draft.json").write_text(json.dumps(draft))
+    assert cli.main(["map", "check", str(folder / "example-bank.csv"), str(tmp_path / "draft.json")]) == 0
+    assert "Not confirmed yet: a run reads it once it names the CA who confirmed it" in capsys.readouterr().out
+    (tmp_path / "bank.csv").write_bytes(bank_samples.BANK)
+    assert cli.main(["map", "check", str(tmp_path / "bank.csv"), str(folder / "map-1.json")]) == 1
+    assert "bank.csv does not fit: map example-bank-savings v1: its header row" in capsys.readouterr().out
+    broken = bank_samples.EXAMPLE.decode().replace('"2,350.40"', '"2,3,50.40"', 1).encode()
+    (tmp_path / "broken.csv").write_bytes(broken)
+    assert cli.main(["map", "check", str(tmp_path / "broken.csv"), str(folder / "map-1.json")]) == 2
+    said = "Refused: broken.csv, row 9, column Debit: '2,3,50.40' is not a number written 1,23,456.78"
+    assert said in capsys.readouterr().err

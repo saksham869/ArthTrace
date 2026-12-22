@@ -12,7 +12,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .errors import CaseFileError
-from .model import DECISIONS, CaseInput, Consent, Decision, RuleConfirmation
+from .kernel import maps
+from .model import DECISIONS, CaseInput, Consent, Decision, RuleConfirmation, StatementMap
 from .ports import Ports
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -171,6 +172,30 @@ def parse_rule_confirmations(raw, where: str) -> tuple[RuleConfirmation, ...]:
     return tuple(found)
 
 
+def parse_map_files(raw, where: str) -> tuple[str, ...]:
+    """maps in case.json: the files in the case folder that hold a CA's maps of layouts no adapter reads,
+    such as ["example-bank.map.json"] (kernel/maps.py)."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not all(isinstance(name, str) and name.strip() for name in raw):
+        raise CaseFileError(f"{where}: maps must list the map files in the case folder, such as [\"example-bank.map.json\"]")
+    return tuple(name.strip() for name in raw)
+
+
+def read_maps(case_dir: Path, names: tuple[str, ...], where: str) -> tuple[StatementMap, ...]:
+    found = []
+    for name in names:
+        path = case_dir / name
+        if "/" in name or "\\" in name or not path.is_file():
+            raise CaseFileError(f"{where}: the map {name} is listed but is not a file in {case_dir}")
+        try:
+            raw = json.loads(path.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+            raise CaseFileError(f"{where}: the map {name} is not valid JSON ({exc})") from exc
+        found.append(maps.parse(raw, f"{where}: the map {name}"))
+    return tuple(found)
+
+
 def load_case(case_dir: Path) -> CaseInput:
     path = case_dir / "case.json"
     if not path.is_file():
@@ -182,7 +207,8 @@ def load_case(case_dir: Path) -> CaseInput:
 
     check_case_refs(data.get("firm_ref"), data.get("case_ref"), data.get("tax_year"), str(path))
     references = parse_references(data.get("references"), str(path))
-    reference_files = {name for _, name in references}
+    map_files = parse_map_files(data.get("maps"), str(path))
+    reference_files = {name for _, name in references} | set(map_files)
 
     documents = data.get("documents")
     if documents is None:
@@ -203,7 +229,7 @@ def load_case(case_dir: Path) -> CaseInput:
         raise CaseFileError(f"{path}: documents must be a non-empty list of file names")
     both = sorted(set(documents) & reference_files)
     if both:
-        raise CaseFileError(f"{path}: {', '.join(both)} is listed both as a document and as reference data")
+        raise CaseFileError(f"{path}: {', '.join(both)} is listed both as a document and as reference data or a map")
 
     return CaseInput(
         firm_ref=data["firm_ref"].strip(),
@@ -215,4 +241,5 @@ def load_case(case_dir: Path) -> CaseInput:
         references=references,
         ca_inputs=parse_ca_inputs(data.get("ca_inputs"), str(path)),
         rule_confirmations=parse_rule_confirmations(data.get("rule_confirmations"), str(path)),
+        maps=read_maps(case_dir, map_files, str(path)),
     )

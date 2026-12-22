@@ -6,6 +6,8 @@
     arth show OUT_DIR ID                walk a record (or raw row) back to its file and row, or PDF page and line
     arth unlock LOCKED.pdf COPY.pdf     write an unlocked copy of a password-protected PDF; the password is
                                         typed at a prompt, used once and kept nowhere
+    arth map check FILE MAP.json        the lines a CA's map of a statement layout reads from a file, and
+                                        whether their balances follow; or why the map does not fit it
 """
 from __future__ import annotations
 
@@ -13,12 +15,13 @@ import argparse
 import json
 import getpass
 import sys
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from .errors import ArthError
 from .outputs import write_all, write_json, write_jsonl
-from .kernel import holders, pdf
+from .kernel import balance, holders, maps, pdf
 from .kernel.ids import document_id, short
 from .model import latest_decisions, set_aside
 from .local import load_case, local_ports
@@ -185,6 +188,9 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         print(f"  {document.name:<{width}}  {document.layout}  {rows:>4} rows  sha256 {short(document.sha256)}")
     for file in result.references:
         print(f"  {file.name}  reference data: {file.kind}  sha256 {short(file.sha256)}")
+    for used in result.maps:
+        print(f"  map {used.id} v{used.version}: {used.definition['title']}, sha256 {short(used.sha256)}, "
+              f"confirmed by {used.confirmed_by} on {used.confirmed_on}")  # fmt: skip
     given = result.manifest.get("ca_inputs", {})
     if given:
         print("CA inputs: " + ", ".join(f"{name} {value}" for name, value in sorted(given.items())))
@@ -363,6 +369,53 @@ def _command_unlock(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_map(args: argparse.Namespace) -> int:
+    """arth map check: a map tried on one file, as a run would read it. Nothing is written or kept."""
+    try:
+        raw = json.loads(args.map.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ArthError(f"{args.map}: not a map file ({exc})") from exc
+    draft = isinstance(raw, dict) and not ({"confirmed_by", "confirmed_on"} <= set(raw))
+    if draft:  # a map being written: it can be tried before a CA confirms it, but no run reads it until then
+        raw = {"confirmed_by": "draft", "confirmed_on": date.today().isoformat(), **raw}
+    statement_map = maps.parse(raw, str(args.map))
+    specs = {spec.kind: spec for pack in PACKS.values() for spec in pack.maps}
+    spec = specs.get(statement_map.kind)
+    if spec is None:
+        kinds = ", ".join(sorted(specs))
+        raise ArthError(f"{args.map}: no workflow reads a map of kind {statement_map.kind}; kinds: {kinds}")
+    refused = spec.check(statement_map)
+    if refused:
+        raise ArthError(f"{args.map}: {refused}")
+    adapter = spec.adapter(statement_map)
+    blob = args.file.read_bytes()
+    name = args.file.name
+    print(f"Map {statement_map.id} v{statement_map.version}: {statement_map.definition['title']} "
+          f"(sha256 {short(statement_map.sha256)})")  # fmt: skip
+    if draft:
+        print("  Not confirmed yet: a run reads it once it names the CA who confirmed it (confirmed_by, confirmed_on)")
+    if adapter.detect(blob) is None:
+        print(f"{name} does not fit: {adapter.explain(blob)}")
+        return 1
+    table = maps.locate(blob, statement_map)
+    lines = adapter.map(adapter.parse(blob, statement_map.layout, document_id(blob), name), statement_map.layout, name)
+    ends = f"; the table ends at row {table.end_row}" if table.end_row else ""
+    span = f"rows {table.rows[0][0]} to {table.rows[-1][0]}"
+    print(f"{name}: header at row {table.header_row}; {len(lines)} lines, {span}{ends}")
+    ordered = sorted(lines, key=lambda line: line.sequence)
+    for line in ordered[:3] + (ordered[-3:] if len(ordered) > 6 else ordered[3:]):
+        amount = f"debit {line.debit.amount}" if line.debit.amount else f"credit {line.credit.amount}"
+        print(f"  row {line.source.row:<4} {line.posted}  {amount:<18} balance {line.balance.amount} {line.balance.currency}"
+              f"  {line.narration}")  # fmt: skip
+    first, last = ordered[0], ordered[-1]
+    opening = first.balance.amount - first.credit.amount + first.debit.amount
+    breaks = balance.breaks(lines)
+    follows = "every balance follows from the one before" if not breaks else f"{len(breaks)} balance(s) do not follow (E3)"
+    currency = first.balance.currency
+    print(f"Opening balance {opening} {currency}, closing balance {last.balance.amount} {currency}; {follows}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="arth", description="ArthTrace engine")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -384,8 +437,15 @@ def main(argv: list[str] | None = None) -> int:
     unlock_parser.add_argument("locked", type=Path, help="the password-protected PDF")
     unlock_parser.add_argument("copy", type=Path, help="where to write the unlocked copy (a new file)")
 
+    map_parser = commands.add_parser("map", help="try a CA's map of a statement layout on a file")
+    map_commands = map_parser.add_subparsers(dest="map_command", required=True)
+    check_parser = map_commands.add_parser("check", help="the lines a map reads from a file, or why it does not fit")
+    check_parser.add_argument("file", type=Path, help="the statement, a CSV file or an Excel workbook")
+    check_parser.add_argument("map", type=Path, help="the map, a JSON file")
+
     args = parser.parse_args(argv)
-    handlers = {"run": _command_run, "verify": _command_verify, "show": _command_show, "unlock": _command_unlock}
+    handlers = {"run": _command_run, "verify": _command_verify, "show": _command_show, "unlock": _command_unlock,
+                "map": _command_map}  # fmt: skip
     try:
         return handlers[args.command](args)
     except ArthError as exc:

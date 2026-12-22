@@ -22,8 +22,9 @@ jobs:
 
   formula-check:
     # The working papers recalculated in LibreOffice, in their own job so the engine job stays fast.
-    # Ubuntu's package server once took longer than the whole job to send LibreOffice (about 40 MB), so
-    # the packages are kept between runs and a stalled download is tried again.
+    # Ubuntu's package server once took longer than the whole job to send LibreOffice's largest package
+    # (about 40 MB of the 92 MB it needs), so the packages are kept between runs and a stalled download is
+    # tried again.
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

@@ -115,8 +115,12 @@ class BankStatementTemplate:
         return tuple(marks)
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[BankLine]:
-        lines = [_line(row, name, sequence) for sequence, row in enumerate(rows, start=1)]
-        currencies = sorted({line.balance.currency for line in lines})
+        same = {column: column for column in COLUMNS}
+        lines = [
+            line(row, name, sequence, {column: value.strip() for column, value in row.cells}, same)
+            for sequence, row in enumerate(rows, start=1)
+        ]
+        currencies = sorted({item.balance.currency for item in lines})
         if len(currencies) > 1:
             said = f"one account has one currency, not {', '.join(currencies)}"
             raise RowError(name, rows[0].source.row, "currency", said)
@@ -128,11 +132,13 @@ def _account(value: str) -> str:
     return normalised_id("".join(HIDDEN if char in "Xx*" else char for char in value))
 
 
-def _line(row: RawRow, name: str, sequence: int) -> BankLine:
-    cells = {column: value.strip() for column, value in row.cells}
+def line(row: RawRow, name: str, sequence: int, cells: dict[str, str], columns: dict[str, str]) -> BankLine:
+    """A bank line, checked, from the template's fields as text: dates YYYY-MM-DD, amounts plain decimals.
+    columns names the file's own column for each field, so a refusal points at what the file prints: the
+    template's names here, a bank's own titles for a mapped statement (bank_map.py)."""
 
     def refuse(column: str, message: str) -> RowError:
-        return RowError(name, row.source.row, column, message)
+        return RowError(name, row.source.row, columns.get(column, column), message)
 
     def day(column: str, *, optional: bool = False) -> str:
         text = cells[column]

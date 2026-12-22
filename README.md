@@ -8,7 +8,7 @@ This repository holds the engine first. The service, screens and API connect to 
 
 | Path | What it is |
 |---|---|
-| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader; Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far), where a dividend given in two files is counted once (exception E4), with the credit for tax withheld abroad; the funds ledger (`arth run CASE --pack funds_ledger`), a broker's record of a client's money, built on the layout of a real Groww statement; and the funds ledger against the bank (`--pack ledger_bank`), the first workflow that pairs two sources, with the kernel's matcher. The kernel reads PDF statements by page and line (`kernel/pdf.py`), including headers printed over two lines and values that wrap onto the next line, and Excel workbooks by sheet and row as Excel shows each cell (`kernel/xlsx.py`); ArthTrace's own templates read the same from a CSV file or a workbook (`kernel/templates.py`) |
+| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader; Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far), where a dividend given in two files is counted once (exception E4), with the credit for tax withheld abroad; the funds ledger (`arth run CASE --pack funds_ledger`), a broker's record of a client's money, built on the layout of a real Groww statement; and the funds ledger against the bank (`--pack ledger_bank`), the first workflow that pairs two sources, with the kernel's matcher. The kernel reads PDF statements by page and line (`kernel/pdf.py`), including headers printed over two lines and values that wrap onto the next line, and Excel workbooks by sheet and row as Excel shows each cell (`kernel/xlsx.py`); ArthTrace's own templates read the same from a CSV file or a workbook (`kernel/templates.py`), and a bank's own download in a layout a CA has mapped (`kernel/maps.py`) |
 | `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a schedule as a CSV file and as an Excel workbook, SBI rates and PDF statements. `ledger_samples.py` writes made-up funds ledgers in Groww's layout, and `bank_samples.py` a made-up bank statement for the same year, as a CSV file and as an Excel workbook (`xlsx_writer.py` writes workbooks byte by byte, the way Excel saves one) |
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
 | `web/` | The web app: a case from consent to the evidence pack, on the service API (see `web/README.md`; a two-minute walkthrough in `web/DEMO.md`) |
@@ -18,7 +18,7 @@ This repository holds the engine first. The service, screens and API connect to 
 
 1. Real client files never enter this repository, its issues or CI logs. Keep them outside the repo folder, for example in `~/arth-private/`, on an encrypted disk.
 2. Numbers are exact decimals, and nothing is calculated with a float. A CSV or PDF number is read from its text, and anything but a plain decimal is refused. An Excel workbook keeps numbers in binary, so a workbook's number is read as Excel shows it: exactly as typed when it has up to 15 significant digits (Excel's precision), and rounded to 15 when binary arithmetic left more (0.1 + 0.2 is stored as 0.30000000000000004 and read as 0.3).
-3. Unknown file layouts are refused, never guessed. So are scanned PDFs with no text. A password-protected PDF is read only from a copy unlocked with its password, and the password is never kept. A workbook locked with a password, or saved in an older format (.xls), is refused with how to save a copy ArthTrace reads.
+3. Unknown file layouts are refused, never guessed. A layout a CA of the firm has mapped is read by that map, exactly, and each run records the version of the map that read each file. Scanned PDFs with no text are refused too. A password-protected PDF is read only from a copy unlocked with its password, and the password is never kept. A workbook locked with a password, or saved in an older format (.xls), is refused with how to save a copy ArthTrace reads.
 4. The same files, rules and engine always give the same manifest hash.
 5. The NSE rows in `testpack/market/` belong to NSE and are here only as test input. Raw NSE downloads stay outside the repo.
 6. The CA decides. Every exception stays visible, and a CA's decision is an input that starts a new run: rejecting an exception reverses what the engine did with it, such as a duplicate it set aside. Figures from a rule say "awaiting CA confirmation" until a CA of the firm signs off that rule version.
@@ -105,7 +105,7 @@ The layout was taken from a real statement its owner shared, read outside the re
 
 ## The ledger against the bank
 
-`arth run CASE --pack ledger_bank` reads a funds ledger and the bank statements of the accounts its money moves through, today in ArthTrace's bank statement template (`date,value_date,narration,reference,currency,debit,credit,balance`, oldest first), as a CSV file or an Excel workbook. Both statements' running balances are checked line by line (E3). Then each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount, within three days. The kernel's matcher (`kernel/match.py`) does the pairing in the new matching stage, and never guesses: a deposit or withdrawal with no bank line raises E15, and one that could pair more than one way raises E16 for the CA. Bank lines that pair with nothing, such as salary and rent, raise nothing and are listed. The working paper shows every pairing with both lines, each at its place in its own statement.
+`arth run CASE --pack ledger_bank` reads a funds ledger and the bank statements of the accounts its money moves through, today in ArthTrace's bank statement template (`date,value_date,narration,reference,currency,debit,credit,balance`, oldest first), as a CSV file or an Excel workbook, or a bank's own download in a layout the firm has mapped (below). Both statements' running balances are checked line by line (E3). Then each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount, within three days. The kernel's matcher (`kernel/match.py`) does the pairing in the new matching stage, and never guesses: a deposit or withdrawal with no bank line raises E15, and one that could pair more than one way raises E16 for the CA. Bank lines that pair with nothing, such as salary and rent, raise nothing and are listed. The working paper shows every pairing with both lines, each at its place in its own statement.
 
 ```bash
 python3 testpack/bank_samples.py
@@ -134,6 +134,44 @@ python3 testpack/bank_samples.py
 ```
 
 writes `bank.xlsx` next to `bank.csv` in `testpack/out/bank`: the same statement as a CA might keep it, with date cells, empty cells for no debit or credit, and each balance a formula on the one above. Put `bank.xlsx` in place of `bank.csv` in that folder's `case.json`, and `arth run` gives the same lines, pairings and figures. `fsi_samples.py` writes the dividend schedule as `dividends.xlsx` the same way.
+
+## Statement maps
+
+A bank's own download, in a layout no adapter reads, can be read once a CA of the firm maps it: a JSON file that names the header row the bank prints, the column holding each field, and how the bank writes dates and numbers (`kernel/maps.py`). Nothing is guessed. The file must print that header exactly, spaces and capitals aside, and a row that does not fit is refused at its row, naming the bank's own column. A map never changes: a changed map is a new version. Each run records every map that read one of its files, with its hash and the CA who confirmed it, so a new version gives a new run and earlier runs stay as they were.
+
+```json
+{
+  "format": "arthtrace.statement_map/v1",
+  "id": "example-bank-savings", "version": 1, "kind": "bank.statement",
+  "title": "Example Bank (made up): savings account download", "currency": "INR",
+  "header": ["Txn Date", "Value Date", "Description", "Ref No./Cheque No.", "Debit", "Credit", "Balance"],
+  "columns": {"date": "Txn Date", "value_date": "Value Date", "narration": "Description",
+              "reference": "Ref No./Cheque No.", "debit": "Debit", "credit": "Credit", "balance": "Balance"},
+  "dates": "DD/MM/YYYY", "numbers": "1,23,456.78", "order": "oldest first",
+  "end": ["Statement Summary"], "balance_marks": {"Cr": "plus", "Dr": "minus"},
+  "confirmed_by": "CA-01", "confirmed_on": "2026-12-23"
+}
+```
+
+| Part | What it says |
+|---|---|
+| `header` | The column titles the bank prints, in order, within the file's first 30 rows. The rows above it, such as the bank's name, the account and the period, are not read |
+| `columns` | The column for each field: `date`, `narration` and `balance` always; `value_date` and `reference` where printed; `debit` and `credit`, or `amount` and a `side` column whose markers `sides` gives, such as `{"DR": "debit", "CR": "credit"}` |
+| `dates` | One of DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, DD/MM/YY, DD-MM-YY, DD-MMM-YYYY, DD-MMM-YY, DD MMM YYYY, YYYY-MM-DD and MM/DD/YYYY. YY is read as 20YY, and a workbook's date cells read as dates whatever the format |
+| `numbers` | 1,23,456.78, 123,456.78 or 123456.78. Commas must sit where that grouping puts them, so 1,234,567.00 is refused under 1,23,456.78. A number without commas reads in every style |
+| `order` | `oldest first` or `newest first` |
+| `end` | The texts that start the rows after the lines, such as Statement Summary; without one, every row under the header must be a line |
+| `balance_marks` | The letters printed after a balance, and their sign |
+| `confirmed_by`, `confirmed_on` | The CA's reference, never a name, and the day. Outside the hash, which covers how the map reads |
+
+Try a map on a file before anyone confirms it: `uv run arth map check example-bank.csv example-bank.map.json` prints the lines it reads and whether their balances follow, or why it does not fit, or the first row it refuses. A case lists its maps in `case.json`, as `"maps": ["example-bank.map.json"]`, beside the files.
+
+```bash
+python3 testpack/bank_samples.py
+cd engine && uv run arth run ../testpack/out/bank-mapped --pack ledger_bank --out ../runs/recon-mapped
+```
+
+`testpack/out/bank-mapped` holds the sample ledger, the download of Example Bank (a bank made up for the test pack, layout and all) and its map. The run pairs it exactly as the template's statement pairs, and the working paper's Sources tab names the map. In the service, a CA records a map for the firm once (`POST /firms/{firm}/maps`), and the firm's uploads and runs read files in that layout from then on.
 
 ## Your own files
 

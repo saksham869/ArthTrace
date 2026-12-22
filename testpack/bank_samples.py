@@ -13,11 +13,18 @@ ledger (ledger_samples.py) against the bank account its money moves through.
     WORKBOOK    BANK as an Excel workbook a CA might keep: date cells shown as 01-04-2025, amounts as
                 numbers with an empty cell for no debit or credit, and each balance a formula on the
                 one above (=H2+G3-F3) with the result Excel saves, binary rounding and all
-    CASE        a case.json for the ledger and BANK
+    EXAMPLE     the same lines as the download of Example Bank, a bank made up for the test pack, in a
+                layout of its own: the bank's name, the account and the period above the header, dates
+                as 01/04/2025, amounts grouped 1,23,456.78, balances marked Cr, and a summary under the
+                lines. No adapter reads it; EXAMPLE_MAP does, a CA's map of the layout (kernel/maps.py)
+    EXAMPLE_WORKBOOK  the same download as an Excel workbook: date cells and number cells, read by the same map
+    CASE        a case.json for the ledger and BANK; MAPPED_CASE, for the ledger and EXAMPLE with its map
 
-The client, the broker, the employer and every amount are made up; no bank issued these files.
+The client, the broker, the employer, Example Bank and every amount are made up; no bank issued these
+files, and Example Bank's layout copies no real bank's.
 
-    python3 testpack/bank_samples.py    writes them, with the sample ledger, to testpack/out/bank
+    python3 testpack/bank_samples.py    writes them, with the sample ledger, to testpack/out/bank, and the
+                                        mapped case to testpack/out/bank-mapped
 """
 from __future__ import annotations
 
@@ -101,6 +108,84 @@ def workbook(
     return xlsx_writer.workbook(rows)
 
 
+EXAMPLE_HEADER = ["Txn Date", "Value Date", "Description", "Ref No./Cheque No.", "Debit", "Credit", "Balance"]
+EXAMPLE_MAP = {
+    "format": "arthtrace.statement_map/v1",
+    "id": "example-bank-savings",
+    "version": 1,
+    "kind": "bank.statement",
+    "title": "Example Bank (made up): savings account download",
+    "currency": "INR",
+    "header": EXAMPLE_HEADER,
+    "columns": {
+        "date": "Txn Date",
+        "value_date": "Value Date",
+        "narration": "Description",
+        "reference": "Ref No./Cheque No.",
+        "debit": "Debit",
+        "credit": "Credit",
+        "balance": "Balance",
+    },
+    "dates": "DD/MM/YYYY",
+    "numbers": "1,23,456.78",
+    "order": "oldest first",
+    "end": ["Statement Summary"],
+    "balance_marks": {"Cr": "plus", "Dr": "minus"},
+    "confirmed_by": "CA-01",
+    "confirmed_on": "2026-12-23",
+}
+
+
+def indian(amount: Decimal) -> str:
+    """An amount as Indian banks print it: 1,23,456.78."""
+    whole, paise = f"{abs(amount):.2f}".split(".")
+    head, groups = whole[:-3], [whole[-3:]]
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return ("-" if amount < 0 else "") + ",".join(([head] if head else []) + groups) + "." + paise
+
+
+def _example_rows(lines: tuple[tuple[str, str, str, str, str], ...], opening: Decimal) -> list[list[str]]:
+    """Example Bank's download as rows of text: a preamble, the header, the lines, then a summary."""
+    rows = [
+        ["Example Bank (made up)"],
+        ["Statement of account"],
+        ["Account holder", HOLDER[0]],
+        ["Account number", HOLDER[1]],
+        ["Period", "01/04/2025 to 31/03/2026"],
+        [],
+        EXAMPLE_HEADER,
+    ]
+    balance = opening
+    for day, narration, reference, debit, credit in lines:
+        balance += Decimal(credit) - Decimal(debit)
+        printed = "/".join(reversed(day.split("-")))
+        amounts = [indian(Decimal(debit)) if Decimal(debit) else "", indian(Decimal(credit)) if Decimal(credit) else ""]
+        rows.append([printed, printed, narration, reference, *amounts, f"{indian(balance)} Cr"])
+    rows += [[], ["Statement Summary"], ["Opening balance", f"{indian(opening)} Cr"]]
+    rows.append(["Closing balance", f"{indian(balance)} Cr"])
+    return rows
+
+
+def example(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: Decimal = OPENING) -> bytes:
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows(_example_rows(lines, opening))
+    return out.getvalue().encode("utf-8")
+
+
+def example_workbook(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: Decimal = OPENING) -> bytes:
+    """The download as Excel keeps it: the dates as date cells and the amounts as numbers, the balances unmarked."""
+    rows: list[list[object]] = []
+    for row in _example_rows(lines, opening):
+        if len(row) == len(EXAMPLE_HEADER) and row != EXAMPLE_HEADER:
+            when = date.fromisoformat("-".join(reversed(row[0].split("/"))))
+            numbers = [float(cell.replace(",", "").removesuffix(" Cr")) if cell else None for cell in row[4:]]
+            row = [when, when, row[2], row[3] or None, *numbers]
+        rows.append(row)
+    return xlsx_writer.workbook(rows, sheet="Statement")
+
+
 def problems() -> tuple[tuple[str, str, str, str, str], ...]:
     lines = [line for line in LINES if not (line[0] == "2025-09-24" and line[1] == BROKER_OUT)]
     at = next(index for index, line in enumerate(lines) if line[0] == "2025-08-10")
@@ -113,6 +198,8 @@ PROBLEMS = statement(problems())
 NAMED = statement(LINES, holder=HOLDER)
 OTHER = statement(LINES, holder=OTHER_HOLDER)
 WORKBOOK = workbook(LINES)
+EXAMPLE = example()
+EXAMPLE_WORKBOOK = example_workbook()
 CONSENT = dict(ledger_samples.CASE["consent"], data_categories=["broker_statements", "bank_statements"])
 CASE = {
     "firm_ref": "FIRM-DEMO",
@@ -129,13 +216,25 @@ FILES = {
     "bank-other-holder.csv": OTHER,
     "bank.xlsx": WORKBOOK,
 }
+MAPPED_CASE = dict(
+    CASE, case_ref="SYN-RECON-MAP", documents=["ledger.pdf", "example-bank.csv"], maps=["example-bank.map.json"]
+)
+MAPPED_FILES = {
+    "ledger.pdf": ledger_samples.LEDGER,
+    "example-bank.csv": EXAMPLE,
+    "example-bank.xlsx": EXAMPLE_WORKBOOK,
+    "example-bank.map.json": (json.dumps(EXAMPLE_MAP, indent=2) + "\n").encode("utf-8"),
+}
 
 
 def write(folder: Path) -> Path:
-    folder.mkdir(parents=True, exist_ok=True)
-    for name, blob in FILES.items():
-        (folder / name).write_bytes(blob)
-    (folder / "case.json").write_text(json.dumps(CASE, indent=2) + "\n", encoding="utf-8")
+    """The template case in folder, and the mapped case beside it, in folder-mapped."""
+    mapped = folder.with_name(folder.name + "-mapped")
+    for where, files, case in ((folder, FILES, CASE), (mapped, MAPPED_FILES, MAPPED_CASE)):
+        where.mkdir(parents=True, exist_ok=True)
+        for name, blob in files.items():
+            (where / name).write_bytes(blob)
+        (where / "case.json").write_text(json.dumps(case, indent=2) + "\n", encoding="utf-8")
     return folder
 
 

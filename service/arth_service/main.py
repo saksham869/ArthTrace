@@ -27,6 +27,13 @@
                                      each later run of the firm's cases records who confirmed it and when
     DELETE /firms/{firm}/rule_confirmations/{rule}/{version}/{params_sha256}
                                      withdraw it; the record of it stays, and runs made before keep it
+    GET  /firms/{firm}/maps          the firm's maps of statement layouts no adapter reads, every version kept,
+                                     and the kinds of document a map can read
+    POST /firms/{firm}/maps          a CA of the firm records a map, or its next version: from then on, uploads
+                                     and runs of the firm's cases read files in that layout
+    DELETE /firms/{firm}/maps/{id}   withdraw the map's newest version; runs made before keep it
+    POST /firms/{firm}/maps/check    try a map on a file before anyone confirms it: the lines it reads and
+                                     whether their balances follow, or why it does not fit; nothing is kept
 
 Four workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
 statement, and SBI's rates), the funds ledger (a broker's record of a client's money) and the funds
@@ -43,6 +50,7 @@ ITR-3 F&O unless it was created with another one, so existing clients and screen
 from __future__ import annotations
 
 import io
+import json
 import zipfile
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -56,7 +64,8 @@ from pydantic import BaseModel, Field
 
 from arth_engine import registry
 from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, ConsentMissing, DuplicateDocument, UnknownLayout
-from arth_engine.kernel import pdf
+from arth_engine.kernel import balance, pdf
+from arth_engine.kernel import maps as statement_maps
 from arth_engine.kernel.ids import document_id
 from arth_engine.model import set_aside
 from arth_engine.local import (
@@ -69,11 +78,11 @@ from arth_engine.local import (
     parse_decisions,
     parse_rule_confirmations,
 )
-from arth_engine.model import CaseInput
+from arth_engine.model import CaseInput, StatementMap
 from arth_engine.outputs import write_all
 from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS
 from arth_engine.ports import Ports
-from arth_engine.runner import run
+from arth_engine.runner import mapped_adapters, run
 from arth_engine.version import ENGINE_VERSION
 from arth_engine.workflow import WorkflowPack, check_ca_inputs
 
@@ -158,6 +167,12 @@ class NewRuleConfirmation(BaseModel):
     reviewed: bool = Field(False, description="true when the CA has read the rule's basis and parameters")
 
 
+class NewMap(BaseModel):
+    map: dict = Field(description="the map, as the engine's kernel/maps.py describes it; the service adds the day")
+    confirmed_by: str = Field(description="the CA's reference, such as a membership number, never a name")
+    note: str = ""
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -214,6 +229,36 @@ def create_app(root: Path | None = None) -> FastAPI:
             "confirmations": [dict(item, in_catalogue=key(item) in known) for item in recorded],
         }  # fmt: skip
 
+    def map_kinds() -> dict[str, dict]:
+        """Every kind of document a map can read: what a map of it names, and the workflows that read it."""
+        found: dict[str, dict] = {}
+        for pack in PACKS.values():
+            for spec in pack.maps:
+                blank = {"kind": spec.kind, "fields": spec.fields, "workflows": [], "spec": spec}
+                entry = found.setdefault(spec.kind, blank)
+                entry["workflows"].append(pack.id)
+        return found
+
+    def checked_map(raw: object, where: str) -> StatementMap:
+        """A map as a run reads it: checked by the engine, then by the workflows that read its kind."""
+        statement_map = statement_maps.parse(raw, where)
+        kinds = map_kinds()
+        if statement_map.kind not in kinds:
+            raise CaseFileError(f"{where}: no workflow reads a map of kind {statement_map.kind}; kinds: {', '.join(kinds)}")
+        refused = kinds[statement_map.kind]["spec"].check(statement_map)
+        if refused:
+            raise CaseFileError(f"{where}: {refused}")
+        return statement_map
+
+    def firm_maps(firm_ref: str) -> tuple[StatementMap, ...]:
+        """The firm's maps in use, as its uploads and runs read them."""
+        listed = store.active_maps(firm_ref)
+        return tuple(statement_maps.parse(item["map"], f"firm {firm_ref}, map {item['id']}") for item in listed)
+
+    def firm_map_list(firm: str) -> dict:
+        kinds = [{key: value for key, value in kind.items() if key != "spec"} for kind in map_kinds().values()]
+        return {"firm_ref": firm, "maps": store.active_maps(firm), "history": store.maps(firm), "kinds": kinds}
+
     def execute(case_id: str) -> dict:
         case = store.load_case(case_id)
         pack = pack_of(case)
@@ -232,6 +277,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             ca_inputs=parse_ca_inputs(case["ca_inputs"], where),
             # The firm's sign-offs as they stand now; one covers a rule only when its version and parameters match
             rule_confirmations=parse_rule_confirmations(store.active_confirmations(case["firm_ref"]), where),
+            maps=firm_maps(case["firm_ref"]),  # the run records each one that reads a file
         )
         folder = store.case_folder(case_id) / "documents"
         result = run(engine_case, pack, Ports(reader=DirectoryReader(folder), clock=SystemClock(), events=EventList()))
@@ -294,6 +340,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             "rules": manifest["rules"],  # each rule the run applied, and who confirmed it, as the run recorded
             # where each file names its holder and whether they are one person's; None for a run made before
             "holders": manifest.get("holders"),
+            "maps": manifest.get("maps", []),  # the firm's maps that read the run's files
         }
         if statement is not None:
             body["statement"] = statement
@@ -753,7 +800,9 @@ def create_app(root: Path | None = None) -> FastAPI:
     @app.post("/cases/{case_id}/documents")
     async def upload(case_id: str, files: list[UploadFile] = File(...), password: str | None = Form(None)) -> dict:
         try:
-            pack = pack_of(store.load_case(case_id))
+            case = store.load_case(case_id)
+            pack = pack_of(case)
+            adapters = pack.adapters + mapped_adapters(firm_maps(case["firm_ref"]), pack)  # as a run reads them
         except (ArthError, NotFound) as exc:
             raise fail(exc) from exc
         items: list[tuple[str, bytes]] = []
@@ -774,7 +823,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             items.append((name, blob))
         for name, blob in items:  # the same detection the run uses, so a bad file never enters the case
             try:
-                adapter, _ = registry.detect(blob, name, pack.adapters)
+                adapter, _ = registry.detect(blob, name, adapters)
             except UnknownLayout as exc:  # each reader's reason, such as a password on a PDF
                 why = "; ".join(exc.reasons)
                 raise HTTPException(
@@ -1030,6 +1079,80 @@ def create_app(root: Path | None = None) -> FastAPI:
             return firm_rules(firm)
         except NotFound as exc:
             raise fail(exc) from exc
+
+    @app.get("/firms/{firm_ref}/maps")
+    def get_firm_maps(firm_ref: str) -> dict:
+        return firm_map_list(firm_of(firm_ref))
+
+    @app.post("/firms/{firm_ref}/maps")
+    def record_map(firm_ref: str, body: NewMap) -> dict:
+        """A CA of the firm records a map of a statement layout, or its next version. The day is the service's,
+        the map is checked as a run reads it, and no version is ever replaced."""
+        firm = firm_of(firm_ref)
+        confirmed = {"confirmed_by": body.confirmed_by.strip(), "confirmed_on": date.today().isoformat()}
+        raw = dict(body.map, **confirmed, note=body.note.strip())
+        try:
+            recorded = checked_map(raw, f"firm {firm}")
+            entry = {
+                "id": recorded.id,
+                "version": recorded.version,
+                "kind": recorded.kind,
+                "title": recorded.definition["title"],
+                "sha256": recorded.sha256,
+                "map": raw,
+                "recorded_at": _now(),
+                "withdrawn_at": None,
+            }
+            return {"firm_ref": firm, "map": store.add_map(firm, entry)}
+        except (ArthError, Conflict) as exc:
+            raise fail(exc) from exc
+
+    @app.delete("/firms/{firm_ref}/maps/{map_id}")
+    def withdraw_map(firm_ref: str, map_id: str) -> dict:
+        """Withdraws the map's newest version: from then on the firm's uploads and runs do not read its layout.
+        Runs made before keep it, as they were."""
+        firm = firm_of(firm_ref)
+        try:
+            store.withdraw_map(firm, map_id, _now())
+            return firm_map_list(firm)
+        except NotFound as exc:
+            raise fail(exc) from exc
+
+    @app.post("/firms/{firm_ref}/maps/check")
+    async def check_map(firm_ref: str, file: UploadFile = File(...), definition: str = Form(..., alias="map")) -> dict:
+        """Tries a map on a file as a run reads it, before anyone confirms it: for a bank statement, each line's
+        date, amounts and balance, and whether the balances follow; or why the map does not fit, or the first
+        row it refuses. Nothing is kept: not the file, not the map."""
+        firm_of(firm_ref)
+        try:
+            raw = json.loads(definition)
+        except json.JSONDecodeError as exc:
+            raise HTTPException(422, f"the map is not valid JSON ({exc})") from exc
+        if isinstance(raw, dict):  # a map being written is tried before a CA confirms it
+            raw = {"confirmed_by": "draft", "confirmed_on": date.today().isoformat(), **raw}
+        try:
+            tried = checked_map(raw, "the map")
+        except ArthError as exc:
+            raise fail(exc) from exc
+        adapter = map_kinds()[tried.kind]["spec"].adapter(tried)
+        name, blob = file.filename or "file", await file.read()
+        if adapter.detect(blob) is None:
+            return {"fits": False, "said": adapter.explain(blob)}
+        table = statement_maps.locate(blob, tried)
+        found = {"fits": True, "header_row": table.header_row, "end_row": table.end_row}
+        try:
+            records = adapter.map(adapter.parse(blob, tried.layout, document_id(blob), name), tried.layout, name)
+        except ArthError as exc:
+            return dict(found, refused=str(exc))
+        lines = sorted(records, key=lambda line: line.sequence)
+        breaks = balance.breaks(lines)
+        shown = [
+            {"row": line.source.row, "posted": line.posted, "narration": line.narration, "reference": line.reference,
+             "debit": str(line.debit.amount), "credit": str(line.credit.amount), "balance": str(line.balance.amount),
+             "currency": line.balance.currency}
+            for line in lines[:50]
+        ]  # fmt: skip
+        return dict(found, count=len(lines), balances_follow=not breaks, breaks=len(breaks), lines=shown)
 
     return app
 

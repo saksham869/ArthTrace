@@ -2,7 +2,8 @@
 
 The kernel runs the nine stages and keeps the evidence: intake and consent, raw rows, findings,
 the CA's inputs and decisions, and the manifest. Everything that depends on the domain comes from the
-pack: the adapters that read its files, the reference data it needs (such as SBI's rates), the
+pack: the adapters that read its files, the kinds of document a CA can map when no adapter reads
+their layout (kernel/maps.py), the reference data it needs (such as SBI's rates), the
 figures only a CA can give it (CA inputs, such as a rate of tax), the checks that raise its findings,
 how its records pair up across sources (matching, with the kernel's matcher), the rules that compute
 its figures, and the files it writes for people. The
@@ -19,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from .errors import CaseFileError
 from .kernel.rules import RuleInfo
-from .model import CaseInput, Finding, RawRow
+from .model import CaseInput, Finding, RawRow, StatementMap
 
 if TYPE_CHECKING:
     from .export.formula_check import FormulaCheck
@@ -44,6 +45,18 @@ class Adapter(Protocol):
     def parse(self, blob: bytes, layout: str, document_sha256: str, name: str) -> list[RawRow]: ...
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[Any]: ...
+
+
+@dataclass(frozen=True)
+class MapKind:
+    """A kind of document a CA can map for this workflow (kernel/maps.py): what a map of it must name, and
+    the adapter that reads a file by such a map. A firm's CA writes a map once for a layout no adapter
+    reads, such as one bank's download; the run records each map that read one of its files."""
+
+    kind: str  # the document kind, such as bank.statement; the workflow must read it
+    fields: str  # what a map of it names, for people
+    check: Callable[[StatementMap], str]  # why a map of this kind cannot be read, or "" when it can
+    adapter: Callable[[StatementMap], Adapter]  # the adapter that reads a file by the map
 
 
 class ReferenceReader(Protocol):
@@ -138,3 +151,4 @@ class WorkflowPack:
     title: str = ""  # what the workflow is, for people and API clients
     reads: str = ""  # the files it reads, in words, for people who upload them
     rule_catalog: tuple[RuleInfo, ...] = ()  # every rule version it can apply, for a CA to review and sign off
+    maps: tuple[MapKind, ...] = ()  # the kinds of document a CA can map for it, for layouts no adapter reads

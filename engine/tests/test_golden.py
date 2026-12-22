@@ -42,7 +42,9 @@ CASES = ("clean", "seeded")
 # format changed. The working paper's rule table gained its "CA confirmed" column ("not yet" for both rules).
 # Re-pinned on 22 Dec 2026 for manifest format 0.6, which adds the holder check: format and checks changed,
 # and the new holders section says the tradebooks name no holder. The working paper's Cover gained a Holder
-# line, and its Sources tab a holder table, which says the same.
+# line, and its Sources tab a holder table, which says the same. Re-pinned on 23 Dec 2026 for manifest
+# format 0.7, which adds the maps a CA wrote for layouts no adapter reads: only format changed, and the new
+# maps section is empty, since the tradebooks are read by their own adapter. The working paper is unchanged.
 SECTIONS: dict[str, dict[str, str]] = {
     "clean": {
         "ca_inputs": "44136fa355b3",
@@ -51,9 +53,10 @@ SECTIONS: dict[str, dict[str, str]] = {
         "computed": "5624d5b2ecfd",
         "decisions": "4f53cda18c2b",
         "findings": "4f53cda18c2b",
-        "format": "a261cd6216c2",
+        "format": "eee2ab109326",
         "holders": "485a1e504026",
         "inputs": "b39a7cd637e6",
+        "maps": "4f53cda18c2b",
         "pack": "735ba2fd653e",
         "records": "e6e7ef093e60",
         "references": "4f53cda18c2b",
@@ -67,9 +70,10 @@ SECTIONS: dict[str, dict[str, str]] = {
         "computed": "5624d5b2ecfd",
         "decisions": "4f53cda18c2b",
         "findings": "b30debf58594",
-        "format": "a261cd6216c2",
+        "format": "eee2ab109326",
         "holders": "e1e9c96d41ea",
         "inputs": "1da34513db05",
+        "maps": "4f53cda18c2b",
         "pack": "735ba2fd653e",
         "records": "4eeb1786ee07",
         "references": "4f53cda18c2b",

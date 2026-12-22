@@ -79,6 +79,39 @@ class RuleConfirmation:
 
 
 @dataclass(frozen=True)
+class StatementMap:
+    """A CA's map of a statement layout no adapter reads (kernel/maps.py): the header row the file prints,
+    the column that holds each field, and how it writes dates and numbers. A version never changes; a
+    changed map is a new version. Like a rule sign-off, it names the CA by a reference and the day, and a
+    run records each map that read one of its files, so a new map gives a new run."""
+
+    id: str
+    version: int
+    kind: str  # the document kind it reads, such as bank.statement
+    definition: dict[str, Any] = field(compare=False)  # the map itself, as checked: what its hash covers
+    sha256: str  # of the definition's canonical JSON
+    confirmed_by: str  # a reference for the CA, never a name
+    confirmed_on: str  # the day, YYYY-MM-DD
+    note: str = ""
+
+    @property
+    def layout(self) -> str:
+        """The layout a file read by this map has, as the manifest names it."""
+        return f"map:{self.id}/v{self.version}"
+
+    def manifest_entry(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "version": self.version,
+            "kind": self.kind,
+            "sha256": self.sha256,
+            "definition": self.definition,
+            "confirmed_by": self.confirmed_by,
+            "confirmed_on": self.confirmed_on,
+        }
+
+
+@dataclass(frozen=True)
 class CaseInput:
     firm_ref: str
     case_ref: str  # the client reference, never a name or PAN
@@ -89,6 +122,7 @@ class CaseInput:
     references: tuple[tuple[str, str], ...] = ()  # (kind, file) for reference data such as a rate file
     ca_inputs: tuple[tuple[str, str], ...] = ()  # (name, value), sorted: figures only the CA can give, such as a tax rate
     rule_confirmations: tuple[RuleConfirmation, ...] = ()  # the CA's sign-offs on rule versions
+    maps: tuple[StatementMap, ...] = ()  # the firm's maps of layouts no adapter reads; a run records those it used
 
 
 @dataclass(frozen=True)
@@ -184,6 +218,7 @@ class RunResult:
     decisions: tuple[Decision, ...] = ()  # the CA's decisions the run applied
     matched: Any = None  # the pack's match result (stage 5), for its exports; None if it matches nothing
     holders: dict[str, Any] | None = None  # the holder check, as the manifest keeps it: places, never values
+    maps: tuple[StatementMap, ...] = ()  # the maps that read the run's files
 
     @property
     def excluded_record_ids(self) -> frozenset[str]:

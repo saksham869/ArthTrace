@@ -19,6 +19,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 
 from ..kernel import holders
 from ..kernel.ids import short
+from ..model import StatementMap
 
 FONT = "Arial"
 MONEY = "#,##0.00;-#,##0.00;0.00"
@@ -83,6 +84,18 @@ def holder_rows(sheet: Sheet, summary: dict[str, Any] | None, names: dict[str, s
         holder = short(item["holder"] or "")
         sheet.row([mark["label"], names.get(sha, short(sha)), where_text(mark["page"], mark["row"]), holder])
     sheet.row([holders.summary_text(summary), "", "", ""])  # with no marks, this says so
+
+
+def map_rows(sheet: Sheet, used: tuple[StatementMap, ...]) -> None:
+    """The maps that read the run's files, on a Sources tab: each one's id and version, its hash, what it reads
+    and the CA who confirmed it. Nothing is written when every file was read by an adapter of its own."""
+    if not used:
+        return
+    sheet.row(["Map", "SHA-256", "Reads", "Confirmed by"], header=True)
+    for item in used:
+        confirmed = f"{item.confirmed_by} on {item.confirmed_on}"
+        sheet.row([f"{item.id} v{item.version}", item.sha256, item.definition["title"], confirmed])
+    sheet.blank()
 
 
 def ref(sheet: str, column: str, row: int) -> str:

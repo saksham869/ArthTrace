@@ -75,28 +75,47 @@ class Template:
             yield number, cells[:width] + ("",) * (width - len(cells))
 
 
+@dataclass(frozen=True)
+class Grid:
+    """Every row of a CSV file, or of a workbook's one sheet that holds cells, that has any text in it."""
+
+    form: str  # CSV or XLSX
+    rows: tuple[tuple[int, tuple[str, ...]], ...]  # each row's number, as a person finds it, and its cells
+    sheet: str = ""  # the sheet's name, for a workbook
+
+
 def read(blob: bytes) -> Template:
     """The template's header and rows, from a CSV file or a workbook. Raises Unreadable with the reason."""
+    found = grid(blob)
+    first = found.rows[0] if found.rows else None
+    if first is None or first[0] != 1:
+        if found.form == XLSX and first is not None:
+            raise Unreadable(f'row 1 of sheet "{found.sheet}" is empty: the template\'s first row names its columns')
+        return Template(found.form, (), ())  # nothing in row 1: an empty file, as the header says
+    return Template(found.form, tuple(title.strip().lower() for title in first[1]), found.rows[1:])
+
+
+def grid(blob: bytes) -> Grid:
+    """The rows of a CSV file or a workbook, with their numbers. Raises Unreadable with the reason."""
     if xlsx.is_zip(blob) or xlsx.is_ole(blob):
         return _workbook(blob)
     return _csv(blob)
 
 
-def _csv(blob: bytes) -> Template:
+def _csv(blob: bytes) -> Grid:
     try:
         text = blob.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise Unreadable(NEITHER) from exc
     reader = csv.reader(io.StringIO(text, newline=""))
     try:
-        first = next(reader, [])
         rows = tuple((reader.line_num, tuple(cells)) for cells in reader if any(value.strip() for value in cells))
     except csv.Error as exc:
         raise Unreadable(f"line {reader.line_num} is not valid CSV ({exc})") from exc
-    return Template(CSV, tuple(title.strip().lower() for title in first), rows)
+    return Grid(CSV, rows)
 
 
-def _workbook(blob: bytes) -> Template:
+def _workbook(blob: bytes) -> Grid:
     try:
         book = xlsx.read(blob)
     except xlsx.XlsxRefused as exc:
@@ -109,13 +128,10 @@ def _workbook(blob: bytes) -> Template:
             "to another workbook or clear them"
         )
     if not filled:
-        return Template(XLSX, (), ())
+        return Grid(XLSX, ())
     sheet = filled[0]
     if sheet.hidden:
         said = f'the sheet that holds cells, "{sheet.name}", is hidden in Excel: unhide it, so ArthTrace reads what you see'
         raise Unreadable(said)
-    if sheet.rows[0].number != 1:
-        raise Unreadable(f'row 1 of sheet "{sheet.name}" is empty: the template\'s first row names its columns')
-    header, *rest = sheet.rows
-    kept = tuple((row.number, row.cells) for row in rest if any(value.strip() for value in row.cells))
-    return Template(XLSX, tuple(title.strip().lower() for title in header.cells), kept)
+    rows = tuple((row.number, row.cells) for row in sheet.rows if any(value.strip() for value in row.cells))
+    return Grid(XLSX, rows, sheet.name)
