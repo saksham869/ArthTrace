@@ -1,0 +1,146 @@
+import { describe, expect, it } from "vitest";
+import type { CaInputSpec, CaseRecord, Figure, Workflow } from "@/lib/api";
+import {
+  checkCaInputs,
+  formulaCheckText,
+  givenInputs,
+  groupFigures,
+  orderWorkflows,
+  packFiles,
+  readiness,
+  realConsent,
+  reviewerProblem,
+  syntheticConsent,
+} from "@/lib/workflow";
+
+const DIVIDENDS: Workflow = {
+  id: "fsi_dividends",
+  version: "0.2.0",
+  title: "Schedule FSI",
+  reads: "a dividend statement",
+  inputs: ["foreign.dividends"],
+  references: ["sbi.tt_buying_rates"],
+  ca_inputs: [],
+};
+
+const SPECS: CaInputSpec[] = [
+  { name: "indian_tax_rate", pattern: "indian_tax_rate", label: "Rate of Indian tax", help: "", unit: "%" },
+  { name: "treaty_rate.<country>", pattern: "treaty_rate\\.[A-Z]{2}", label: "Treaty rate", help: "", unit: "%" },
+];
+
+function kase(overrides: Partial<CaseRecord> = {}): CaseRecord {
+  return {
+    id: "e8e3f4f595a0732a",
+    firm_ref: "FIRM-DEMO",
+    case_ref: "SYN-001",
+    tax_year: "2025-26",
+    origin: "synthetic",
+    workflow: "fsi_dividends",
+    documents: [],
+    references: {},
+    consent: null,
+    ...overrides,
+  };
+}
+
+const file = { name: "statement.pdf", sha256: "8f59", size: 4275 };
+
+describe("consent gates the case", () => {
+  it("lists consent first among what a case lacks", () => {
+    const state = readiness(kase(), DIVIDENDS);
+    expect(state.ready).toBe(false);
+    expect(state.consent).toBe(false);
+    expect(state.missing).toEqual(["consent", "a source document", "SBI TT buying rates"]);
+  });
+
+  it("is ready with consent, a document and every reference file", () => {
+    const consent = syntheticConsent("fsi_dividends", new Date("2026-12-22T10:00:00Z"));
+    const state = readiness(kase({ consent, documents: [file], references: { "sbi.tt_buying_rates": file } }), DIVIDENDS);
+    expect(state).toMatchObject({ ready: true, consent: true, documents: true, missing: [] });
+  });
+
+  it("records the service's synthetic test consent, never a real client's", () => {
+    const consent = syntheticConsent("ledger_bank", new Date("2026-12-22T10:00:00Z"));
+    expect(consent).toEqual({
+      notice_version: "synthetic-v1",
+      purposes: ["tax_working_paper"],
+      data_categories: ["broker_statements", "bank_statements"],
+      given_at: "2026-12-22T10:00:00.000Z",
+      channel: "synthetic test data",
+    });
+  });
+
+  it("records a real client's consent as the CA typed it, trimmed", () => {
+    const consent = realConsent("itr3_fno", " v3 ", " signed form ", new Date("2026-12-22T10:00:00Z"));
+    expect(consent.notice_version).toBe("v3");
+    expect(consent.channel).toBe("signed form");
+    expect(consent.data_categories).toEqual(["broker_statements"]);
+  });
+});
+
+describe("CA inputs", () => {
+  it("accepts the names the workflow takes, one per country for a family", () => {
+    expect(checkCaInputs(SPECS, { indian_tax_rate: "31.2", "treaty_rate.US": "25" })).toEqual([]);
+  });
+
+  it("refuses a name the workflow does not take", () => {
+    expect(checkCaInputs(SPECS, { "treaty_rate.usa": "25" })).toEqual([{ name: "treaty_rate.usa", problem: "treaty_rate.usa is not an input this workflow takes" }]);
+    expect(checkCaInputs(SPECS, { surcharge: "10" })[0].problem).toContain("not an input");
+  });
+
+  it("refuses an empty value or one with spaces", () => {
+    expect(checkCaInputs(SPECS, { indian_tax_rate: " " })[0].problem).toBe("give a value, or remove this input");
+    expect(checkCaInputs(SPECS, { indian_tax_rate: "31 .2" })[0].problem).toBe("a value has no spaces");
+  });
+
+  it("treats an empty field as not given, never as zero", () => {
+    expect(givenInputs({ indian_tax_rate: "", "treaty_rate.US": " 25 " })).toEqual({ "treaty_rate.US": "25" });
+  });
+});
+
+describe("reviewer references", () => {
+  it("takes a reference such as CA-01", () => {
+    expect(reviewerProblem("CA-01")).toBe("");
+    expect(reviewerProblem(" ca_2.b ")).toBe("");
+  });
+
+  it("refuses an empty reference or a person's name", () => {
+    expect(reviewerProblem("")).toContain("Give a reviewer reference");
+    expect(reviewerProblem("Asha Verma")).toContain("no spaces"); // a made-up name
+  });
+});
+
+describe("words for the run", () => {
+  it("says how the working paper's formulas checked", () => {
+    expect(formulaCheckText({ status: "passed", checked: 12, problems: [] })).toEqual({ tone: "good", text: "Working paper formulas checked: 12 of 12 match" });
+    expect(formulaCheckText({ status: "skipped", checked: 0, problems: [] }).tone).toBe("warn");
+    expect(formulaCheckText({ status: "failed", checked: 10, problems: ["B4", "B9"] })).toEqual({ tone: "bad", text: "Working paper formulas checked: 10 of 12 match" });
+    expect(formulaCheckText(undefined).tone).toBe("warn");
+  });
+
+  it("puts F&O first and keeps the service's order for the rest", () => {
+    const listed = ["fsi_dividends", "itr3_fno", "funds_ledger"].map((id) => ({ ...DIVIDENDS, id }));
+    expect(orderWorkflows(listed).map((item) => item.id)).toEqual(["itr3_fno", "fsi_dividends", "funds_ledger"]);
+  });
+
+  it("lists the files the service puts in each workflow's pack", () => {
+    expect(packFiles("fsi_dividends")).toEqual(["working_paper.xlsx", "manifest.json", "manifest.sha256", "findings.json", "documents.json", "dividends.json", "references.json"]);
+    expect(packFiles("itr3_fno")).toContain("pnl.json");
+  });
+
+  it("groups figures under their schedule, keeping the service's order", () => {
+    const figure = (field: string, amount: string | null): Figure => ({ id: `r~${field}`, field, label: field, amount, rule: "R", awaiting_ca_confirmation: true });
+    const groups = groupFigures("fsi_dividends", [
+      figure("dividends.gross_inr", "21681.18"),
+      figure("dividends.country.GB", "8420.00"),
+      figure("foreign_tax.credit_inr", null),
+      figure("something.new", "1"),
+    ]);
+    expect(groups.map((group) => [group.title, group.figures.length])).toEqual([
+      ["Schedule FSI: dividends from abroad", 2],
+      ["Foreign tax credit", 1],
+      ["Other figures", 1],
+    ]);
+    expect(groupFigures("funds_ledger", [figure("ledger.closing_balance", "6749.50")])[0].title).toBe("Funds ledger");
+  });
+});

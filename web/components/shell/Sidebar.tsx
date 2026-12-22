@@ -1,0 +1,62 @@
+"use client";
+
+import { FilePlus2, History, PanelLeftClose, PanelLeftOpen, Workflow as WorkflowIcon } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { api, type Workflow } from "@/lib/api";
+import { orderWorkflows, workflowShort } from "@/lib/workflow";
+
+export default function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
+  const pathname = usePathname();
+  const [workflows, setWorkflows] = useState<Workflow[]>([]);
+
+  useEffect(() => {
+    api.workflows().then((list) => setWorkflows(orderWorkflows(list)), () => setWorkflows([]));
+  }, []);
+
+  const current = (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
+
+  return (
+    <aside className="sidebar" aria-label="ArthTrace">
+      <Link className="brand" href="/" aria-label="ArthTrace, new case">
+        <span className="brand-mark" aria-hidden="true">
+          AT
+        </span>
+        <span className="brand-text">
+          <span className="brand-name">ARTH TRACE</span>
+          <span className="brand-sub">Financial evidence &amp; reconciliation</span>
+        </span>
+      </Link>
+      <nav className="nav" aria-label="Main">
+        <Link href="/" aria-current={current("/") ? "page" : undefined} title="New case">
+          <FilePlus2 size={16} aria-hidden="true" />
+          <span className="nav-text">New case</span>
+        </Link>
+        <Link href="/cases" aria-current={current("/cases") ? "page" : undefined} title="Recent cases">
+          <History size={16} aria-hidden="true" />
+          <span className="nav-text">Recent cases</span>
+        </Link>
+        <Link href="/workflows" aria-current={current("/workflows") ? "page" : undefined} title="Workflows">
+          <WorkflowIcon size={16} aria-hidden="true" />
+          <span className="nav-text">Workflows</span>
+        </Link>
+        {workflows.length > 0 && (
+          <div className="sub">
+            {workflows.map((workflow) => (
+              <Link key={workflow.id} href={`/workflows#${workflow.id}`} title={workflow.title}>
+                <span className="nav-text">{workflowShort(workflow.id)}</span>
+              </Link>
+            ))}
+          </div>
+        )}
+      </nav>
+      <div className="sidebar-foot nav">
+        <button type="button" className="collapse-button" onClick={onToggle} aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}>
+          {collapsed ? <PanelLeftOpen size={16} aria-hidden="true" /> : <PanelLeftClose size={16} aria-hidden="true" />}
+          <span className="nav-text">Collapse</span>
+        </button>
+      </div>
+    </aside>
+  );
+}

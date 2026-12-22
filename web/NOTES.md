@@ -1,0 +1,110 @@
+# Web app notes: update 24
+
+What the web app was before this update, what changed and why, how the colours were checked, and what is still missing. The engine, the service and the test pack are unchanged; every screen works against the service as it is.
+
+## Baseline (before update 24)
+
+The app ran every workflow, but as thin demo pages:
+
+- One long form for a new case. Consent fields were free text even for synthetic data, and nothing stopped files going up before consent was recorded.
+- Uploads went in one all-or-nothing request: one bad file refused all of them, with no progress, no drag and drop, and no way to remove a file. The password field for a locked PDF was always on screen.
+- No application shell, no dark theme, fonts from the system only.
+- The run page was one file of 1,046 lines. Evidence opened as panels further down the page, with no breadcrumb, no way back and no Escape. Exceptions had no keyboard shortcuts. The reviewer reference was prefilled as "CA-1" and a decision's note was never sent.
+- The evidence pack downloaded under a fixed name, and a failure said only that it failed.
+- No list of recent cases. A hard-coded workflow list was used when the service did not answer.
+- `inr()` converted amounts with `Number()`, so very large amounts could lose digits, and FastAPI's list-style errors were shown as raw JSON.
+- No web tests.
+
+## What changed
+
+**Shell and design.** A collapsible sidebar (ARTH TRACE, "Financial evidence & reconciliation"; New case, Recent cases, Workflows, and the workflows the service lists), a top bar (workspace, page, firm reference, service status with retry, theme toggle) and one page header pattern. Flat surfaces with fine borders, one level of surface (no cards in cards), 6px radius, a 4px spacing scale, text from 12 to 24px, 150ms transitions, and `prefers-reduced-motion` respected. Inter and IBM Plex Mono are self-hosted through `next/font/local` in two subsets each, the second carrying ₹. Icons are lucide-react only. Light and dark themes; the choice is kept on this computer and applied before the first paint.
+
+**New case.** A stepper that opens each step only when the one before is complete: workflow (from `GET /workflows`, F&O first), case details, consent, documents, reference files (only for workflows that read them), CA inputs (only for workflows that take them), review and run. The tax year shows as "FY 2025-26" and goes to the service as "2025-26". The same firm, client reference and year give the same case id, so an existing case is continued, with a notice saying so and keeping its own origin; buttons are disabled while a request is in flight, so nothing is submitted twice.
+
+**Consent.** Synthetic cases record the test consent the service's own examples use (`synthetic-v1`, purpose `tax_working_paper`, the workflow's data categories, channel "synthetic test data"), after the CA ticks a box. Real cases need the notice version, the channel and a ticked statement; nothing is preselected.
+
+**Uploads.** Drag and drop or browse; several files at once. Each file goes in its own request, so each gets its own progress bar and its own outcome: added, or refused with the service's exact reason. A locked PDF is refused by the service with words about its password; only then does a password field appear, labelled "Used once to unlock, never stored.". The field is cleared as soon as the attempt is sent and is never kept anywhere. Removing a file calls `DELETE` and updates the list only after the service confirms.
+
+**Reference files and CA inputs.** One slot per reference kind the workflow reads (`PUT`/`DELETE`). CA inputs are laid out from the specs `GET /workflows` returns, including per-country families such as `treaty_rate.<country>`. An empty field means "not given", never zero. Names are checked before sending; values are checked by the service, whose refusal is shown as it is.
+
+**Run workspace.** The header shows the workflow, client reference, tax year, real or synthetic, when the run was made, the engine, the run id and the full manifest SHA-256 (both with copy buttons) and the formula check as "Working paper formulas checked: N of N match" (or that it was skipped, or failed). Figures sit under their schedule headings with the amount (Indian grouping, exact value in the title, negatives in red), the rule, and a visible "Awaiting CA confirmation" badge. Below them, the workflow's own counts: trades, dividends, ledger entries, pairings. Dividends add the foreign tax credit by country, with "Waiting for CA input" until the CA gives the rates, and a CA inputs form that saves and runs again.
+
+**Evidence drawer.** Any figure opens a drawer: figure (its records), record (one record worked through, such as a conversion or a balance), source (the line as the file has it, every cell shown, the values the engine read highlighted). A breadcrumb and Back move up; Escape and Close shut it; focus goes back to the figure. Loading, not-found and failed states each say what happened. Every evidence shape the service returns has its own view (F&O matches and trades, dividends and conversions, the credit and each tax line, ledger entries and balances, recon lines and pairings); a shape it does not know is reported, not guessed.
+
+**Exceptions and decisions.** A table with plain words for E3, E4, E13, E14, E15 and E16, and the service's own words for anything else. J and K move, Enter opens, Escape closes; none of them fire while typing. The detail drawer shows the check, the lines it points at (file, page and line), what it sets aside now, while open, and if rejected. Accept, Reject or Note need a reviewer reference ("Reviewer reference, for example CA-01. Do not enter a person's name."; letters, digits, dot, dash or underscore only) and take an optional note. The decision makes a new run; the app moves to it with "Run updated after your decision" and both run ids, and the old run stays open at its own address, marked as an earlier run.
+
+**Evidence pack.** The file list the service builds for the workflow, a warning when exceptions are still open ("Open exceptions are included as open."), and a download named `arthtrace-evidence-{run_id}.zip`. The pack is described as what it is: a zip file, not encrypted.
+
+**Recent cases.** Kept in this browser under "On this computer": case id, firm reference, client reference, tax year, workflow and last run id, nothing else. Open the case, open its last run, or remove it from the list (the service keeps the case).
+
+**States.** Every screen has its loading, empty, refused (the service's words), network ("The ArthTrace service could not be reached at …" with Try again), server and stale states (an earlier run says a newer one exists). A screen that fails to draw shows an in-app error with Try again rather than a blank page.
+
+**Security and privacy.** No document contents, passwords, names or figures in browser storage; the URL holds only case and run ids. Service text is rendered as text, never as HTML. No document content is logged. All demo paths use synthetic files from the test pack.
+
+## Colour contrast (WCAG 2.1 AA)
+
+Three tokens in the brief failed AA and were corrected:
+
+| Token | Brief | Used | Why |
+|---|---|---|---|
+| Light `--text-3` | #6B7380 | #5F6774 | 4.30:1 on `--surface-2`; now 5.14:1 |
+| Light `--accent` | #0B5FFF | #0A56E6 | 4.48:1 on `--accent-weak`; now 5.26:1 (white on it 6.02:1) |
+| Dark `--on-accent` | white | #0B0D10 | white on #4C8DFF is 3.20:1; dark text is 6.08:1 |
+
+Every text and background pair the screens use, both themes (all at least 4.5:1):
+
+| Theme | Text | Background | Ratio |
+|---|---|---|---|
+| Light | `--text` #0E1116 | `--bg` / `--surface` / `--surface-2` | 17.80 / 18.91 / 17.01 |
+| Light | `--text-2` #4A5260 | `--bg` / `--surface` / `--surface-2` | 7.41 / 7.87 / 7.08 |
+| Light | `--text-3` #5F6774 | `--bg` / `--surface` / `--surface-2` | 5.37 / 5.71 / 5.14 |
+| Light | `--accent` #0A56E6 | `--surface` / `--accent-weak` | 6.02 / 5.26 |
+| Light | `--good` #0A7D4F | `--surface` / `--good-weak` | 5.17 / 4.56 |
+| Light | `--bad` #C2352B | `--surface` / `--bad-weak` | 5.47 / 4.73 |
+| Light | `--warn` #9A5B00 | `--surface` / `--warn-weak` / `--accent-weak` | 5.43 / 4.81 / 4.74 |
+| Light | `--info` #2F5BA8 | `--surface` / `--info-weak` | 6.60 / 5.76 |
+| Dark | `--text` #E8EBEF | `--bg` / `--surface` / `--surface-2` | 16.27 / 15.30 / 14.30 |
+| Dark | `--text-2` #A3ABB8 | `--bg` / `--surface` / `--surface-2` | 8.41 / 7.91 / 7.39 |
+| Dark | `--text-3` #8A93A1 | `--bg` / `--surface` / `--surface-2` | 6.27 / 5.90 / 5.51 |
+| Dark | `--accent` #4C8DFF | `--surface` / `--accent-weak` | 5.72 / 4.79 |
+| Dark | `--good` #34C38F | `--surface` / `--good-weak` | 8.14 / 6.81 |
+| Dark | `--bad` #F0645A | `--surface` / `--bad-weak` | 5.82 / 5.34 |
+| Dark | `--warn` #E3A33B | `--surface` / `--warn-weak` / `--accent-weak` | 8.34 / 7.10 / 6.99 |
+| Dark | `--info` #6E9BE8 | `--surface` / `--info-weak` | 6.55 / 5.71 |
+
+Status is never shown by colour alone: every badge carries its words.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `lib/api.ts` | The service API: every type and call the screens use (existing types kept) |
+| `lib/format.ts` | Amounts, dates and hashes for people; decimal strings rounded on their digits |
+| `lib/workflow.ts` | Consent bodies, readiness, CA input checks, plain words for codes, figure groups, pack files |
+| `lib/evidence.ts` | Names the shape of an evidence answer |
+| `lib/navigation.ts` | Where to go after a decision or new inputs, and the banner on the new run |
+| `lib/storage.ts` | Recent cases and the theme in this browser |
+| `lib/uploads.ts`, `lib/download.ts` | Reading an upload refusal; saving the evidence pack |
+| `components/shell` | Sidebar, top bar, toasts |
+| `components/cases` | The new case stepper, consent, uploads, references, CA inputs, review, the case page, recent cases, workflows |
+| `components/run` | The run workspace, header, figures, workflow counts, credit, evidence pack |
+| `components/evidence` | The evidence drawer and one view per evidence shape |
+| `components/exceptions` | The exceptions table and the decision drawer |
+| `tests/` | Vitest unit tests |
+
+## Verified
+
+- `npm test`: 61 tests in 8 files pass (API parsing and errors, upload refusals and the password rule, null and Indian formatting, consent gating, CA input checks, reviewer references, decision navigation (including a decision the service records in another case), the old run's address, recent-case storage, export download).
+- `npm run build`: compiles and type-checks every page and test.
+- In a browser against the service, on synthetic files: all four workflows from a new case to the run; a locked PDF (wrong then right password) and a scanned PDF refused with its reason; the dividend figures (US ₹13,261.18, GB ₹8,420.00, total ₹21,681.18), the credit waiting, a bad input refused, then 31.2 and 25 giving the US credit ₹3,315.09 in a new run; an F&O decision moving to a new run with both ids while the old run stays as it was; the evidence pack downloaded as `arthtrace-evidence-{run_id}.zip`; the funds ledger closing at ₹6,749.50 with a difference of ₹0.00, and the broken ledger's E3 naming page 1, lines 20 and 22; the ledger against the bank with E15 and E16; both themes; 390, 820, 1280, 1440 and 1920 pixels wide, with no sideways scrolling; and every screen with the service stopped.
+
+## Known limitations
+
+- **A decision can land in the wrong case** when two cases hold the same files: the service finds an exception by its id alone (`API_GAPS.md`, gap 1). The app checks the case of the run that comes back, and if it is another case it says so, links that case and stays where it is. The fix belongs in the service: the decision request should carry the run it was made on.
+- Recent cases live in one browser on one computer, until the service can list cases (`API_GAPS.md`).
+- The download name is the service's naming rebuilt in the browser, because the service does not expose its `Content-Disposition` header to other origins.
+- A locked PDF is recognised by the words of the service's refusal; a machine-readable reason would be sturdier.
+- Uploading one file per request means N requests for N files.
+- The figures table shows each figure's rule id; its version and legal basis appear in the evidence drawer.
+- Plain-language titles exist for the exception codes the engine raises today; a new code shows the service's sentence until it is added.
+- The app has no sign-in: it is meant for one CA's machine, next to the service.

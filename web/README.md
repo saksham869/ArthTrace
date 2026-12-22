@@ -1,16 +1,24 @@
-# ArthTrace screens
+# ArthTrace web app
 
-Thin Next.js pages on the service API, for every workflow: upload, the figures (Schedules BP and CG for F&O, Schedule FSI for dividends from abroad, a funds ledger's balances and totals), two clicks from any figure to the source rows, exceptions with the CA's decisions, and the evidence pack. Every page shows whether the data is real or synthetic, and marks figures whose rules are awaiting CA confirmation.
+The financial evidence workspace for CA firms, on the service API. A CA sets up a case, records consent, adds the client's statements, runs the engine and reviews every figure down to the line in the file it came from. Exceptions are decided with a reviewer reference, every decision makes a new run beside the old one, and the evidence pack downloads as the service builds it.
+
+The browser does no financial arithmetic. Every amount is the service's exact decimal string; the screens only format it for people (Indian grouping, the exact value in the title), and a figure that waits for the CA shows "Waiting for CA input", never ₹0.
 
 ```bash
 cd web
 npm ci
+npm test                       # unit tests (Vitest)
 npm run build && npm start     # http://localhost:3000; the service must be running on port 8000
 ```
 
-`NEXT_PUBLIC_ARTH_API` points the pages at another service address (default `http://127.0.0.1:8000`).
+`NEXT_PUBLIC_ARTH_API` points the app at another service address (default `http://127.0.0.1:8000`). Fonts (Inter, IBM Plex Mono) are self-hosted under `app/fonts`; nothing is fetched from a font service.
 
-| Page | Shows |
+| Screen | What it does |
 |---|---|
-| `/` | New case: the workflow, client reference, tax year, real or synthetic, consent and files; for dividends, the SBI rate file too; and a password for a locked PDF (used once by the service, never stored); then a run |
-| `/runs/{id}` | The run. F&O: click 1 shows a figure's closed trades and rule, click 2 a closed trade's two source rows as they sit in the file. Dividends: the totals by source country; click 1 lists the dividends with the SBI rate for each, click 2 shows the dividend's line as the statement prints it (page and line for a PDF) and the rate file's row. Below them, the foreign tax credit by country, with the CA inputs it needs (the rate of Indian tax, each country's treaty rate) and Save and run again; click 1 shows how a country's credit is the lower of its creditable tax and its Indian tax and lists each dividend's tax, click 2 shows a tax's SBI rate, its treaty limit and its line in the statement. Ledger against the bank: deposits and withdrawals by status (matched, no bank line, ambiguous) and the bank lines that paired with nothing; click 1 lists a figure's lines, click 2 shows a line beside the line it paired with, or the candidates, each as its statement prints it. Funds ledger: the opening balance, deposits, withdrawals, settlement bills, other entries, the closing balance and the difference; click 1 lists a figure's entries with the balance printed and the balance the entries give, click 2 shows how the entry's balance follows from the one before and its line as the statement prints it, wrapped values and all. Exceptions with Accept, Reject and Note: a duplicate dividend lists every copy and which one counts, and a balance that breaks (E3) names both lines. The evidence pack |
+| `/` New case | A stepper: workflow (from `GET /workflows`, F&O first), case details (firm reference, client reference, tax year, synthetic or real), consent, source documents (drag and drop, one request per file, each accepted or refused with the service's reason; a locked PDF asks for its password only then), reference files where the workflow needs them, CA inputs where it takes them, then review and run. `?case=<id>` continues a case; `?workflow=<id>` picks a workflow |
+| `/runs/{id}` Run workspace | The run's identity (run id, workflow, engine, the full manifest SHA-256 with copy, the working paper's formula check), the figures by schedule with their rule and an "Awaiting CA confirmation" badge, each opening its evidence in a drawer (figure → record → source line, with a breadcrumb and Back), the workflow's counts, the foreign tax credit with its CA inputs (dividends), the exceptions (J and K move, Enter opens, Esc closes) with Accept, Reject or Note, and the evidence pack download |
+| `/cases` Recent cases | Cases opened in this browser, kept on this computer only (references and ids; the service has no list endpoint) |
+| `/cases/{id}` Case | What the case holds, what it still needs, and every run, newest first |
+| `/workflows` Workflows | What each workflow reads, its reference files and CA inputs |
+
+More: `NOTES.md` (what changed in update 24 and why, contrast checks, limitations), `API_GAPS.md` (what the service does not offer yet, and how the screens cope), `DEMO.md` (a two-minute walkthrough on synthetic data).

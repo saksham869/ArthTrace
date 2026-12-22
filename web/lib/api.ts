@@ -1,4 +1,7 @@
 // The service API (service/README.md). Every call goes to the local service; nothing leaves the laptop.
+// Typed calls for every endpoint the screens use are at the end of this file.
+import { formatInr } from "./format";
+
 export const API = process.env.NEXT_PUBLIC_ARTH_API ?? "http://127.0.0.1:8000";
 
 export const FNO = "itr3_fno";
@@ -23,7 +26,7 @@ export type Figure = {
   id: string;
   field: string;
   label: string;
-  amount: string; // a foreign tax credit that waits for the CA's inputs has none (null)
+  amount: string | null; // null: a foreign tax credit that waits for the CA's inputs, never zero
   entries?: number | null; // a funds ledger figure: how many entries it adds up, where it adds any
   rule: string;
   awaiting_ca_confirmation: boolean;
@@ -102,7 +105,16 @@ export type Match = {
   term: string | null;
 };
 
-export type Rule = { id: string; version: string; params_sha256: string; ca_confirmed: boolean };
+export type Rule = {
+  id: string;
+  version: string;
+  params_sha256: string;
+  ca_confirmed: boolean;
+  basis?: string; // the law it follows, such as "rule 128, Income-tax Rules 1962"
+  applies_from?: string;
+  applies_to?: string;
+  jurisdiction?: string;
+};
 
 // Where a value sits in its file: a CSV's row, or a PDF's page and line (row is then the line).
 export type Source = { file: string; page: number | null; row: number; cells: Record<string, string> };
@@ -272,10 +284,14 @@ export type Copy = { record: string; document_sha256: string; page: number | nul
 // A line an exception points at, such as the two lines of a balance that breaks (E3).
 export type Place = Copy & { role: string };
 
+export type DecisionRecord = { exception_id: string; decision: string; note: string; reviewer_ref: string; at?: string };
+
 export type Exception = {
   id: string;
   code: string;
   severity: string;
+  check?: { id: string; version: string };
+  decision?: DecisionRecord | null; // the CA's latest decision on it, if any
   detail: Record<string, unknown> & {
     what?: string;
     copies?: Copy[];
@@ -305,27 +321,77 @@ export type CaseRecord = {
   documents: StoredFile[];
   references: Record<string, StoredFile>;
   ca_inputs?: Record<string, string>; // what the CA has given; the next run records it
+  consent?: Record<string, unknown> | null; // null until consent is recorded
+  decisions?: DecisionRecord[];
+  runs?: string[]; // the case's run ids, oldest first
 };
 
+export type ServiceInfo = { service: string; engine: string; see: string };
+
+export type NewCaseBody = { firm_ref: string; case_ref: string; tax_year: string; origin: "real" | "synthetic"; workflow: string };
+
+export type ConsentRecord = {
+  notice_version: string;
+  purposes: string[];
+  data_categories: string[];
+  given_at: string;
+  channel: string;
+};
+
+export type DecisionBody = { decision: "accepted" | "rejected" | "noted"; note: string; reviewer_ref: string };
+
+// The service's words for a refusal: FastAPI sends {"detail": "..."}, or a list of field problems.
+export function detailOf(body: unknown, fallback: string): string {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === "string" && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail.map((item) => {
+      const entry = item as { loc?: unknown[]; msg?: string };
+      const where = Array.isArray(entry.loc) ? entry.loc.filter((part) => part !== "body").join(".") : "";
+      return [where, entry.msg].filter(Boolean).join(": ");
+    });
+    if (parts.some(Boolean)) return parts.filter(Boolean).join("; ");
+  }
+  return fallback;
+}
+
+export const UNREACHABLE = `The ArthTrace service could not be reached at ${API}. Start it (./demo.sh, or uv run arth-service in service/), then try again.`;
+
 export async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API}${path}`, init);
+  let response: Response;
+  try {
+    response = await fetch(`${API}${path}`, init);
+  } catch (problem) {
+    if (problem instanceof DOMException && problem.name === "AbortError") throw problem;
+    throw new ApiError(0, UNREACHABLE);
+  }
   if (!response.ok) {
-    let detail = `${response.status} ${response.statusText}`;
+    let body: unknown = null;
     try {
-      const body = await response.json();
-      if (body?.detail) detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      body = await response.json();
     } catch {
-      // not JSON; keep the status line
+      // not JSON; the status line says what happened
     }
-    throw new ApiError(response.status, detail);
+    throw new ApiError(response.status, detailOf(body, `${response.status} ${response.statusText}`.trim()));
   }
   return (await response.json()) as T;
 }
 
+// status 0: the service did not answer at all.
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
   }
+
+  get unreachable(): boolean {
+    return this.status === 0;
+  }
+}
+
+export function problemText(problem: unknown, fallback = "Something went wrong."): string {
+  if (problem instanceof ApiError) return problem.message;
+  if (problem instanceof Error && problem.message) return problem.message;
+  return fallback;
 }
 
 export function post<T>(path: string, body?: unknown): Promise<T> {
@@ -336,11 +402,9 @@ export function post<T>(path: string, body?: unknown): Promise<T> {
   });
 }
 
-const rupees = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2 });
-
-// For people only: the API keeps exact decimals as strings.
+// For people only: the API keeps exact decimals as strings, and this rounds their digits, never a float.
 export function inr(amount: string | number): string {
-  return rupees.format(Number(amount));
+  return formatInr(amount);
 }
 
 // An amount in the currency it was paid in, as the file wrote it: "USD 123.45".
@@ -355,3 +419,120 @@ export function place(source: { page: number | null; row: number }): string {
 export function shortId(id: string): string {
   return id.slice(0, 12);
 }
+
+function json(method: string, body: unknown): RequestInit {
+  return { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+}
+
+function path(part: string): string {
+  return encodeURIComponent(part);
+}
+
+// The filename a download response names, or the fallback when the header is absent or not readable here.
+export function filenameFrom(disposition: string | null, fallback: string): string {
+  if (!disposition) return fallback;
+  const star = /filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i.exec(disposition);
+  const safe = (name: string) => (name && !/[\\/]/.test(name) ? name : "");
+  if (star) {
+    try {
+      const decoded = safe(decodeURIComponent(star[1].trim().replace(/^"|"$/g, "")));
+      if (decoded) return decoded;
+    } catch {
+      // a malformed encoding: try the plain form
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
+  return safe(plain?.[1]?.trim() ?? "") || fallback;
+}
+
+export type Upload = { case_id: string; added: StoredFile[] };
+
+// One file to a case, with progress. fetch() cannot report upload progress, so this uses XMLHttpRequest;
+// the password, if any, goes in the request once and is never kept here.
+export function uploadDocument(
+  caseId: string,
+  file: File,
+  options: { password?: string; onProgress?: (fraction: number) => void; signal?: AbortSignal } = {},
+): Promise<Upload> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    const form = new FormData();
+    form.append("files", file, file.name);
+    if (options.password) form.append("password", options.password);
+    request.open("POST", `${API}/cases/${path(caseId)}/documents`);
+    request.responseType = "json";
+    request.upload.onprogress = (event) => {
+      if (event.lengthComputable) options.onProgress?.(event.loaded / event.total);
+    };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) resolve(request.response as Upload);
+      else reject(new ApiError(request.status, detailOf(request.response, `${request.status} ${request.statusText}`.trim())));
+    };
+    request.onerror = () => reject(new ApiError(0, UNREACHABLE));
+    request.onabort = () => reject(new DOMException("The upload was cancelled.", "AbortError"));
+    options.signal?.addEventListener("abort", () => request.abort(), { once: true });
+    request.send(form);
+  });
+}
+
+let workflowsOnce: Promise<Workflow[]> | null = null;
+
+export const api = {
+  service: () => call<ServiceInfo>("/"),
+  // Fetched once per page load: every screen that needs the list shares this answer.
+  workflows: (): Promise<Workflow[]> => {
+    workflowsOnce ??= call<Workflow[]>("/workflows").catch((problem) => {
+      workflowsOnce = null;
+      throw problem;
+    });
+    return workflowsOnce;
+  },
+  createCase: (body: NewCaseBody) => call<CaseRecord>("/cases", json("POST", body)),
+  getCase: (caseId: string, signal?: AbortSignal) => call<CaseRecord>(`/cases/${path(caseId)}`, { signal }),
+  recordConsent: (caseId: string, consent: ConsentRecord) =>
+    call<{ case_id: string; consent: ConsentRecord }>(`/cases/${path(caseId)}/consent`, json("POST", consent)),
+  uploadDocument,
+  removeDocument: (caseId: string, name: string) =>
+    call<CaseRecord>(`/cases/${path(caseId)}/documents/${path(name)}`, { method: "DELETE" }),
+  // Answers with the stored file, not the case: read the case again to show it.
+  putReference: (caseId: string, kind: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return call<{ case_id: string; kind: string; reference: StoredFile }>(`/cases/${path(caseId)}/references/${path(kind)}`, {
+      method: "PUT",
+      body: form,
+    });
+  },
+  removeReference: (caseId: string, kind: string) =>
+    call<CaseRecord>(`/cases/${path(caseId)}/references/${path(kind)}`, { method: "DELETE" }),
+  putCaInputs: (caseId: string, inputs: Record<string, string>) =>
+    call<CaseRecord>(`/cases/${path(caseId)}/ca_inputs`, json("PUT", { ca_inputs: inputs })),
+  startRun: (caseId: string) => call<Run>(`/cases/${path(caseId)}/runs`, { method: "POST" }),
+  getRun: (runId: string, signal?: AbortSignal) => call<Run>(`/runs/${path(runId)}`, { signal }),
+  exceptions: (runId: string, signal?: AbortSignal) =>
+    call<{ run_id: string; exceptions: Exception[] }>(`/runs/${path(runId)}/exceptions`, { signal }),
+  evidence: <T>(valueId: string, signal?: AbortSignal) => call<T>(`/values/${path(valueId)}/evidence`, { signal }),
+  decide: (exceptionId: string, body: DecisionBody) =>
+    call<{ decision: DecisionRecord; run: Run }>(`/exceptions/${path(exceptionId)}/decisions`, json("POST", body)),
+  // The evidence pack as the service builds it. The browser cannot read the response's filename header
+  // (the service does not expose it to other origins), so the service's own naming is the fallback.
+  exportPack: async (runId: string): Promise<{ blob: Blob; filename: string }> => {
+    let response: Response;
+    try {
+      response = await fetch(`${API}/runs/${path(runId)}/export`, { method: "POST" });
+    } catch {
+      throw new ApiError(0, UNREACHABLE);
+    }
+    if (!response.ok) {
+      let body: unknown = null;
+      try {
+        body = await response.json();
+      } catch {
+        // not JSON
+      }
+      throw new ApiError(response.status, detailOf(body, `The evidence pack could not be built (${response.status}).`));
+    }
+    const fallback = `arthtrace-evidence-${runId}.zip`;
+    return { blob: await response.blob(), filename: filenameFrom(response.headers.get("content-disposition"), fallback) };
+  },
+};
