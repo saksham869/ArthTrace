@@ -191,8 +191,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
           <Link href={`/runs/${misfiled.runId}`} className="mono">
             {misfiled.runId}
           </Link>{" "}
-          there. This case and this run are unchanged. Until the service takes the run a decision is made on, decide each exception in only one
-          case that holds these files.
+          there. This case and this run are unchanged.
         </Notice>
       )}
       {banner && (
@@ -323,6 +322,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
       <EvidenceDrawer start={trace} onClose={closeTrace} />
       {openException !== null && list[openException] && (
         <ExceptionDrawer
+          runId={current.id}
           exception={list[openException]}
           position={openException}
           total={list.length}

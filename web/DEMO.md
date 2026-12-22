@@ -2,13 +2,7 @@
 
 Everything here uses the made-up files in `testpack/out`. Never use a real client's files in a demo, a screenshot or a recording.
 
-**Before you start:** from the repository root, start everything on an empty data folder:
-
-```bash
-ARTH_DATA=~/arth-private/demo-26dec ./demo.sh
-```
-
-It makes the test files, starts the service on port 8000 and the app on port 3000. Open http://localhost:3000. An empty folder matters: the service finds an exception by its id alone, and the test pack's files give the same ids in every case that holds them, so with older test cases in the folder a decision can be recorded in one of those (the app then says so instead of moving on; `API_GAPS.md`, gap 1). For the same reason, upload each set of test files to one case only if you will decide its exceptions. Use a new client reference for each case (SYN-DEMO-01, SYN-DEMO-02, …): the same reference continues the same case, by design.
+**Before you start:** from the repository root, run `./demo.sh`. It makes the test files, starts the service on port 8000 and the app on port 3000. Open http://localhost:3000. Use a new client reference for each case (SYN-DEMO-01, SYN-DEMO-02, …): the same reference continues the same case, by design. To start from an empty list of cases, point the service at a new data folder: `ARTH_DATA=~/arth-private/demo-fresh ./demo.sh`.
 
 ## The path (about two minutes)
 

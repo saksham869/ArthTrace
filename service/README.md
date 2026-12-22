@@ -23,7 +23,8 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 | `GET /runs/{id}` | The same summary for a finished run |
 | `GET /runs/{id}/exceptions` | The exception list, each open or decided, with the records it sets aside in this run (`set_aside`) |
 | `GET /values/{id}/evidence` | The trail behind a figure (its matches, conversions, ledger entries or statement lines, and its rules), or behind one of those (its trades, dividend or entry, their file rows or page and line, the rate file's row, for a ledger entry how its balance follows from the one before, and for a reconciled line the line it paired with) |
-| `POST /exceptions/{id}/decisions` | Record the CA's decision; it is an input, so it starts a new run. Accepted and noted leave the engine's treatment as it is; rejected reverses it, so a duplicate the check set aside is counted (or lines repeated inside one file are counted once) |
+| `POST /runs/{id}/exceptions/{exception}/decisions` | Record the CA's decision on an exception as that run shows it, in that run's case; it is an input, so it starts the case's next run. Accepted and noted leave the engine's treatment as it is; rejected reverses it, so a duplicate the check set aside is counted (or lines repeated inside one file are counted once). An exception's id comes from the records it is about, so two cases holding the same files share ids: the run says which case the decision is for |
+| `POST /exceptions/{id}/decisions` | The same, found by the exception id alone. Refused (409, nothing recorded) when runs of more than one case hold that id |
 | `POST /runs/{id}/export` | The evidence pack: working paper, manifest, its hash and the records |
 
 A run's ID is the first 16 characters of its manifest hash: the same inputs give the same run, and a run never changes once written. Every figure says whether its rule is awaiting CA confirmation.

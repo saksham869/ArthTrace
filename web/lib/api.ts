@@ -512,8 +512,13 @@ export const api = {
   exceptions: (runId: string, signal?: AbortSignal) =>
     call<{ run_id: string; exceptions: Exception[] }>(`/runs/${path(runId)}/exceptions`, { signal }),
   evidence: <T>(valueId: string, signal?: AbortSignal) => call<T>(`/values/${path(valueId)}/evidence`, { signal }),
-  decide: (exceptionId: string, body: DecisionBody) =>
-    call<{ decision: DecisionRecord; run: Run }>(`/exceptions/${path(exceptionId)}/decisions`, json("POST", body)),
+  // A decision on an exception as one run shows it: the run says whose case it is, because the same files in
+  // two cases give the same exception ids.
+  decide: (runId: string, exceptionId: string, body: DecisionBody) =>
+    call<{ decision: DecisionRecord; run: Run }>(
+      `/runs/${path(runId)}/exceptions/${path(exceptionId)}/decisions`,
+      json("POST", body),
+    ),
   // The evidence pack as the service builds it. The browser cannot read the response's filename header
   // (the service does not expose it to other origins), so the service's own naming is the fallback.
   exportPack: async (runId: string): Promise<{ blob: Blob; filename: string }> => {

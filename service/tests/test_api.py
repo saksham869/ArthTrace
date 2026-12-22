@@ -104,6 +104,53 @@ def test_a_decision_is_an_input_and_starts_a_new_run(client, pack):
     assert client.get(f"/runs/{first['id']}/exceptions").json()["exceptions"][0]["status"] == "open"  # runs never change
 
 
+def two_cases_with_the_same_files(client, pack) -> tuple[dict, dict]:
+    """Two clients' cases holding byte-identical tradebooks: their runs raise exceptions with the same ids."""
+    runs = []
+    for case_ref in ("SYN-001", "SYN-002"):
+        case_id = client.post("/cases", json=dict(CASE, case_ref=case_ref)).json()["id"]
+        assert client.post(f"/cases/{case_id}/consent", json=CONSENT).status_code == 200
+        assert upload(client, case_id, pack / "seeded").status_code == 200
+        runs.append(client.post(f"/cases/{case_id}/runs").json())
+    return runs[0], runs[1]
+
+
+def test_a_decision_goes_to_the_case_of_the_run_it_was_made_on(client, pack):
+    first, second = two_cases_with_the_same_files(client, pack)
+    assert first["case_id"] != second["case_id"]
+    (left,) = client.get(f"/runs/{first['id']}/exceptions").json()["exceptions"]
+    (right,) = client.get(f"/runs/{second['id']}/exceptions").json()["exceptions"]
+    assert left["id"] == right["id"]  # the same records, the same exception id
+    decided = client.post(
+        f"/runs/{second['id']}/exceptions/{right['id']}/decisions", json={"decision": "accepted", "reviewer_ref": "CA-1"}
+    )
+    assert decided.status_code == 200
+    new = decided.json()["run"]
+    assert new["case_id"] == second["case_id"] and new["id"] not in (first["id"], second["id"])
+    assert [item["exception_id"] for item in client.get(f"/cases/{second['case_id']}").json()["decisions"]] == [right["id"]]
+    assert client.get(f"/cases/{first['case_id']}").json()["decisions"] == []  # the other client's case is untouched
+    assert client.get(f"/cases/{first['case_id']}").json()["runs"] == [first["id"]]
+
+
+def test_a_decision_by_exception_id_alone_is_refused_when_two_cases_share_it(client, pack):
+    first, second = two_cases_with_the_same_files(client, pack)
+    (shared,) = client.get(f"/runs/{first['id']}/exceptions").json()["exceptions"]
+    response = client.post(f"/exceptions/{shared['id']}/decisions", json={"decision": "accepted", "reviewer_ref": "CA-1"})
+    assert response.status_code == 409
+    assert "2 cases" in response.json()["detail"] and "nothing was recorded" in response.json()["detail"]
+    for run in (first, second):
+        assert client.get(f"/cases/{run['case_id']}").json()["decisions"] == []
+
+
+def test_a_decision_on_a_run_names_an_exception_of_that_run(client, pack):
+    run = client.post(f"/cases/{seeded_case(client, pack)}/runs").json()
+    noted = {"decision": "noted", "reviewer_ref": "CA-1"}
+    missing = client.post(f"/runs/{run['id']}/exceptions/{'0' * 64}/decisions", json=noted)
+    assert missing.status_code == 404 and run["id"] in missing.json()["detail"]
+    unknown = client.post(f"/runs/{'0' * 16}/exceptions/{'0' * 64}/decisions", json=noted)
+    assert unknown.status_code == 404
+
+
 def test_the_evidence_pack_holds_the_paper_and_the_manifest(client, pack):
     run = client.post(f"/cases/{seeded_case(client, pack)}/runs").json()
     response = client.post(f"/runs/{run['id']}/export")

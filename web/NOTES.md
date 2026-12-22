@@ -94,13 +94,12 @@ Status is never shown by colour alone: every badge carries its words.
 
 ## Verified
 
-- `npm test`: 61 tests in 8 files pass (API parsing and errors, upload refusals and the password rule, null and Indian formatting, consent gating, CA input checks, reviewer references, decision navigation (including a decision the service records in another case), the old run's address, recent-case storage, export download).
+- `npm test`: 63 tests in 8 files pass (after update 25) (API parsing and errors, upload refusals and the password rule, null and Indian formatting, consent gating, CA input checks, reviewer references, decision navigation (including a decision the service records in another case), the old run's address, recent-case storage, export download).
 - `npm run build`: compiles and type-checks every page and test.
 - In a browser against the service, on synthetic files: all four workflows from a new case to the run; a locked PDF (wrong then right password) and a scanned PDF refused with its reason; the dividend figures (US ₹13,261.18, GB ₹8,420.00, total ₹21,681.18), the credit waiting, a bad input refused, then 31.2 and 25 giving the US credit ₹3,315.09 in a new run; an F&O decision moving to a new run with both ids while the old run stays as it was; the evidence pack downloaded as `arthtrace-evidence-{run_id}.zip`; the funds ledger closing at ₹6,749.50 with a difference of ₹0.00, and the broken ledger's E3 naming page 1, lines 20 and 22; the ledger against the bank with E15 and E16; both themes; 390, 820, 1280, 1440 and 1920 pixels wide, with no sideways scrolling; and every screen with the service stopped.
 
 ## Known limitations
 
-- **A decision can land in the wrong case** when two cases hold the same files: the service finds an exception by its id alone (`API_GAPS.md`, gap 1). The app checks the case of the run that comes back, and if it is another case it says so, links that case and stays where it is. The fix belongs in the service: the decision request should carry the run it was made on.
 - Recent cases live in one browser on one computer, until the service can list cases (`API_GAPS.md`).
 - The download name is the service's naming rebuilt in the browser, because the service does not expose its `Content-Disposition` header to other origins.
 - A locked PDF is recognised by the words of the service's refusal; a machine-readable reason would be sturdier.
@@ -108,3 +107,7 @@ Status is never shown by colour alone: every badge carries its words.
 - The figures table shows each figure's rule id; its version and legal basis appear in the evidence drawer.
 - Plain-language titles exist for the exception codes the engine raises today; a new code shows the service's sentence until it is added.
 - The app has no sign-in: it is meant for one CA's machine, next to the service.
+
+## Update 25
+
+A decision is recorded on the run it was made on. Exception ids come from the records an exception is about, so two cases holding the same files share them, and the service used to record a decision in whichever case's run it found first. The app now calls `POST /runs/{id}/exceptions/{exception}/decisions`, so the decision goes to that run's case; the old call refuses, and records nothing, when an id is in more than one case. The app still checks the case of the run that comes back and says so if it is ever another case.

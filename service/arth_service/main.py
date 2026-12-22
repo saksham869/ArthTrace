@@ -15,7 +15,10 @@
     GET  /runs/{id}                  status, counts, figures and the formula check
     GET  /runs/{id}/exceptions       the exception list, with the CA's decisions
     GET  /values/{id}/evidence       the trail behind one figure or one closed quantity
-    POST /exceptions/{id}/decisions  record the CA's decision; a decision starts a new run
+    POST /runs/{id}/exceptions/{exception}/decisions
+                                     record the CA's decision on an exception as that run shows it; a
+                                     decision starts the case's next run
+    POST /exceptions/{id}/decisions  the same, by the exception id alone; refused when two cases share it
     POST /runs/{id}/export           the evidence pack: working paper, manifest and records
 
 Four workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
@@ -855,20 +858,49 @@ def create_app(root: Path | None = None) -> FastAPI:
             "trades": trade_evidence(run_id, {match["buy"]["trade"], match["sell"]["trade"]}),
         }
 
+    def record_decision(case_id: str, exception_id: str, body: NewDecision) -> dict:
+        """The decision goes into the case, replacing any earlier one on the same exception; it is an input,
+        so the case runs again and the new run records it. Earlier runs never change."""
+        case = store.load_case(case_id)
+        decision = {"exception_id": exception_id, **body.model_dump(), "at": _now()}
+        case["decisions"] = [item for item in case["decisions"] if item["exception_id"] != exception_id] + [decision]
+        store.save_case(case)
+        return {"decision": decision, "run": execute(case_id)}
+
+    @app.post("/runs/{run_id}/exceptions/{exception_id}/decisions")
+    def decide_on_run(run_id: str, exception_id: str, body: NewDecision) -> dict:
+        """The CA's decision on an exception as one run shows it. An exception's id comes from the records it
+        is about, so two cases holding the same files share ids; the run says which case the decision is for."""
+        try:
+            case_id = store.load_run(run_id)["case_id"]
+            if not any(finding["id"] == exception_id for finding in store.read_output(run_id, "findings.json")):
+                raise HTTPException(404, f"run {run_id} has no exception {exception_id}")
+            return record_decision(case_id, exception_id, body)
+        except (ArthError, NotFound, Conflict) as exc:
+            raise fail(exc) from exc
+
     @app.post("/exceptions/{exception_id}/decisions")
     def decide(exception_id: str, body: NewDecision) -> dict:
-        for run_id in store.all_runs():
-            if any(finding["id"] == exception_id for finding in store.read_output(run_id, "findings.json")):
-                case_id = store.load_run(run_id)["case_id"]
-                break
-        else:
+        """The same, found by the exception id alone. When runs of more than one case hold that id, the
+        decision cannot know its case, so it is refused and nothing is recorded."""
+        cases = sorted(
+            {
+                store.load_run(run_id)["case_id"]
+                for run_id in store.all_runs()
+                if any(finding["id"] == exception_id for finding in store.read_output(run_id, "findings.json"))
+            }
+        )
+        if not cases:
             raise HTTPException(404, f"no exception {exception_id}")
+        if len(cases) > 1:
+            raise HTTPException(
+                409,
+                f"exception {exception_id} is in runs of {len(cases)} cases that hold the same files, so the case is not "
+                f"known; nothing was recorded. Record it on the run it is for: POST /runs/{{run_id}}/exceptions/"
+                f"{exception_id}/decisions",
+            )
         try:
-            case = store.load_case(case_id)
-            decision = {"exception_id": exception_id, **body.model_dump(), "at": _now()}
-            case["decisions"] = [item for item in case["decisions"] if item["exception_id"] != exception_id] + [decision]
-            store.save_case(case)
-            return {"decision": decision, "run": execute(case_id)}
+            return record_decision(cases[0], exception_id, body)
         except (ArthError, NotFound, Conflict) as exc:
             raise fail(exc) from exc
 

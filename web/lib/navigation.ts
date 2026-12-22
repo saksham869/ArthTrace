@@ -39,9 +39,8 @@ export function afterChange(current: string, next: string, why: RunChange): stri
 
 export type DecisionOutcome = { kind: "move"; href: string } | { kind: "same" } | { kind: "elsewhere"; caseId: string; runId: string };
 
-// What to do with the run a decision gives back. The service finds an exception by its id alone, and the
-// same files in two cases give the same ids, so the run can belong to another case (API_GAPS.md, gap 1):
-// that is reported, never moved to.
+// What to do with the run a decision gives back. The decision is recorded on the run it was made on, so the
+// new run is this case's; if it ever belonged to another case, that is reported, never moved to.
 export function afterDecision(current: { id: string; case_id: string }, returned: { id: string; case_id: string }): DecisionOutcome {
   if (returned.case_id !== current.case_id) return { kind: "elsewhere", caseId: returned.case_id, runId: returned.id };
   const href = afterChange(current.id, returned.id, "decision");

@@ -30,6 +30,7 @@ function RecordList({ ids }: { ids: string[] }) {
 
 // One exception: what the engine found, the lines it points at, what it sets aside, and the CA's decision.
 export default function ExceptionDrawer({
+  runId,
   exception,
   position,
   total,
@@ -37,6 +38,7 @@ export default function ExceptionDrawer({
   onClose,
   onDecided,
 }: {
+  runId: string;
   exception: Exception | null;
   position: number;
   total: number;
@@ -74,7 +76,7 @@ export default function ExceptionDrawer({
     setBusy(true);
     setError("");
     try {
-      const result = await api.decide(exception.id, { decision: choice, reviewer_ref: reviewer.trim(), note: note.trim() });
+      const result = await api.decide(runId, exception.id, { decision: choice, reviewer_ref: reviewer.trim(), note: note.trim() });
       onDecided(result);
     } catch (failure) {
       setError(problemText(failure, "The decision was not recorded."));

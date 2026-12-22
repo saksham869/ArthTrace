@@ -72,6 +72,27 @@ describe("call", () => {
   });
 });
 
+describe("a decision", () => {
+  it("is sent for the run it was made on, so it lands in that run's case", async () => {
+    const seen: { url: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        seen.push({ url, body: JSON.parse(String(init?.body)) });
+        return answer(200, { decision: { exception_id: "ee02", decision: "accepted", note: "", reviewer_ref: "CA-01" }, run: { id: "745d7a82bdd9dd06" } });
+      }),
+    );
+    await api.decide("7250431f8258f280", "ee02cac07023", { decision: "accepted", note: "", reviewer_ref: "CA-01" });
+    expect(seen[0].url).toMatch(/\/runs\/7250431f8258f280\/exceptions\/ee02cac07023\/decisions$/);
+    expect(seen[0].body).toEqual({ decision: "accepted", note: "", reviewer_ref: "CA-01" });
+  });
+
+  it("shows the service's refusal as it is", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => answer(404, { detail: "run 7250431f8258f280 has no exception 0000" })));
+    await expect(api.decide("7250431f8258f280", "0000", { decision: "noted", note: "", reviewer_ref: "CA-01" })).rejects.toThrow("has no exception");
+  });
+});
+
 describe("the evidence pack download", () => {
   it("names the file as the service does when the header cannot be read", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(new Blob(["PK"]), { status: 200 })));
