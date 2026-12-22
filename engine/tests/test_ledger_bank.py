@@ -3,11 +3,13 @@
 Each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount,
 within three days (MATCH-LEDGER-BANK). E15 is a deposit or withdrawal with no bank line, E16 one that
 could pair more than one way. The files come from testpack/ledger_samples.py and bank_samples.py:
-a made-up ledger in Groww's layout and a made-up bank statement in ArthTrace's CSV template.
+a made-up ledger in Groww's layout and a made-up bank statement in ArthTrace's template, as a CSV
+file and as an Excel workbook.
 """
 from __future__ import annotations
 
 import json
+import subprocess
 from decimal import Decimal
 from pathlib import Path
 
@@ -17,22 +19,26 @@ from openpyxl import load_workbook
 from arth_engine import cli
 from arth_engine.errors import CaseFileError, MissingInput, RowError
 from arth_engine.export import formula_check
-from arth_engine.kernel import pdf
+from arth_engine.kernel import pdf, xlsx
 from arth_engine.local import load_case, local_ports
 from arth_engine.outputs import write_all
 from arth_engine.packs import FUNDS_LEDGER, LEDGER_BANK
-from arth_engine.packs.banking.adapters.bank_csv import BankStatementCsv
+from arth_engine.packs.banking.adapters.bank_statement import XLSX_LAYOUT, BankStatementTemplate
+from arth_engine.packs.banking.model import BankLine
 from arth_engine.runner import run
 
 import bank_samples  # testpack is on the path (conftest.py)
 import ledger_samples
+import xlsx_writer
 
 
 @pytest.fixture(autouse=True)
 def fresh_reads():
     pdf.forget()
+    xlsx.forget()
     yield
     pdf.forget()
+    xlsx.forget()
 
 
 def make_case(folder: Path, *banks: bytes, ledger: bytes | None = ledger_samples.LEDGER) -> Path:
@@ -42,7 +48,7 @@ def make_case(folder: Path, *banks: bytes, ledger: bytes | None = ledger_samples
         (folder / "ledger.pdf").write_bytes(ledger)
         names.append("ledger.pdf")
     for index, blob in enumerate(banks or (bank_samples.BANK,)):
-        names.append(f"bank-{index + 1}.csv")
+        names.append(f"bank-{index + 1}.{'xlsx' if blob[:2] == b'PK' else 'csv'}")
         (folder / names[-1]).write_bytes(blob)
     (folder / "case.json").write_text(json.dumps(dict(bank_samples.CASE, documents=names)), encoding="utf-8")
     return folder
@@ -54,6 +60,13 @@ def run_case(folder: Path):
 
 def money(text: str) -> Decimal:
     return Decimal(text)
+
+
+def bank_lines(result) -> list[tuple]:
+    """Every bank line's values and row, whichever file form it came from."""
+    lines = sorted((record for record in result.records if isinstance(record, BankLine)), key=lambda line: line.source.row)
+    return [(line.source.row, line.posted, line.value_date, line.narration, line.reference, line.debit, line.credit,
+             line.balance) for line in lines]  # fmt: skip
 
 
 def moved(day: str, to: str, lines=bank_samples.LINES) -> tuple:
@@ -162,11 +175,70 @@ def test_a_bank_line_that_does_not_read_is_refused_at_its_row(tmp_path, change, 
 
 
 def test_the_bank_template_is_recognised_by_its_columns_only():
-    adapter = BankStatementCsv()
+    adapter = BankStatementTemplate()
     assert adapter.detect(bank_samples.BANK) == "arthtrace.bank_statement_csv/v1"
     assert adapter.detect(b"date,narration,amount\n2025-04-01,x,1\n") is None
     assert "missing columns: value_date, reference, currency, debit, credit, balance" in adapter.explain(b"date,narration\n")
     assert adapter.detect(ledger_samples.LEDGER) is None
+
+
+def test_a_statement_kept_in_excel_gives_the_same_lines_matches_and_totals_as_its_csv(tmp_path):
+    from_csv = run_case(make_case(tmp_path / "csv"))
+    from_book = run_case(make_case(tmp_path / "xlsx", bank_samples.WORKBOOK))
+    assert bank_lines(from_book) == bank_lines(from_csv)
+    assert from_book.computed.totals == from_csv.computed.totals and from_book.findings == ()
+    assert {document.name: document.layout for document in from_book.documents}["bank-1.xlsx"] == XLSX_LAYOUT
+    raw = next(row for row in from_book.raw_rows if row.kind == "bank.statement" and row.source.row == 3)
+    # The cells as they hold them: the CSV writes 2350.40, 0 and 202649.60.
+    assert (raw.cell("debit"), raw.cell("credit"), raw.cell("balance")) == ("2350.4", "", "202649.6")
+    problems = run_case(make_case(tmp_path / "problems", bank_samples.workbook(bank_samples.problems())))
+    ambiguous = next(finding for finding in problems.findings if finding.code == "E16")
+    assert sorted(finding.code for finding in problems.findings) == ["E15", "E16"]
+    assert [(line["page"], line["row"]) for line in ambiguous.detail["lines"]] == [(1, 18), (None, 14), (None, 15)]
+
+
+def test_a_workbook_cell_that_does_not_read_is_refused_at_its_row_and_column(tmp_path):
+    header = bank_samples.HEADER.split(",")
+    typed = xlsx_writer.workbook([header, ["2025-04-01", "", "Salary", None, "INR", None, 85000, 205000],
+                                  ["01/04/2025", "", "Rent", None, "INR", 18000, None, 187000]])  # fmt: skip
+    with pytest.raises(RowError, match="'01/04/2025' is not a YYYY-MM-DD date") as refused:
+        run_case(make_case(tmp_path / "case", typed))
+    assert (refused.value.document, refused.value.row, refused.value.column) == ("bank-1.xlsx", 3, "date")
+
+
+def test_the_holder_columns_read_the_same_from_a_workbook(tmp_path):
+    from_csv = run_case(make_case(tmp_path / "csv", bank_samples.NAMED))
+    from_book = run_case(make_case(tmp_path / "xlsx", bank_samples.workbook(bank_samples.LINES, holder=bank_samples.HOLDER)))
+    assert from_book.holders["verdict"] == from_csv.holders["verdict"]
+    marks = [[(mark["label"], mark["row"]) for mark in item["marks"]] for item in from_book.holders["documents"]]
+    assert [(label, row) for label, row in sum(marks, []) if label.startswith("account")] == [
+        ("account_holder", 2), ("account_number", 2),
+    ]  # fmt: skip
+
+
+def test_the_template_in_a_workbook_is_recognised_by_its_columns_only():
+    adapter = BankStatementTemplate()
+    assert adapter.detect(bank_samples.WORKBOOK) == XLSX_LAYOUT
+    other = xlsx_writer.workbook([["date", "narration", "amount"], ["2025-04-01", "x", 1]])
+    assert adapter.detect(other) is None
+    assert adapter.explain(other).startswith(f"layout {XLSX_LAYOUT}; missing columns: value_date, reference")
+    assert "an Excel 97-2003 workbook (.xls)" in adapter.explain(bytes.fromhex("d0cf11e0a1b11ae1") + bytes(512))
+
+
+def test_a_workbook_libreoffice_saves_from_the_csv_reads_as_the_csv(tmp_path):
+    """A second writer of real workbooks: LibreOffice opens the CSV, types each cell as a person's
+    spreadsheet would (ISO dates become date cells, amounts numbers) and saves .xlsx."""
+    soffice = formula_check.find_libreoffice()
+    if soffice is None:
+        pytest.skip("LibreOffice is not installed")
+    source, out = tmp_path / "bank.csv", tmp_path / "saved"
+    source.write_bytes(bank_samples.BANK)
+    command = [soffice, "--headless", "--norestore", f"-env:UserInstallation={(tmp_path / 'profile').as_uri()}",
+               "--infilter=CSV:44,34,76,1", "--convert-to", "xlsx", "--outdir", str(out), str(source)]  # fmt: skip
+    subprocess.run(command, capture_output=True, timeout=180, check=False)
+    saved = (out / "bank.xlsx").read_bytes()
+    assert xlsx.read(saved).sheets[0].rows[1].cells[0] == "2025-04-01"  # a date cell, not text
+    assert bank_lines(run_case(make_case(tmp_path / "case", saved))) == bank_lines(run_case(make_case(tmp_path / "csv")))
 
 
 def test_both_statements_are_needed_and_one_ledger_per_case(tmp_path):

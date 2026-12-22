@@ -21,7 +21,7 @@ from arth_engine.outputs import write_json
 from arth_engine.workflow import Computation, WorkflowPack
 
 from .banking import balance as bank_balance
-from .banking.adapters.bank_csv import BankStatementCsv
+from .banking.adapters.bank_statement import BankStatementTemplate
 from .funds import balance as ledger_balance
 from .funds.adapters.groww_ledger import GrowwFundsLedger
 from .reconciliation import compute, ledger_bank, workbook
@@ -83,7 +83,7 @@ LEDGER_BANK = WorkflowPack(
     purpose="tax_working_paper",
     inputs=("broker.funds_ledger", "bank.statement"),
     required=("broker.funds_ledger", "bank.statement"),
-    adapters=(GrowwFundsLedger(), BankStatementCsv()),
+    adapters=(GrowwFundsLedger(), BankStatementTemplate()),
     record_group="statement_lines",
     checks=(ledger_balance, bank_balance),
     match=ledger_bank.run,
@@ -92,7 +92,7 @@ LEDGER_BANK = WorkflowPack(
     classify_note="no classification step: the ledger's own types say which entries are deposits and withdrawals",
     title="Funds ledger against the bank: every deposit and withdrawal matched to the bank statement",
     reads=(
-        "a Groww funds ledger PDF, and the bank statement in ArthTrace's CSV template "
-        "(date, value_date, narration, reference, currency, debit, credit, balance)"
+        "a Groww funds ledger PDF, and the bank statement in ArthTrace's template "
+        "(date, value_date, narration, reference, currency, debit, credit, balance) as a CSV file or an Excel workbook"
     ),    rule_catalog=(ledger_bank.INFO, compute.INFO),
 )

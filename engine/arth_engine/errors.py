@@ -43,7 +43,7 @@ class MissingInput(ArthError):
 
 
 class RowError(ArthError):
-    """A row the engine cannot use: a CSV's row, or a PDF's line on a page."""
+    """A row the engine cannot use: a CSV's or a workbook's row, or a PDF's line on a page."""
 
     def __init__(self, document: str, row: int, column: str | None, message: str, page: int | None = None):
         self.document = document

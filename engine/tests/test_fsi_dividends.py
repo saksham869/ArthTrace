@@ -21,7 +21,7 @@ from arth_engine.outputs import write_all
 from arth_engine.packs import FSI_DIVIDENDS, ITR3_FNO
 from arth_engine.runner import run
 
-from fsi_samples import CASE, DIVIDENDS, RATES  # testpack is on the path (conftest.py)
+from fsi_samples import CASE, DIVIDENDS, RATES, WORKBOOK  # testpack is on the path (conftest.py)
 
 
 def make_case(folder: Path, *, dividends: bytes = DIVIDENDS, rates: bytes = RATES, **changes) -> Path:
@@ -61,6 +61,24 @@ def test_dividends_are_converted_at_sbi_rates_and_totalled_by_country(tmp_path):
     assert (totals["count"], totals["gross_inr"], totals["rates_from_an_earlier_date"]) == (3, Decimal("21681.18"), 2)
     assert [rule["id"] for rule in result.manifest["rules"]] == ["FSI-DIVIDENDS", "FTC", "FX-SBI-TT"]
     assert all(rule["ca_confirmed"] is False for rule in result.manifest["rules"])
+
+
+def test_a_schedule_kept_in_excel_gives_the_same_figures_as_its_csv(tmp_path):
+    from_csv = run_fsi(make_case(tmp_path / "csv"))
+    folder = make_case(tmp_path / "xlsx", documents=["dividends.xlsx"])
+    (folder / "dividends.xlsx").write_bytes(WORKBOOK)
+    from_book = run_fsi(folder)
+    assert from_book.documents[0].layout == "arthtrace.foreign_dividends_xlsx/v1"
+    assert from_book.manifest["computed"] == from_csv.manifest["computed"]
+
+    def values(result):
+        return [(d.source.row, d.pay_date, d.payer, d.isin, d.country, d.gross, d.tax_withheld)
+                for d in sorted(result.records, key=lambda d: d.source.row)]  # fmt: skip
+
+    assert values(from_book) == values(from_csv)
+    raw = {row.source.row: dict(row.cells) for row in from_book.raw_rows}
+    # The cells as they hold them: the CSV writes 2025-09-15, 40.00 and 0.00.
+    assert (raw[2]["pay_date"], raw[2]["gross"], raw[4]["tax_withheld"]) == ("2025-09-15", "40", "0")
 
 
 def test_the_manifest_names_the_rate_file_by_its_hash(tmp_path):
@@ -117,6 +135,18 @@ def test_without_listed_documents_the_rate_file_is_not_read_as_one(tmp_path):
     (folder / "sbi-tt-rates.csv").write_bytes(RATES)
     (folder / "case.json").write_text(json.dumps(case), encoding="utf-8")
     assert load_case(folder).documents == ("dividends.csv",)
+
+
+def test_without_listed_documents_the_lock_file_excel_keeps_is_not_read(tmp_path):
+    case = {key: value for key, value in CASE.items() if key != "documents"}
+    folder = tmp_path / "case"
+    folder.mkdir()
+    (folder / "dividends.xlsx").write_bytes(WORKBOOK)
+    (folder / "~$dividends.xlsx").write_bytes(b"\x0bAsha Verma (made up)" + bytes(40))  # while Excel has it open
+    (folder / "sbi-tt-rates.csv").write_bytes(RATES)
+    (folder / "case.json").write_text(json.dumps(case), encoding="utf-8")
+    assert load_case(folder).documents == ("dividends.xlsx",)
+    assert run_fsi(folder).manifest["computed"]["dividends"]["count"] == 3
 
 
 @pytest.mark.parametrize(

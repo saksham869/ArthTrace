@@ -62,7 +62,7 @@ class Sheet:
 
 
 def where_text(page: int | None, row: int) -> str:
-    """A place in a file, for people: a PDF's page and line, or a CSV's row."""
+    """A place in a file, for people: a PDF's page and line, or a CSV's or a workbook's row."""
     return f"row {row}" if page is None else f"page {page}, line {row}"
 
 

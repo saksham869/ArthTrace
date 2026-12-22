@@ -2,6 +2,7 @@
 the service's tests. The companies, ISINs and SBI rates are not real.
 
     DIVIDENDS  ArthTrace's dividend schedule: two US dividends and one UK dividend in 2025-26
+    WORKBOOK   the same schedule as an Excel workbook: pay dates as date cells, amounts as numbers
     RATES      SBI TT buying rates for the dates those dividends need, made up
     CA_INPUTS  what a CA gives for the foreign tax credit, made up: the rate of Indian tax and the US treaty rate
     CASE       a case.json for them, with synthetic consent and the CA's inputs
@@ -23,13 +24,25 @@ from __future__ import annotations
 
 import json
 import sys
+from datetime import date
 from pathlib import Path
+
+import xlsx_writer
 
 DIVIDENDS = (
     b"pay_date,payer,isin,country,currency,gross,tax_withheld\n"
     b"2025-09-15,Example Software Inc,US0000000001,US,USD,40.00,10.00\n"
     b"2025-11-20,Example Software Inc,US0000000001,US,USD,123.45,30.86\n"
     b"2026-03-10,Sample Pharma plc,GB0000000002,GB,GBP,80.00,0.00\n"
+)
+WORKBOOK = xlsx_writer.workbook(
+    [
+        ["pay_date", "payer", "isin", "country", "currency", "gross", "tax_withheld"],
+        [date(2025, 9, 15), "Example Software Inc", "US0000000001", "US", "USD", 40.0, 10.0],
+        [date(2025, 11, 20), "Example Software Inc", "US0000000001", "US", "USD", 123.45, 30.86],
+        [date(2026, 3, 10), "Sample Pharma plc", "GB0000000002", "GB", "GBP", 80.0, 0.0],
+    ],
+    sheet="Dividends",
 )
 RATES = (
     b"date,currency,rate\n"
@@ -39,6 +52,7 @@ RATES = (
     b"2026-02-27,USD,82.2500\n"
 )
 DIVIDENDS_FILE = "dividends.csv"
+WORKBOOK_FILE = "dividends.xlsx"
 RATES_FILE = "sbi-tt-rates.csv"
 RATES_KIND = "sbi.tt_buying_rates"
 CONSENT = {
@@ -64,6 +78,7 @@ CASE = {
 def write(folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / DIVIDENDS_FILE).write_bytes(DIVIDENDS)
+    (folder / WORKBOOK_FILE).write_bytes(WORKBOOK)
     (folder / RATES_FILE).write_bytes(RATES)
     (folder / "case.json").write_text(json.dumps(CASE, indent=2) + "\n", encoding="utf-8")
     return folder

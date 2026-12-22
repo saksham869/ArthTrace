@@ -1,12 +1,15 @@
-"""ArthTrace's bank statement: a CSV template, one row per line of the account, oldest first.
+"""ArthTrace's bank statement: a template, one row per line of the account, oldest first, as a CSV file
+or an Excel workbook (kernel/templates.py).
 
     date,value_date,narration,reference,currency,debit,credit,balance
 
 It is ArthTrace's own template, for a statement exported from a bank or retyped from one; adapters
 for real banks' statements come with consented files. Columns are matched by name, every row is kept
-as written, and any other set of columns is refused. Dates are YYYY-MM-DD (value_date may be empty).
-Amounts are plain decimals in the account's currency: debit is money out, credit is money in, at most
-one of them on a line, and balance is the balance after the line, below zero for an overdraft.
+as written, and any other set of columns is refused. Dates are YYYY-MM-DD (value_date may be empty);
+in a workbook, a date cell reads that way whatever date format Excel shows it in. Amounts are plain
+decimals in the account's currency: debit is money out, credit is money in, at most one of them on a
+line, and balance is the balance after the line, below zero for an overdraft. An empty debit or
+credit is zero.
 
 Two more columns may say whom the statement is for: account_holder, the holder's name, and
 account_number, its digits, with any digit the bank hides written X or *. One statement is one
@@ -16,14 +19,12 @@ value.
 """
 from __future__ import annotations
 
-import csv
-import io
 import re
 from datetime import date
 from decimal import Decimal
 
 from arth_engine.errors import RowError
-from arth_engine.kernel import money
+from arth_engine.kernel import money, templates
 from arth_engine.kernel.holders import ACCOUNT, HIDDEN, NAME, HolderMark, name_words, normalised_id
 from arth_engine.kernel.ids import record_id
 from arth_engine.kernel.money import Money
@@ -33,6 +34,8 @@ from ..model import BankLine
 
 KIND = "bank.statement"
 LAYOUT = "arthtrace.bank_statement_csv/v1"
+XLSX_LAYOUT = "arthtrace.bank_statement_xlsx/v1"
+LAYOUTS = {templates.CSV: LAYOUT, templates.XLSX: XLSX_LAYOUT}
 COLUMNS = ("date", "value_date", "narration", "reference", "currency", "debit", "credit", "balance")
 HOLDER = ("account_holder", "account_number")  # optional; read only for the holder check, never kept
 ISSUER = "bank"  # the template does not name the bank, so its accounts compare only with each other
@@ -42,84 +45,53 @@ _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _CURRENCY = re.compile(r"[A-Z]{3}")
 
 
-def _decode(blob: bytes) -> str | None:
+def _template(blob: bytes) -> templates.Template | None:
     try:
-        return blob.decode("utf-8-sig")
-    except UnicodeDecodeError:
+        return templates.read(blob)
+    except templates.Unreadable:
         return None
 
 
-def _header(blob: bytes) -> list[str] | None:
-    text = _decode(blob)
-    if text is None:
-        return None
-    try:
-        first = next(csv.reader(io.StringIO(text, newline="")))
-    except (StopIteration, csv.Error):
-        return None
-    return [name.strip().lower() for name in first]
-
-
-class BankStatementCsv:
+class BankStatementTemplate:
     kind = KIND
 
     def detect(self, blob: bytes) -> str | None:
-        header = _header(blob)
-        if not header or len(set(header)) != len(header) or set(header) - set(HOLDER) != set(COLUMNS):
+        template = _template(blob)
+        if template is None or template.differs(COLUMNS, HOLDER):
             return None
-        return LAYOUT
+        return LAYOUTS[template.form]
 
     def explain(self, blob: bytes) -> str:
-        header = _header(blob)
-        if header is None:
-            return f"layout {LAYOUT}: not a UTF-8 CSV file"
-        if not header or header == [""]:
-            return f"layout {LAYOUT}: the file is empty"
-        if len(set(header)) != len(header):
-            return f"layout {LAYOUT}: a column name appears twice"
-        missing = ", ".join(column for column in COLUMNS if column not in header) or "none"
-        unexpected = ", ".join(sorted(set(header) - set(COLUMNS) - set(HOLDER))) or "none"
-        return f"layout {LAYOUT}; missing columns: {missing}; unexpected columns: {unexpected}"
+        try:
+            template = templates.read(blob)
+        except templates.Unreadable as exc:
+            return f"layout {LAYOUT} or {XLSX_LAYOUT}: {exc}"
+        return f"layout {LAYOUTS[template.form]}; {template.differs(COLUMNS, HOLDER) or 'it matches'}"
 
     def parse(self, blob: bytes, layout: str, document_sha256: str, name: str) -> list[RawRow]:
-        """Every row exactly as written, with its line number, less the holder's columns. Blank lines are
-        skipped."""
-        text = _decode(blob)
-        assert text is not None
-        reader = csv.reader(io.StringIO(text, newline=""))
-        header = [column.strip().lower() for column in next(reader)]
-        rows: list[RawRow] = []
-        for cells in reader:
-            line = reader.line_num
-            if not cells or all(not value.strip() for value in cells):
-                continue
-            if len(cells) != len(header):
-                raise RowError(name, line, None, f"has {len(cells)} cells but the header has {len(header)}")
-            rows.append(
-                RawRow(
-                    id=record_id("raw", document_sha256, None, line),
-                    kind=KIND,
-                    source=SourceLocation(document_sha256, None, line),
-                    cells=tuple((column, value) for column, value in zip(header, cells) if column not in HOLDER),
-                )
+        """Every row exactly as written, with its row number, less the holder's columns. Rows with nothing in
+        them are skipped."""
+        template = templates.read(blob)
+        rows = [
+            RawRow(
+                id=record_id("raw", document_sha256, None, number),
+                kind=KIND,
+                source=SourceLocation(document_sha256, None, number),
+                cells=tuple((column, value) for column, value in zip(template.header, cells) if column not in HOLDER),
             )
+            for number, cells in template.records(name)
+        ]
         if not rows:
             raise RowError(name, 1, None, "the statement has no lines")
         return rows
 
     def holder(self, blob: bytes, layout: str, document_sha256: str, name: str) -> tuple[HolderMark, ...]:
         """account_holder and account_number, each from the first line that fills it. A line that fills
-        one differently is refused, by its line and column alone."""
-        text = _decode(blob)
-        assert text is not None
-        reader = csv.reader(io.StringIO(text, newline=""))
-        header = [column.strip().lower() for column in next(reader)]
-        given = {column: header.index(column) for column in HOLDER if column in header}
+        one differently is refused, by its row and column alone."""
+        template = templates.read(blob)
+        given = {column: template.header.index(column) for column in HOLDER if column in template.header}
         first: dict[str, tuple[str, int]] = {}
-        for cells in reader:
-            line = reader.line_num
-            if not cells or all(not value.strip() for value in cells) or len(cells) != len(header):
-                continue  # parse() refuses a short line; this only reads what it keeps
+        for line, cells in template.records(name):
             for column, index in given.items():
                 value = cells[index].strip()
                 if not value:

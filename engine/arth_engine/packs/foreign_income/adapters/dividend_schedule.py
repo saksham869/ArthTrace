@@ -1,18 +1,17 @@
-"""ArthTrace's foreign dividend schedule: a CSV template, one row per dividend received.
+"""ArthTrace's foreign dividend schedule: a template, one row per dividend received, as a CSV file or an
+Excel workbook (kernel/templates.py).
 
     pay_date,payer,isin,country,currency,gross,tax_withheld
 
 It is ArthTrace's own template, filled in from a platform's statements, not a broker's format;
 adapters for real statements come with consented files. Columns are matched by name, every row is
 kept as written, and any other set of columns is refused. Amounts are plain decimals in the
-dividend's own currency; a dividend paid in rupees does not belong here.
+dividend's own currency; a dividend paid in rupees does not belong here. In a workbook, a pay_date
+cell reads as YYYY-MM-DD whatever date format Excel shows it in.
 """
 from __future__ import annotations
 
-import csv
-import io
-
-from arth_engine.errors import RowError
+from arth_engine.kernel import templates
 from arth_engine.kernel.ids import record_id
 from arth_engine.model import RawRow, SourceLocation
 
@@ -21,71 +20,41 @@ from . import fields
 
 KIND = "foreign.dividends"
 LAYOUT = "arthtrace.foreign_dividends/v1"
+XLSX_LAYOUT = "arthtrace.foreign_dividends_xlsx/v1"
+LAYOUTS = {templates.CSV: LAYOUT, templates.XLSX: XLSX_LAYOUT}
 COLUMNS = fields.FIELDS  # the template's columns are the fields themselves
 NAMES = {field: field for field in fields.FIELDS}
-
-
-def _decode(blob: bytes) -> str | None:
-    try:
-        return blob.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        return None
-
-
-def _header(blob: bytes) -> list[str] | None:
-    text = _decode(blob)
-    if text is None:
-        return None
-    try:
-        first = next(csv.reader(io.StringIO(text, newline="")))
-    except (StopIteration, csv.Error):
-        return None
-    return [name.strip().lower() for name in first]
 
 
 class DividendSchedule:
     kind = KIND
 
     def detect(self, blob: bytes) -> str | None:
-        header = _header(blob)
-        if not header or len(set(header)) != len(header) or set(header) != set(COLUMNS):
+        try:
+            template = templates.read(blob)
+        except templates.Unreadable:
             return None
-        return LAYOUT
+        return None if template.differs(COLUMNS) else LAYOUTS[template.form]
 
     def explain(self, blob: bytes) -> str:
-        header = _header(blob)
-        if header is None:
-            return "not a UTF-8 CSV file"
-        if not header or header == [""]:
-            return "the file is empty"
-        if len(set(header)) != len(header):
-            return "a column name appears twice"
-        missing = ", ".join(sorted(set(COLUMNS) - set(header))) or "none"
-        unexpected = ", ".join(sorted(set(header) - set(COLUMNS))) or "none"
-        return f"layout {LAYOUT}; missing columns: {missing}; unexpected columns: {unexpected}"
+        try:
+            template = templates.read(blob)
+        except templates.Unreadable as exc:
+            return f"layout {LAYOUT} or {XLSX_LAYOUT}: {exc}"
+        return f"layout {LAYOUTS[template.form]}; {template.differs(COLUMNS) or 'it matches'}"
 
     def parse(self, blob: bytes, layout: str, document_sha256: str, name: str) -> list[RawRow]:
-        """Every row exactly as written, with its line number. Blank lines are skipped."""
-        text = _decode(blob)
-        assert text is not None
-        reader = csv.reader(io.StringIO(text, newline=""))
-        header = [column.strip().lower() for column in next(reader)]
-        rows: list[RawRow] = []
-        for cells in reader:
-            line = reader.line_num
-            if not cells or all(not value.strip() for value in cells):
-                continue
-            if len(cells) != len(header):
-                raise RowError(name, line, None, f"has {len(cells)} cells but the header has {len(header)}")
-            rows.append(
-                RawRow(
-                    id=record_id("raw", document_sha256, None, line),
-                    kind=KIND,
-                    source=SourceLocation(document_sha256, None, line),
-                    cells=tuple(zip(header, cells)),
-                )
+        """Every row exactly as written, with its row number. Rows with nothing in them are skipped."""
+        template = templates.read(blob)
+        return [
+            RawRow(
+                id=record_id("raw", document_sha256, None, number),
+                kind=KIND,
+                source=SourceLocation(document_sha256, None, number),
+                cells=tuple(zip(template.header, cells)),
             )
-        return rows
+            for number, cells in template.records(name)
+        ]
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[Dividend]:
         return [fields.dividend(row, name, dict(row.cells), NAMES) for row in rows]

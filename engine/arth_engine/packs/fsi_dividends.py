@@ -100,7 +100,8 @@ FSI_DIVIDENDS = WorkflowPack(
     classify_note="dividends from companies abroad as income from other sources, by source country (Schedule FSI)",
     title="Schedule FSI: dividends received from abroad",
     reads=(
-        "ArthTrace's dividend schedule CSV (pay_date, payer, isin, country, currency, gross, tax_withheld), "
+        "ArthTrace's dividend schedule (pay_date, payer, isin, country, currency, gross, tax_withheld) as a CSV "
+        "file or an Excel workbook, "
         "or a dividend statement PDF in the sample Example Global Brokerage layout (made up, for tests and demos)"
     ),    rule_catalog=tuple(
         RuleInfo.of(version) for book in (india_fx.RULES, compute.RULES, india_ftc.RULES) for version in book.versions()

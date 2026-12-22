@@ -120,8 +120,8 @@ class ReferenceFile:
 @dataclass(frozen=True)
 class SourceLocation:
     document_sha256: str
-    page: int | None  # None for CSV files
-    row: int  # line number in the file; the header is row 1
+    page: int | None  # a PDF's page; None for a CSV file or a workbook
+    row: int  # a CSV's line, a workbook's row (on its one sheet that holds cells) or a line on a PDF page; a header is row 1
 
     def to_canonical(self) -> dict[str, Any]:
         return {"document_sha256": self.document_sha256, "page": self.page, "row": self.row}

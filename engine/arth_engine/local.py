@@ -190,7 +190,7 @@ def load_case(case_dir: Path) -> CaseInput:
             item.name
             for item in case_dir.iterdir()
             if item.is_file()
-            and not item.name.startswith(".")
+            and not item.name.startswith((".", "~$"))  # hidden files, and the lock file Excel keeps beside an open workbook
             and item.name not in _NOT_DOCUMENTS
             and item.name not in reference_files
         )

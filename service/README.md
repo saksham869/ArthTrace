@@ -122,3 +122,5 @@ curl -s -X POST localhost:8000/cases/d36c61a66033b7e8/runs
 ```
 
 The figures, for deposits and for withdrawals: what the ledger shows, what matched the bank, what has no bank line (E15) and what could pair more than one way (E16), each with how many lines; then the bank's money out and money in that paired with nothing. Each figure's evidence lists its lines, and each line leads to the line it paired with (or the candidates, or none), each with its page and line or row as its statement has it. With `bank-problems.csv` instead, in a case of its own, the run raises one E15 and one E16. A decision on either records the review and changes no figure.
+
+`bank.xlsx` is the same statement as an Excel workbook: upload it in place of `bank.csv` and the figures are the same, while each bank line's cells show what the workbook holds (5000 where the CSV writes 5000.00). A workbook the service cannot read, such as one locked with a password or with lines on two sheets, is refused at upload with what to do.

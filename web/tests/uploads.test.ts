@@ -12,6 +12,9 @@ describe("a refused upload", () => {
     expect(refusalKind(422, "scanned.pdf is not a file ArthTrace reads; nothing was added", "scanned.pdf")).toBe("refused");
     expect(refusalKind(409, "statement.pdf is already in this case", "statement.pdf")).toBe("refused");
     expect(refusalKind(422, "password-protected", "dividends.csv")).toBe("refused");
+    // A workbook locked with a password cannot be unlocked here: the service says to save a copy without one.
+    const workbook = "bank.xlsx is not a file ArthTrace reads for this case yet (...): a workbook locked with a password";
+    expect(refusalKind(422, workbook, "bank.xlsx")).toBe("refused");
     expect(refusalKind(0, "The ArthTrace service could not be reached", "statement.pdf")).toBe("refused");
   });
 });

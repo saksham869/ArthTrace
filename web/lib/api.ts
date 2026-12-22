@@ -70,7 +70,7 @@ export type HolderMarkPlace = {
   kind: "tax_id" | "name" | "account";
   issuer: string;
   label: string; // what the file calls it, such as "PAN" or "Client Name"
-  page: number | null; // null for a CSV
+  page: number | null; // null for a CSV or a workbook
   row: number;
   masked: boolean;
 };
@@ -185,7 +185,7 @@ export type RuleConfirmationBody = {
   reviewed: true;
 };
 
-// Where a value sits in its file: a CSV's row, or a PDF's page and line (row is then the line).
+// Where a value sits in its file: a CSV's or a workbook's row, or a PDF's page and line (row is then the line).
 export type Source = { file: string; page: number | null; row: number; cells: Record<string, string> };
 
 export type TradeEvidence = {

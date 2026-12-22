@@ -31,7 +31,7 @@ from arth_engine.local import load_case, local_ports
 from arth_engine.model import Document, SourceLocation
 from arth_engine.outputs import write_all
 from arth_engine.packs import FSI_DIVIDENDS, LEDGER_BANK
-from arth_engine.packs.banking.adapters.bank_csv import BankStatementCsv
+from arth_engine.packs.banking.adapters.bank_statement import BankStatementTemplate
 from arth_engine.packs.foreign_income.adapters.sample_statement import SampleDividendStatement
 from arth_engine.packs.funds.adapters.groww_ledger import GrowwFundsLedger
 from arth_engine.runner import run
@@ -216,7 +216,7 @@ def test_the_dividend_statement_gives_its_account():
 
 
 def test_the_bank_template_reads_its_holder_columns_and_keeps_them_out_of_its_rows():
-    adapter = BankStatementCsv()
+    adapter = BankStatementTemplate()
     layout = adapter.detect(bank_samples.NAMED)
     assert layout == adapter.detect(bank_samples.BANK) == "arthtrace.bank_statement_csv/v1"
     name, account = adapter.holder(bank_samples.NAMED, layout, sha(1), "bank.csv")
@@ -232,7 +232,7 @@ def test_a_bank_statement_that_names_two_holders_is_refused_by_line_and_column()
     text = bank_samples.NAMED.decode().splitlines()
     text[4] = text[4].replace("Sample Client (made up)", "Other Client (made up)")
     with pytest.raises(RowError) as refused:
-        BankStatementCsv().holder("\n".join(text).encode(), "arthtrace.bank_statement_csv/v1", sha(1), "bank.csv")
+        BankStatementTemplate().holder("\n".join(text).encode(), "arthtrace.bank_statement_csv/v1", sha(1), "bank.csv")
     assert "row 5" in str(refused.value) and "account_holder" in str(refused.value)
     assert "differs from row 2" in str(refused.value) and "Other Client" not in str(refused.value)
 

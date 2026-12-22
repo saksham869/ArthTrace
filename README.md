@@ -8,8 +8,8 @@ This repository holds the engine first. The service, screens and API connect to 
 
 | Path | What it is |
 |---|---|
-| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader; Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far), where a dividend given in two files is counted once (exception E4), with the credit for tax withheld abroad; the funds ledger (`arth run CASE --pack funds_ledger`), a broker's record of a client's money, built on the layout of a real Groww statement; and the funds ledger against the bank (`--pack ledger_bank`), the first workflow that pairs two sources, with the kernel's matcher. The kernel reads PDF statements by page and line (`kernel/pdf.py`), including headers printed over two lines and values that wrap onto the next line |
-| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a CSV schedule, SBI rates and PDF statements. `ledger_samples.py` writes made-up funds ledgers in Groww's layout, and `bank_samples.py` a made-up bank statement for the same year |
+| `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader; Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far), where a dividend given in two files is counted once (exception E4), with the credit for tax withheld abroad; the funds ledger (`arth run CASE --pack funds_ledger`), a broker's record of a client's money, built on the layout of a real Groww statement; and the funds ledger against the bank (`--pack ledger_bank`), the first workflow that pairs two sources, with the kernel's matcher. The kernel reads PDF statements by page and line (`kernel/pdf.py`), including headers printed over two lines and values that wrap onto the next line, and Excel workbooks by sheet and row as Excel shows each cell (`kernel/xlsx.py`); ArthTrace's own templates read the same from a CSV file or a workbook (`kernel/templates.py`) |
+| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a schedule as a CSV file and as an Excel workbook, SBI rates and PDF statements. `ledger_samples.py` writes made-up funds ledgers in Groww's layout, and `bank_samples.py` a made-up bank statement for the same year, as a CSV file and as an Excel workbook (`xlsx_writer.py` writes workbooks byte by byte, the way Excel saves one) |
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
 | `web/` | The web app: a case from consent to the evidence pack, on the service API (see `web/README.md`; a two-minute walkthrough in `web/DEMO.md`) |
 | `demo.sh` | Starts the service and the screens for the demo |
@@ -17,8 +17,8 @@ This repository holds the engine first. The service, screens and API connect to 
 ## Rules
 
 1. Real client files never enter this repository, its issues or CI logs. Keep them outside the repo folder, for example in `~/arth-private/`, on an encrypted disk.
-2. Numbers are exact decimals read from text. Floats are refused.
-3. Unknown file layouts are refused, never guessed. So are scanned PDFs with no text. A password-protected PDF is read only from a copy unlocked with its password, and the password is never kept.
+2. Numbers are exact decimals, and nothing is calculated with a float. A CSV or PDF number is read from its text, and anything but a plain decimal is refused. An Excel workbook keeps numbers in binary, so a workbook's number is read as Excel shows it: exactly as typed when it has up to 15 significant digits (Excel's precision), and rounded to 15 when binary arithmetic left more (0.1 + 0.2 is stored as 0.30000000000000004 and read as 0.3).
+3. Unknown file layouts are refused, never guessed. So are scanned PDFs with no text. A password-protected PDF is read only from a copy unlocked with its password, and the password is never kept. A workbook locked with a password, or saved in an older format (.xls), is refused with how to save a copy ArthTrace reads.
 4. The same files, rules and engine always give the same manifest hash.
 5. The NSE rows in `testpack/market/` belong to NSE and are here only as test input. Raw NSE downloads stay outside the repo.
 6. The CA decides. Every exception stays visible, and a CA's decision is an input that starts a new run: rejecting an exception reverses what the engine did with it, such as a duplicate it set aside. Figures from a rule say "awaiting CA confirmation" until a CA of the firm signs off that rule version.
@@ -105,7 +105,7 @@ The layout was taken from a real statement its owner shared, read outside the re
 
 ## The ledger against the bank
 
-`arth run CASE --pack ledger_bank` reads a funds ledger and the bank statements of the accounts its money moves through, today in ArthTrace's bank statement template (a CSV: `date,value_date,narration,reference,currency,debit,credit,balance`, oldest first). Both statements' running balances are checked line by line (E3). Then each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount, within three days. The kernel's matcher (`kernel/match.py`) does the pairing in the new matching stage, and never guesses: a deposit or withdrawal with no bank line raises E15, and one that could pair more than one way raises E16 for the CA. Bank lines that pair with nothing, such as salary and rent, raise nothing and are listed. The working paper shows every pairing with both lines, each at its place in its own statement.
+`arth run CASE --pack ledger_bank` reads a funds ledger and the bank statements of the accounts its money moves through, today in ArthTrace's bank statement template (`date,value_date,narration,reference,currency,debit,credit,balance`, oldest first), as a CSV file or an Excel workbook. Both statements' running balances are checked line by line (E3). Then each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount, within three days. The kernel's matcher (`kernel/match.py`) does the pairing in the new matching stage, and never guesses: a deposit or withdrawal with no bank line raises E15, and one that could pair more than one way raises E16 for the CA. Bank lines that pair with nothing, such as salary and rent, raise nothing and are listed. The working paper shows every pairing with both lines, each at its place in its own statement.
 
 ```bash
 python3 testpack/bank_samples.py
@@ -114,9 +114,30 @@ cd engine && uv run arth run ../testpack/out/bank --pack ledger_bank --out ../ru
 
 `bank-problems.csv`, in its own case, has a payout missing from the bank (E15) and a deposit that two bank debits fit (E16).
 
+## Excel workbooks
+
+ArthTrace's templates (the bank statement and the dividend schedule) can be kept in Excel and uploaded as `.xlsx`, with the same columns as the CSV. `kernel/xlsx.py` reads the workbook itself, without Excel and without running anything in it, and every cell becomes text the way Excel shows it in its formula bar:
+
+| In the cell | Read as |
+|---|---|
+| Text | As stored |
+| A number | As typed, when it has up to 15 significant digits; to 15 digits, as Excel shows it, when binary arithmetic left more. 2,350.40 is read 2350.4: a number format changes how Excel shows a number, not the number |
+| A date | `2025-04-01`, whatever date format the cell shows, in Excel's 1900 and 1904 date systems; with its time when it has one |
+| A formula | The result Excel saved with it |
+
+Reading the workbook is more exact than exporting a CSV from it. Excel's own CSV export writes what each cell shows rather than what it holds: an amount as rounded on screen, a date in the computer's date order (04/01/2025 is 1 April or 4 January), a long number as 1.23E+15.
+
+A template workbook holds its rows on one sheet, with the header in row 1, so a line's place is its row, as in a CSV. Refused, each with what to do: a second sheet that holds cells (it could hold lines meant for the run), a hidden sheet, a formula with no saved result (a program wrote the file without calculating it: open it in Excel or LibreOffice and save it), a number that falls exactly halfway at the 15th digit, a date Excel's calendar does not have, a workbook locked with a password, and .xls, .xlsb and .ods files. So is any workbook over 20 MB, over 2,000,000 cells, or with a part that declares a document type, the way entity tricks hide in XML.
+
+```bash
+python3 testpack/bank_samples.py
+```
+
+writes `bank.xlsx` next to `bank.csv` in `testpack/out/bank`: the same statement as a CA might keep it, with date cells, empty cells for no debit or credit, and each balance a formula on the one above. Put `bank.xlsx` in place of `bank.csv` in that folder's `case.json`, and `arth run` gives the same lines, pairings and figures. `fsi_samples.py` writes the dividend schedule as `dividends.xlsx` the same way.
+
 ## Your own files
 
-Put a real download in a folder outside the repo with a `case.json` like the one in `testpack/out/clean/`, then run `arth run` on that folder. If `documents` is left out of `case.json`, every file in the folder is read.
+Put a real download in a folder outside the repo with a `case.json` like the one in `testpack/out/clean/`, then run `arth run` on that folder. If `documents` is left out of `case.json`, every file in the folder is read, except hidden files and the lock file Excel keeps beside a workbook it has open (`~$bank.xlsx`).
 
 A password-protected PDF (an AIS, a 26AS or a broker's contract note, say): `uv run arth unlock locked.pdf copy.pdf` asks for the password, writes an unlocked copy and keeps the password nowhere. Put the copy in the case folder; both files stay outside the repo.
 

@@ -2,8 +2,8 @@
 
 An adapter turns its own cells into plain text values (the date as YYYY-MM-DD, amounts as plain
 decimals in the dividend's currency) and names the column each came from, so a refusal points at
-the file's own column: "pay_date" in the CSV schedule, "Pay date" on a PDF statement. A refusal
-also points at the row's own place: a CSV's row, or a PDF's page and line.
+the file's own column: "pay_date" in the schedule, "Pay date" on a PDF statement. A refusal also
+points at the row's own place: a CSV's or a workbook's row, or a PDF's page and line.
 """
 from __future__ import annotations
 

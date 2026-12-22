@@ -10,6 +10,9 @@ ledger (ledger_samples.py) against the bank account its money moves through.
     NAMED       BANK with the template's two holder columns filled on every line: the sample client's
                 name and the account number as a bank prints it, most digits hidden
     OTHER       BANK as another made-up client's statement: the holder check tells it apart (E17)
+    WORKBOOK    BANK as an Excel workbook a CA might keep: date cells shown as 01-04-2025, amounts as
+                numbers with an empty cell for no debit or credit, and each balance a formula on the
+                one above (=H2+G3-F3) with the result Excel saves, binary rounding and all
     CASE        a case.json for the ledger and BANK
 
 The client, the broker, the employer and every amount are made up; no bank issued these files.
@@ -22,10 +25,12 @@ import csv
 import io
 import json
 import sys
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
 import ledger_samples
+import xlsx_writer
 
 OPENING = Decimal("120000.00")
 HEADER = "date,value_date,narration,reference,currency,debit,credit,balance"
@@ -78,6 +83,24 @@ def statement(
     return out.getvalue().encode("utf-8")
 
 
+def workbook(
+    lines: tuple[tuple[str, str, str, str, str], ...], opening: Decimal = OPENING, holder: tuple[str, str] | None = None
+) -> bytes:
+    """The statement as an Excel workbook: each balance a formula on the balance above, and the result Excel
+    would save for it, worked out in binary from left to right as Excel works it out; with holder, its name
+    and account number on every line."""
+    rows: list[list[object]] = [HEADER.split(",") + (["account_holder", "account_number"] if holder else [])]
+    balance = float(opening)
+    for at, (day, narration, reference, debit, credit) in enumerate(lines, start=2):
+        balance = balance + float(credit) - float(debit)
+        above = f"H{at - 1}" if at > 2 else f"{opening:.0f}"
+        when = date.fromisoformat(day)
+        amounts = [float(debit) or None, float(credit) or None]
+        result = xlsx_writer.Formula(f"{above}+G{at}-F{at}", balance)
+        rows.append([when, when, narration, reference or None, "INR", *amounts, result, *(holder or ())])
+    return xlsx_writer.workbook(rows)
+
+
 def problems() -> tuple[tuple[str, str, str, str, str], ...]:
     lines = [line for line in LINES if not (line[0] == "2025-09-24" and line[1] == BROKER_OUT)]
     at = next(index for index, line in enumerate(lines) if line[0] == "2025-08-10")
@@ -89,6 +112,7 @@ BANK = statement(LINES)
 PROBLEMS = statement(problems())
 NAMED = statement(LINES, holder=HOLDER)
 OTHER = statement(LINES, holder=OTHER_HOLDER)
+WORKBOOK = workbook(LINES)
 CONSENT = dict(ledger_samples.CASE["consent"], data_categories=["broker_statements", "bank_statements"])
 CASE = {
     "firm_ref": "FIRM-DEMO",
@@ -103,6 +127,7 @@ FILES = {
     "bank-problems.csv": PROBLEMS,
     "bank-named.csv": NAMED,
     "bank-other-holder.csv": OTHER,
+    "bank.xlsx": WORKBOOK,
 }
 
 

@@ -22,18 +22,39 @@ jobs:
 
   formula-check:
     # The working papers recalculated in LibreOffice, in their own job so the engine job stays fast.
+    # Ubuntu's package server once took longer than the whole job to send LibreOffice (about 40 MB), so
+    # the packages are kept between runs and a stalled download is tried again.
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install LibreOffice without its desktop parts, skipping the slow manual-page rebuild
+      - name: Update the package lists, and name the LibreOffice packages this run needs
+        id: packages
         run: |
           sudo rm -f /var/lib/man-db/auto-update
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libreoffice-calc-nogui
+          sudo apt-get update -o Acquire::Retries=3
+          needed=$( (apt-get install --simulate --no-install-recommends libreoffice-calc-nogui | grep '^Inst' || true) | sha256sum | cut -c1-16)
+          echo "key=$needed" >> "$GITHUB_OUTPUT"
+      - name: Keep the downloaded packages, so a later run that needs the same ones downloads nothing
+        uses: actions/cache@v4
+        with:
+          path: ~/libreoffice-debs
+          key: libreoffice-${{ runner.os }}-${{ steps.packages.outputs.key }}
+      - name: Install LibreOffice without its desktop parts, trying a stalled download again
+        run: |
+          mkdir -p ~/libreoffice-debs/partial
+          apt_options=(-y --no-install-recommends -o Acquire::Retries=3 -o Acquire::http::Timeout=60 -o "Dir::Cache::archives=$HOME/libreoffice-debs")
+          for attempt in 1 2 3; do
+            if sudo timeout 480 apt-get install "${apt_options[@]}" --download-only libreoffice-calc-nogui; then break; fi
+            echo "The download did not finish (attempt $attempt of 3)"
+            if [ "$attempt" = 3 ]; then exit 1; fi
+          done
+          sudo apt-get install "${apt_options[@]}" libreoffice-calc-nogui
+          sudo rm -f ~/libreoffice-debs/lock
+          sudo chown -R "$(id -u):$(id -g)" ~/libreoffice-debs
           soffice --version
       - name: Install the versions in uv.lock
         working-directory: engine

@@ -131,3 +131,7 @@ Checked in a browser against the service on the synthetic F&O case: the notice a
 Every run now checks that the case's files are one person's. Under the figures, a Holder line says what the check found: every file that names its holder names the same one (with how they are linked, such as by name or PAN), the files name different holders (E17), or ArthTrace could not confirm one holder (E18, or nothing to compare). "Where each file names its holder" lists each file's places, such as PAN (page 1, line 2), and never a value: the engine keeps none, so the CA reads the value in the file. The two new exceptions open in the drawer like the others, pointing at the lines that differ.
 
 Checked in a browser against the service: a ledger with its client's bank statement (one holder, linked by name), and with another made-up client's (E17 at both name lines, with a note recorded on it); both themes; 390 pixels wide, with no sideways scrolling.
+
+## Update 28
+
+A bank statement or a dividend schedule in ArthTrace's template can be uploaded as an Excel workbook (`.xlsx`). The service reads it, and the screens show it as they show a CSV: each line at its row, with its cells as the workbook holds them (5000 where the CSV writes 5000.00). A workbook locked with a password is refused with the service's words, and no password is asked for, since ArthTrace does not unlock workbooks: the refusal says to save a copy without one (`tests/uploads.test.ts`). No screen changed.

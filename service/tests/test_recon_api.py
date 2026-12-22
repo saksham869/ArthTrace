@@ -1,6 +1,7 @@
 """The service runs the funds ledger against the bank: each deposit and withdrawal matched to a bank
 line, on made-up files (testpack/ledger_samples.py and bank_samples.py). Two clicks lead from a figure
-to a ledger entry and the bank line it paired with, each at its place in its own statement."""
+to a ledger entry and the bank line it paired with, each at its place in its own statement. The bank
+statement may be a CSV file or an Excel workbook."""
 import io
 import sys
 import zipfile
@@ -8,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from openpyxl import Workbook
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "testpack"))
@@ -31,11 +33,14 @@ def client(tmp_path) -> TestClient:
     return TestClient(create_app(tmp_path / "data"))
 
 
-def run_recon(client, bank: bytes = bank_samples.BANK, case_ref: str = CASE["case_ref"]) -> dict:
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def run_recon(client, bank: bytes = bank_samples.BANK, case_ref: str = CASE["case_ref"], name: str = "bank.csv") -> dict:
     case_id = client.post("/cases", json=dict(CASE, case_ref=case_ref)).json()["id"]
     assert client.post(f"/cases/{case_id}/consent", json=bank_samples.CONSENT).status_code == 200
     files = [("files", ("ledger.pdf", ledger_samples.LEDGER, "application/pdf")),
-             ("files", ("bank.csv", bank, "text/csv"))]  # fmt: skip
+             ("files", (name, bank, XLSX if name.endswith(".xlsx") else "text/csv"))]  # fmt: skip
     assert client.post(f"/cases/{case_id}/documents", files=files).status_code == 200
     response = client.post(f"/cases/{case_id}/runs")
     assert response.status_code == 200, response.text
@@ -115,6 +120,34 @@ def test_a_bank_file_in_another_layout_is_refused_at_upload_with_the_reason(clie
     refused = client.post(f"/cases/{case_id}/documents", files=sent)
     assert refused.status_code == 422
     assert "missing columns: value_date, narration, reference, currency, debit, credit, balance" in refused.json()["detail"]
+
+
+def test_a_statement_kept_in_excel_uploads_and_runs_like_its_csv(client):
+    from_csv = run_recon(client)
+    from_book = run_recon(client, bank_samples.WORKBOOK, case_ref="SYN-RECON-005", name="bank.xlsx")
+    assert from_book["counts"] == from_csv["counts"]
+    shown = [[(item["field"], item["amount"], item["entries"]) for item in run["figures"]] for run in (from_book, from_csv)]
+    assert shown[0] == shown[1]
+    first = client.get(f"/values/{figure(from_book, 'recon.withdrawal.matched')['id']}/evidence").json()
+    (bank,) = client.get(f"/values/{first['next'][0]}/evidence").json()["bank"]
+    assert (bank["place"]["file"], bank["place"]["page"], bank["place"]["row"]) == ("bank.xlsx", None, 7)
+    assert bank["place"]["cells"]["credit"] == "5000"  # as the cell holds it; the CSV writes 5000.00
+
+
+def test_a_workbook_the_service_cannot_read_is_refused_at_upload_with_what_to_do(client):
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    book = Workbook()
+    book.active.append(bank_samples.HEADER.split(","))
+    book.create_sheet("Notes").append(["kept by the CA"])
+    buffer = io.BytesIO()
+    book.save(buffer)
+    for blob, said in [
+        (buffer.getvalue(), "2 sheets hold cells"),
+        (bytes.fromhex("d0cf11e0a1b11ae1") + bytes(512), "a workbook locked with a password"),
+    ]:
+        refused = client.post(f"/cases/{case_id}/documents", files=[("files", ("bank.xlsx", blob, XLSX))])
+        assert refused.status_code == 422 and said in refused.json()["detail"], refused.json()
+    assert client.get(f"/cases/{case_id}").json()["documents"] == []
 
 
 def test_the_evidence_pack_carries_the_reconciliation(client):
