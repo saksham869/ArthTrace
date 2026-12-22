@@ -17,6 +17,7 @@ from decimal import Decimal
 from typing import Any
 
 from arth_engine.kernel.canonical import digest
+from arth_engine.kernel.rules import RuleInfo
 
 from ..model import Match
 from .fifo import DELIVERY, FO, INTRADAY
@@ -29,6 +30,14 @@ PARAMS = {
     "option_premium": "not added (ICAI Guidance Note on Tax Audit, 2022 revision)",
     "segments": [FO, INTRADAY],
 }
+
+INFO = RuleInfo(
+    id=ID,
+    version=VERSION,
+    basis="turnover for F&O and same-day equity, as the ICAI Guidance Note on Tax Audit (2022 revision) describes it",
+    params=PARAMS,
+    jurisdiction="IN",
+)
 
 ZERO = Decimal("0")
 

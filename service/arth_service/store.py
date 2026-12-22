@@ -6,6 +6,10 @@ manifest hash and never changes once written (Engine Spec: "a run never changes 
 
 A case belongs to one workflow (ITR-3 F&O unless it says otherwise). Its documents and its reference
 files, such as a rate file, sit side by side in its documents folder, so no two may share a name.
+
+A firm's sign-offs on rule versions sit in firms/, one file per firm, named by a hash of the firm's
+reference. A withdrawn sign-off stays in the file with the time it was withdrawn, so the record of who
+confirmed what, and when, is never lost.
 """
 from __future__ import annotations
 
@@ -54,8 +58,9 @@ class Store:
         self.root = root
         self.cases = root / "cases"
         self.runs = root / "runs"
-        self.cases.mkdir(parents=True, exist_ok=True)
-        self.runs.mkdir(parents=True, exist_ok=True)
+        self.firms = root / "firms"
+        for folder in (self.cases, self.runs, self.firms):
+            folder.mkdir(parents=True, exist_ok=True)
 
     # Cases
 
@@ -88,7 +93,8 @@ class Store:
             "references": {},
             "ca_inputs": {},
             "decisions": [],
-            "runs": [],
+            "runs": [],  # first made first, each once
+            "latest_run": None,  # the run the case's inputs gave last, which can be an earlier one again
         }
         _write(folder / "case.json", case)
         return case
@@ -98,6 +104,7 @@ class Store:
         case.setdefault("workflow", DEFAULT_WORKFLOW)  # cases made before workflows were chosen
         case.setdefault("references", {})
         case.setdefault("ca_inputs", {})  # cases made before the CA could give inputs
+        case.setdefault("latest_run", case["runs"][-1] if case["runs"] else None)  # cases made before it was kept
         return case
 
     def save_case(self, case: dict) -> None:
@@ -194,3 +201,46 @@ class Store:
 
     def save_run(self, run_id: str, meta: dict) -> None:
         _write(self.runs / run_id / "service_run.json", meta)
+
+    # Firms: a firm's CA signs off a rule version once, and each later run of the firm's cases records it
+
+    def _firm_file(self, firm_ref: str) -> Path:
+        return self.firms / hashlib.sha256(firm_ref.encode("utf-8")).hexdigest()[:16] / "rule_confirmations.json"
+
+    def rule_confirmations(self, firm_ref: str) -> list[dict]:
+        """Every sign-off the firm has recorded, oldest first, withdrawn ones included."""
+        path = self._firm_file(firm_ref)
+        return _read(path)["confirmations"] if path.is_file() else []
+
+    def active_confirmations(self, firm_ref: str) -> list[dict]:
+        return [item for item in self.rule_confirmations(firm_ref) if not item.get("withdrawn_at")]
+
+    def add_rule_confirmation(self, firm_ref: str, entry: dict) -> dict:
+        """One sign-off at a time for a rule version: a second is refused until the first is withdrawn."""
+        key = _rule_key(entry)
+        for item in self.active_confirmations(firm_ref):
+            if _rule_key(item) == key:
+                raise Conflict(
+                    f"{entry['rule_id']} {entry['version']} is already confirmed by {item['confirmed_by']} on "
+                    f"{item['confirmed_on']}; withdraw that sign-off first to record another; nothing was recorded"
+                )
+        path = self._firm_file(firm_ref)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write(path, {"firm_ref": firm_ref, "confirmations": [*self.rule_confirmations(firm_ref), entry]})
+        return entry
+
+    def withdraw_rule_confirmation(self, firm_ref: str, key: tuple[str, str, str], at: str) -> dict:
+        """Marks the firm's sign-off on that rule version withdrawn; the entry itself stays."""
+        listed = self.rule_confirmations(firm_ref)
+        for item in listed:
+            if not item.get("withdrawn_at") and _rule_key(item) == key:
+                item["withdrawn_at"] = at
+                _write(self._firm_file(firm_ref), {"firm_ref": firm_ref, "confirmations": listed})
+                return item
+        raise NotFound(f"firm {firm_ref} has no sign-off on {key[0]} {key[1]} with that parameter hash")
+
+
+def _rule_key(item: dict) -> tuple[str, str, str]:
+    """A rule version as a sign-off names it. A version alone is not enough: one version of a rule can hold
+    different parameters for different years, such as FX-SBI-TT under rule 115 and under rule 206."""
+    return item["rule_id"], item["version"], item["params_sha256"]

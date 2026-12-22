@@ -207,6 +207,12 @@ export function groupFigures(workflow: string, figures: Figure[]): FigureGroup[]
   return [...groups, { title: "Other figures", figures: other }].filter((group) => group.figures.length > 0);
 }
 
+// The run the case's inputs gave last. Withdrawing a decision or a sign-off can give an earlier run again, so
+// this is not always the last one made; a service from before latest_run existed gives the last one made.
+export function latestRun(kase: Pick<CaseRecord, "runs" | "latest_run">): string | null {
+  return kase.latest_run ?? kase.runs?.at(-1) ?? null;
+}
+
 export function workflowShort(id: string): string {
   return (
     {

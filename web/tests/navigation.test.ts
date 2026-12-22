@@ -28,6 +28,11 @@ describe("the new run's banner", () => {
     expect(`/runs/${banner!.previous}`).toBe("/runs/2d1795f115f6126a"); // the old run keeps its own address
   });
 
+  it("says when the firm's rule sign-offs made the new run", () => {
+    const banner = readRunBanner("02abddc227b79b05", params("from=2d1795f115f6126a&after=rules"));
+    expect(banner && bannerText(banner)).toBe("Run updated after the firm's rule sign-offs");
+  });
+
   it("ignores an address it did not write", () => {
     expect(readRunBanner("02abddc227b79b05", params(""))).toBeNull();
     expect(readRunBanner("02abddc227b79b05", params("from=<script>&after=decision"))).toBeNull();

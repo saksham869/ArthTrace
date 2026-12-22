@@ -20,6 +20,7 @@ import type {
 } from "@/lib/api";
 import { formatDate, formatInr, isNegative, isPositive, plainNumber, plural, roundDecimal, WAITING } from "@/lib/format";
 import { Amount, AwaitingBadge, Badge, Notice } from "../common/ui";
+import { confirmedText } from "@/lib/rules";
 import { placeText } from "./Source";
 
 export type Open = (next: { level: "record"; id: string; label: string } | { level: "source"; label: string; lines: SourceItem[]; rate?: RateItem; note?: string }) => void;
@@ -35,6 +36,14 @@ export function RuleLine({ rules, awaiting }: { rules: Rule[]; awaiting: boolean
         </Badge>
       ))}
       {awaiting ? <AwaitingBadge /> : <Badge tone="good">CA confirmed</Badge>}
+      {rules
+        .filter((rule) => rule.confirmed_by)
+        .map((rule) => (
+          <span key={`by-${rule.id}`} className="small muted">
+            {rules.length > 1 ? `${rule.id}: ` : ""}
+            {confirmedText(rule)}
+          </span>
+        ))}
       {rules
         .filter((rule) => rule.basis)
         .map((rule) => (

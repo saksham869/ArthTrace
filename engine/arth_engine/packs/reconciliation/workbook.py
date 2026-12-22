@@ -17,6 +17,7 @@ from openpyxl.utils import get_column_letter
 
 from arth_engine.export.xlsx import DAY, FONT, MONEY, Checkpoint, Sheet, new_workbook, save
 from arth_engine.kernel.ids import short
+from arth_engine.kernel.rules import confirmed_text
 from arth_engine.model import CaseInput, RunResult
 from arth_engine.version import CODE_DIGEST, ENGINE_VERSION
 
@@ -154,7 +155,7 @@ def write(result: RunResult, case: CaseInput, path: Path) -> list[Checkpoint]:
     sources.blank()
     sources.row(["Rule", "Parameters SHA-256", "Version", "CA confirmed"], header=True)
     for rule in recon.rules:
-        sources.row([rule["id"], rule["params_sha256"], rule["version"], "yes" if rule["ca_confirmed"] else "not yet"])
+        sources.row([rule["id"], rule["params_sha256"], rule["version"], confirmed_text(rule)])
     sources.blank()
     sources.row(["Engine", f"ArthTrace engine {ENGINE_VERSION}, code {CODE_DIGEST}"])
     sources.row(["Manifest hash", result.manifest_sha256])

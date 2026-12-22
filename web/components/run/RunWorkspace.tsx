@@ -6,9 +6,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, DIVIDENDS, problemText, type CaseRecord, type DecisionRecord, type Exception, type Figure, type Run, type Workflow } from "@/lib/api";
 import { plural } from "@/lib/format";
-import { afterChange, afterDecision, bannerText, readRunBanner } from "@/lib/navigation";
+import { afterChange, afterDecision, bannerText, readRunBanner, type RunChange } from "@/lib/navigation";
 import { rememberCase } from "@/lib/storage";
-import { groupFigures } from "@/lib/workflow";
+import { groupFigures, latestRun } from "@/lib/workflow";
 import { usePageContext, useShell } from "../shell/AppShell";
 import { EmptyState, ErrorState, Loading, Notice } from "../common/ui";
 import EvidenceDrawer from "../evidence/EvidenceDrawer";
@@ -18,6 +18,7 @@ import CreditPanel from "./CreditPanel";
 import ExportPanel from "./ExportPanel";
 import FiguresTable from "./FiguresTable";
 import RunHeader from "./RunHeader";
+import RulesNotice from "./RulesNotice";
 import WorkflowPanel from "./WorkflowPanel";
 
 type Load<T> = { state: "loading" } | { state: "ok"; value: T } | { state: "failed"; status: number; message: string };
@@ -72,7 +73,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
               case_ref: record.case_ref,
               tax_year: record.tax_year,
               workflow: record.workflow,
-              last_run_id: record.runs?.at(-1) ?? loaded.id,
+              last_run_id: latestRun(record) ?? loaded.id,
             });
           },
           () => setKase(null), // the run stands on its own; the case only adds its references
@@ -122,12 +123,13 @@ export default function RunWorkspace({ runId }: { runId: string }) {
   const closeTrace = useCallback(() => setTrace(null), []);
   const closeException = useCallback(() => setOpenException(null), []);
 
-  function moveTo(next: Run, why: "decision" | "inputs") {
+  function moveTo(next: Run, why: RunChange) {
     if (!kase || run.state !== "ok") return;
     rememberCase({ case_id: kase.id, firm_ref: kase.firm_ref, case_ref: kase.case_ref, tax_year: kase.tax_year, workflow: kase.workflow, last_run_id: next.id });
     const href = afterChange(run.value.id, next.id, why);
     if (!href) {
-      toast("info", why === "decision" ? "Nothing changed: the same decision gives the same run." : "Nothing changed: the same inputs give the same run.");
+      const same = { decision: "the same decision", inputs: "the same inputs", rules: "the same sign-offs" }[why];
+      toast("info", `Nothing changed: ${same} give${why === "decision" ? "s" : ""} the same run.`);
       loadExceptions();
       return;
     }
@@ -144,6 +146,16 @@ export default function RunWorkspace({ runId }: { runId: string }) {
       return;
     }
     moveTo(result.run, "decision");
+  }
+
+  // The firm's sign-offs changed since this run: the case's next run records them.
+  async function runForRules() {
+    if (!kase) return;
+    try {
+      moveTo(await api.startRun(kase.id), "rules");
+    } catch (problem) {
+      toast("bad", `The run did not start: ${problemText(problem)}`);
+    }
   }
 
   async function runAgain(record: CaseRecord) {
@@ -174,7 +186,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
   }
 
   const current = run.value;
-  const newest = kase?.runs?.at(-1);
+  const newest = kase ? latestRun(kase) : null;
   const stale = Boolean(newest && newest !== current.id && !banner);
 
   return (
@@ -212,6 +224,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
           . This run stays as it was, for the record.
         </Notice>
       )}
+      <RulesNotice run={current} kase={kase} newest={!stale && (!newest || newest === current.id)} onRunAgain={runForRules} />
 
       <nav className="row small" aria-label="On this page">
         <a href="#figures">Figures</a>

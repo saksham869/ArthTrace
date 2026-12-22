@@ -3,7 +3,8 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { api, FNO, problemText, type Workflow } from "@/lib/api";
+import { api, FNO, problemText, type RuleVersion, type Workflow } from "@/lib/api";
+import { ruleDates, rulesHref } from "@/lib/rules";
 import { orderWorkflows, REFERENCES, referenceTitle } from "@/lib/workflow";
 import { usePageContext } from "../shell/AppShell";
 import { Badge, ErrorState, Loading, PageHeader } from "../common/ui";
@@ -11,6 +12,7 @@ import { Badge, ErrorState, Loading, PageHeader } from "../common/ui";
 // The workflows this service runs, as GET /workflows lists them.
 export default function WorkflowList() {
   const [workflows, setWorkflows] = useState<Workflow[] | null>(null);
+  const [rules, setRules] = useState<RuleVersion[]>([]);
   const [error, setError] = useState("");
   usePageContext("Workflows");
 
@@ -20,6 +22,7 @@ export default function WorkflowList() {
       (listed) => setWorkflows(orderWorkflows(listed)),
       (problem) => setError(problemText(problem, "The workflows could not be loaded.")),
     );
+    api.rules().then(setRules, () => setRules([])); // the rules add to the list; the list stands without them
   }, []);
   useEffect(load, [load]);
 
@@ -87,6 +90,27 @@ export default function WorkflowList() {
                       : "None"}
                   </dd>
                 </div>
+                {rules.some((rule) => rule.workflows.includes(workflow.id)) && (
+                  <div className="review-item">
+                    <dt>Rules</dt>
+                    <dd>
+                      {rules
+                        .filter((rule) => rule.workflows.includes(workflow.id))
+                        .map((rule) => (
+                          <span key={`${rule.id}-${rule.version}-${rule.params_sha256}`}>
+                            <Link href={rulesHref(null, rule)} className="mono small">
+                              {rule.id} {rule.version}
+                            </Link>
+                            <span className="small muted">
+                              {" "}
+                              · {rule.basis}
+                              {ruleDates(rule) ? ` · ${ruleDates(rule)}` : ""}
+                            </span>
+                          </span>
+                        ))}
+                    </dd>
+                  </div>
+                )}
               </dl>
             </div>
           </section>

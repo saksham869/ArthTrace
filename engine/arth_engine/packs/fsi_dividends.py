@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from arth_engine.export import formula_check
+from arth_engine.kernel.rules import RuleInfo
 from arth_engine.model import CaseInput, RunResult
 from arth_engine.outputs import write_json
 from arth_engine.workflow import Computation, WorkflowPack
@@ -23,6 +24,8 @@ from .foreign_income import compute, credit, duplicates, workbook
 from .foreign_income.adapters.dividend_schedule import DividendSchedule
 from .foreign_income.adapters.sample_statement import SampleDividendStatement
 from .foreign_income.model import Dividend
+from .india_tax import ftc as india_ftc
+from .india_tax import fx as india_fx
 from .india_tax.fx import SbiTtRates
 
 RATES = SbiTtRates.kind
@@ -99,5 +102,7 @@ FSI_DIVIDENDS = WorkflowPack(
     reads=(
         "ArthTrace's dividend schedule CSV (pay_date, payer, isin, country, currency, gross, tax_withheld), "
         "or a dividend statement PDF in the sample Example Global Brokerage layout (made up, for tests and demos)"
+    ),    rule_catalog=tuple(
+        RuleInfo.of(version) for book in (india_fx.RULES, compute.RULES, india_ftc.RULES) for version in book.versions()
     ),
 )

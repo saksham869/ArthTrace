@@ -32,3 +32,4 @@ nse-small/
 node_modules/
 .next/
 web/next-env.d.ts
+*.tsbuildinfo

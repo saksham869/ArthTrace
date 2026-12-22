@@ -1,8 +1,14 @@
-// Where the app goes after something changes a run. A run never changes: a decision or new CA inputs
-// make a new run, and the page moves to it, naming the run it came from. Both are run ids (the first 16
-// hex digits of a manifest hash), never a client's details.
+// Where the app goes after something changes a run. A run never changes: a decision, new CA inputs or a
+// change in the firm's rule sign-offs make a new run, and the page moves to it, naming the run it came
+// from. Both are run ids (the first 16 hex digits of a manifest hash), never a client's details.
 
-export type RunChange = "decision" | "inputs";
+export type RunChange = "decision" | "inputs" | "rules";
+
+const CHANGES: Record<RunChange, string> = {
+  decision: "Run updated after your decision",
+  inputs: "Run updated after your CA inputs",
+  rules: "Run updated after the firm's rule sign-offs",
+};
 
 const RUN_ID = /^[0-9a-f]{16}$/;
 
@@ -23,12 +29,12 @@ export function readRunBanner(current: string, params: { get(name: string): stri
   const previous = params.get("from");
   const why = params.get("after");
   if (!isRunId(previous) || previous === current) return null;
-  if (why !== "decision" && why !== "inputs") return null;
+  if (why !== "decision" && why !== "inputs" && why !== "rules") return null;
   return { previous, why };
 }
 
 export function bannerText(banner: NonNullable<RunBanner>): string {
-  return banner.why === "decision" ? "Run updated after your decision" : "Run updated after your CA inputs";
+  return CHANGES[banner.why];
 }
 
 // After a decision or new inputs: the address to move to, or null when the service gave back this same

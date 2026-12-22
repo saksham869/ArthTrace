@@ -8,13 +8,14 @@ when a pack needs one.
 """
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import fields, is_dataclass, replace
 from typing import Any
 
 from . import manifest as manifest_module
 from . import registry
 from .errors import CaseFileError, ConsentMissing, DuplicateDocument, InputNotUsed, InvariantBroken, MissingInput
 from .kernel.ids import document_id, short
+from .kernel.rules import confirm
 from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, RunResult, excluded_record_ids, latest_decisions
 from .ports import Ports
 from .workflow import WorkflowPack, check_ca_inputs
@@ -62,6 +63,14 @@ def _read_references(
         needed = ", ".join(missing)
         raise MissingInput(f"the {pack.id} workflow needs reference data ({needed}); list it under references")
     return tuple(files), parsed
+
+
+def _with_rules(result: Any, rules: tuple[dict[str, Any], ...], pack: WorkflowPack) -> Any:
+    """The pack's own result carries the rules it applied, for its files: it gets the confirmed ones."""
+    if not (is_dataclass(result) and any(item.name == "rules" for item in fields(result))):
+        raise InvariantBroken(f"the {pack.id} pack's result carries no rules, so a CA's sign-off cannot reach its files")
+    by_id = {rule["id"]: rule for rule in rules}
+    return replace(result, rules=tuple(by_id.get(rule["id"], rule) for rule in result.rules))
 
 
 def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
@@ -138,11 +147,22 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     findings.extend(computation.findings)
     stages.append(("compute", computation.note))
 
+    # The CA's sign-offs on rule versions are inputs too: a rule one covers exactly is marked confirmed,
+    # with the CA's reference and the day, in the manifest and in the pack's own files.
+    confirmed = 0
+    if case.rule_confirmations:
+        rules = confirm(computation.rules, case.rule_confirmations)
+        confirmed = sum(1 for before, after in zip(computation.rules, rules) if before != after)
+        if confirmed:
+            computation = replace(computation, rules=rules, result=_with_rules(computation.result, rules, pack))
+
     # 7 and 8. Classify, then review: the pack's classification note, then the CA's decisions.
     stages.append(("classify", pack.classify_note))
     latest = latest_decisions(case.decisions)
     reversed_count = sum(1 for finding in findings if latest.get(finding.id) == "rejected")
     review_note = f"{len(case.decisions)} CA decisions recorded; they enter the manifest as inputs"
+    if confirmed:
+        review_note += f"; {confirmed} rule version(s) confirmed by a CA"
     if reversed_count:
         review_note += f", and {reversed_count} rejected exception(s) reverse what their checks set aside"
     stages.append(("review", review_note))

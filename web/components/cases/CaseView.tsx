@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, problemText, type CaseRecord, type ConsentRecord, type Workflow } from "@/lib/api";
 import { fileSize, formatDateTime, plural, taxYearLabel } from "@/lib/format";
 import { rememberCase } from "@/lib/storage";
-import { readiness, referenceTitle, workflowShort } from "@/lib/workflow";
+import { latestRun, readiness, referenceTitle, workflowShort } from "@/lib/workflow";
 import { usePageContext } from "../shell/AppShell";
 import { Badge, EmptyState, ErrorState, Loading, Notice, OriginBadge, PageHeader } from "../common/ui";
 
@@ -26,7 +26,7 @@ export default function CaseView({ caseId }: { caseId: string }) {
     api.getCase(caseId).then(
       (record) => {
         setKase(record);
-        rememberCase({ case_id: record.id, firm_ref: record.firm_ref, case_ref: record.case_ref, tax_year: record.tax_year, workflow: record.workflow, last_run_id: record.runs?.at(-1) ?? null });
+        rememberCase({ case_id: record.id, firm_ref: record.firm_ref, case_ref: record.case_ref, tax_year: record.tax_year, workflow: record.workflow, last_run_id: latestRun(record) });
         api.workflows().then((listed) => setWorkflow(listed.find((item) => item.id === record.workflow)), () => undefined);
       },
       (problem) => setFailure({ status: problem instanceof ApiError ? problem.status : 0, message: problemText(problem, "The case could not be loaded.") }),
@@ -49,6 +49,7 @@ export default function CaseView({ caseId }: { caseId: string }) {
   const ready = readiness(kase, workflow);
   const consent = kase.consent as ConsentRecord | null | undefined;
   const runs = [...(kase.runs ?? [])].reverse();
+  const latest = latestRun(kase);
 
   return (
     <>
@@ -60,8 +61,8 @@ export default function CaseView({ caseId }: { caseId: string }) {
             <Link href={`/?case=${kase.id}`} className="btn">
               {ready.ready ? "Review and run" : "Continue setting up"} <ArrowRight size={14} aria-hidden="true" />
             </Link>
-            {runs[0] && (
-              <Link href={`/runs/${runs[0]}`} className="btn primary">
+            {latest && (
+              <Link href={`/runs/${latest}`} className="btn primary">
                 <Play size={14} aria-hidden="true" /> Open latest run
               </Link>
             )}
@@ -137,20 +138,20 @@ export default function CaseView({ caseId }: { caseId: string }) {
             <h2 id="case-runs" style={{ fontSize: 16 }}>
               Runs
             </h2>
-            <span className="small faint">{plural(runs.length, "run")}, newest first</span>
+            <span className="small faint">{plural(runs.length, "run")}, last made first</span>
           </div>
           <div className="section-body flush">
             {runs.length === 0 ? (
               <EmptyState title="No runs yet">A run reads the case&apos;s files and gives every figure with its evidence.</EmptyState>
             ) : (
               <ul className="files" style={{ margin: 0, border: 0 }}>
-                {runs.map((id, index) => (
+                {runs.map((id) => (
                   <li key={id} style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
                     <span className="row">
                       <Link href={`/runs/${id}`} className="mono">
                         {id}
                       </Link>
-                      {index === 0 && <Badge tone="accent">Latest</Badge>}
+                      {id === latest && <Badge tone="accent" title="The run the case's inputs give now">Latest</Badge>}
                     </span>
                     <Link href={`/runs/${id}`} className="btn sm">
                       Open
@@ -161,7 +162,10 @@ export default function CaseView({ caseId }: { caseId: string }) {
             )}
           </div>
           <div className="section-body" style={{ borderTop: "1px solid var(--border)" }}>
-            <p className="small faint">Every run stays as it was made. A decision or a new input makes a new run beside it.</p>
+            <p className="small faint">
+              Every run stays as it was made. A decision, a new input or a change in the firm&apos;s rule sign-offs makes a new run beside it; going back to
+              earlier inputs gives the earlier run again, which is then the latest.
+            </p>
           </div>
         </section>
       </div>

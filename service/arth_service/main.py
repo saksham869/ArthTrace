@@ -20,6 +20,13 @@
                                      decision starts the case's next run
     POST /exceptions/{id}/decisions  the same, by the exception id alone; refused when two cases share it
     POST /runs/{id}/export           the evidence pack: working paper, manifest and records
+    GET  /rules                      every rule version the workflows apply: its basis, parameters and hash
+    GET  /firms/{firm}/rules         the same, with the firm's sign-off on each, and every sign-off it recorded
+    POST /firms/{firm}/rule_confirmations
+                                     a CA of the firm signs off one rule version, by its parameter hash;
+                                     each later run of the firm's cases records who confirmed it and when
+    DELETE /firms/{firm}/rule_confirmations/{rule}/{version}/{params_sha256}
+                                     withdraw it; the record of it stays, and runs made before keep it
 
 Four workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
 statement, and SBI's rates), the funds ledger (a broker's record of a client's money) and the funds
@@ -27,7 +34,8 @@ ledger against the bank (each deposit and withdrawal matched to the bank stateme
 
 A run's ID is the first 16 characters of its manifest hash, so the same inputs give the same run.
 Runs never change once written. Every response says whether the case holds real or synthetic data,
-which workflow ran, and which figures come from rules no CA has confirmed yet. A case's workflow is
+which workflow ran, and which figures come from rules no CA has confirmed yet. A CA's sign-off is an
+input like a decision: it makes the case's next run a new one, and earlier runs keep what they had. A case's workflow is
 ITR-3 F&O unless it was created with another one, so existing clients and screens work unchanged.
 
     uv run arth-service              serves on http://127.0.0.1:8000
@@ -36,7 +44,7 @@ from __future__ import annotations
 
 import io
 import zipfile
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -59,6 +67,7 @@ from arth_engine.local import (
     parse_ca_inputs,
     parse_consent,
     parse_decisions,
+    parse_rule_confirmations,
 )
 from arth_engine.model import CaseInput
 from arth_engine.outputs import write_all
@@ -140,6 +149,15 @@ class NewDecision(BaseModel):
     reviewer_ref: str = Field("", description="a reference for the reviewer, never a name")
 
 
+class NewRuleConfirmation(BaseModel):
+    rule_id: str
+    version: str
+    params_sha256: str = Field(description="the hash of the parameters the CA reviewed, from GET /rules")
+    confirmed_by: str = Field(description="the CA's reference, such as a membership number, never a name")
+    note: str = ""
+    reviewed: bool = Field(False, description="true when the CA has read the rule's basis and parameters")
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
@@ -167,6 +185,35 @@ def create_app(root: Path | None = None) -> FastAPI:
             raise CaseFileError(f"case {case['id']}: the workflow {workflow!r} is not one this engine runs")
         return PACKS[workflow]
 
+    def catalogue() -> list[dict]:
+        """Every rule version a workflow can apply, once each, in the workflows' order, with the workflows
+        that apply it."""
+        found: dict[tuple[str, str, str], dict] = {}
+        for pack in PACKS.values():
+            for info in pack.rule_catalog:
+                entry = found.setdefault((info.id, info.version, info.params_sha256), dict(info.to_dict(), workflows=[]))
+                entry["workflows"].append(pack.id)
+        return list(found.values())
+
+    def firm_of(firm_ref: str) -> str:
+        firm = firm_ref.strip()
+        if not firm:
+            raise HTTPException(422, "a firm reference is needed, such as the one its cases use")
+        return firm
+
+    def firm_rules(firm: str) -> dict:
+        recorded = store.rule_confirmations(firm)
+        listed = catalogue()
+        known = {(rule["id"], rule["version"], rule["params_sha256"]) for rule in listed}
+        key = lambda item: (item["rule_id"], item["version"], item["params_sha256"])  # noqa: E731
+        active = {key(item): item for item in recorded if not item.get("withdrawn_at")}
+        return {
+            "firm_ref": firm,
+            "rules": [dict(rule, confirmation=active.get((rule["id"], rule["version"], rule["params_sha256"])))
+                      for rule in listed],
+            "confirmations": [dict(item, in_catalogue=key(item) in known) for item in recorded],
+        }  # fmt: skip
+
     def execute(case_id: str) -> dict:
         case = store.load_case(case_id)
         pack = pack_of(case)
@@ -183,6 +230,8 @@ def create_app(root: Path | None = None) -> FastAPI:
             decisions=parse_decisions(case["decisions"], where),
             references=tuple(sorted((kind, reference["name"]) for kind, reference in case["references"].items())),
             ca_inputs=parse_ca_inputs(case["ca_inputs"], where),
+            # The firm's sign-offs as they stand now; one covers a rule only when its version and parameters match
+            rule_confirmations=parse_rule_confirmations(store.active_confirmations(case["firm_ref"]), where),
         )
         folder = store.case_folder(case_id) / "documents"
         result = run(engine_case, pack, Ports(reader=DirectoryReader(folder), clock=SystemClock(), events=EventList()))
@@ -204,7 +253,9 @@ def create_app(root: Path | None = None) -> FastAPI:
             )
         if run_id not in case["runs"]:
             case["runs"].append(run_id)
-            store.save_case(case)
+        # Withdrawing a sign-off or a decision can give an earlier run again: that run is the case's latest now
+        case["latest_run"] = run_id
+        store.save_case(case)
         return summary(run_id)
 
     def summary(run_id: str) -> dict:
@@ -240,6 +291,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             "ca_inputs": manifest.get("ca_inputs", {}),
             "formula_check": meta["formula_check"],
             "decisions": manifest["decisions"],
+            "rules": manifest["rules"],  # each rule the run applied, and who confirmed it, as the run recorded
         }
         if statement is not None:
             body["statement"] = statement
@@ -926,6 +978,56 @@ def create_app(root: Path | None = None) -> FastAPI:
                 archive.writestr(info, f"{sha}  manifest.json\n")
             pack.write_bytes(buffer.getvalue())
         return FileResponse(pack, media_type="application/zip", filename=f"arthtrace-evidence-{run_id}.zip")
+
+    @app.get("/rules")
+    def rules() -> list[dict]:
+        return catalogue()
+
+    @app.get("/firms/{firm_ref}/rules")
+    def get_firm_rules(firm_ref: str) -> dict:
+        return firm_rules(firm_of(firm_ref))
+
+    @app.post("/firms/{firm_ref}/rule_confirmations")
+    def confirm_rule(firm_ref: str, body: NewRuleConfirmation) -> dict:
+        """A CA of the firm signs off one rule version. The day is the service's, never the caller's, and
+        the sign-off names the parameter hash the CA reviewed, so it never covers parameters that change."""
+        firm = firm_of(firm_ref)
+        if not body.reviewed:
+            raise HTTPException(
+                422, "a CA signs off a rule after reading its basis and parameters: send reviewed true; nothing was recorded"
+            )
+        entry = {
+            "rule_id": body.rule_id.strip(),
+            "version": body.version.strip(),
+            "params_sha256": body.params_sha256.strip(),
+            "confirmed_by": body.confirmed_by.strip(),
+            "confirmed_on": date.today().isoformat(),
+            "note": body.note.strip(),
+        }
+        try:
+            parse_rule_confirmations([entry], f"firm {firm}")  # the check a run makes
+            known = {(rule["id"], rule["version"], rule["params_sha256"]) for rule in catalogue()}
+            if (entry["rule_id"], entry["version"], entry["params_sha256"]) not in known:
+                raise HTTPException(
+                    422,
+                    f"{entry['rule_id']} {entry['version']} with that parameter hash is not a rule version this engine "
+                    "applies; GET /rules lists them; nothing was recorded",
+                )
+            stored = store.add_rule_confirmation(firm, dict(entry, recorded_at=_now(), withdrawn_at=None))
+            return {"firm_ref": firm, "confirmation": stored}
+        except (ArthError, Conflict) as exc:
+            raise fail(exc) from exc
+
+    @app.delete("/firms/{firm_ref}/rule_confirmations/{rule_id}/{version}/{params_sha256}")
+    def withdraw_rule(firm_ref: str, rule_id: str, version: str, params_sha256: str) -> dict:
+        """Withdraws the firm's sign-off on that rule version. The next run of each case is a new one without
+        it; runs made before keep it, as they were."""
+        firm = firm_of(firm_ref)
+        try:
+            store.withdraw_rule_confirmation(firm, (rule_id, version, params_sha256), _now())
+            return firm_rules(firm)
+        except NotFound as exc:
+            raise fail(exc) from exc
 
     return app
 

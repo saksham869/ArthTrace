@@ -15,6 +15,7 @@ from typing import Any
 
 from arth_engine.errors import CaseFileError
 from arth_engine.kernel.canonical import digest
+from arth_engine.kernel.rules import RuleInfo
 
 from ..funds.model import DEPOSIT, WITHDRAWAL, LedgerEntry
 from . import ledger_bank
@@ -31,6 +32,13 @@ PARAMS = {
     "bank": "every line, by its status: matched, ambiguous, not matched",
     "statements": "one funds ledger and one or more bank statements per case, in one currency",
 }
+
+INFO = RuleInfo(
+    id=ID,
+    version=VERSION,
+    basis="the ledger's deposits and withdrawals and the bank's lines, each totalled by how it matched",
+    params=PARAMS,
+)
 
 
 def rule() -> dict[str, Any]:

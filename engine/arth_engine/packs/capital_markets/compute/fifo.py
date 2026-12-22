@@ -24,6 +24,7 @@ from datetime import date
 
 from arth_engine.kernel.canonical import digest
 from arth_engine.kernel.ids import value_id
+from arth_engine.kernel.rules import RuleInfo
 
 from ..model import Leg, Match, OpenPosition, Trade, UnmatchedSale
 
@@ -47,6 +48,15 @@ PARAMS = {
     },
     "charges": "not deducted yet; they come from the contract notes",
 }
+
+INFO = RuleInfo(
+    id=ID,
+    version=VERSION,
+    basis="realised profit and loss, first in, first out, in the three groups an ITR-3 return reports: F&O as "
+    "non-speculative business income, same-day equity as speculative business income, equity delivery as capital gains",
+    params=PARAMS,
+    jurisdiction="IN",
+)
 
 
 def rule() -> dict:

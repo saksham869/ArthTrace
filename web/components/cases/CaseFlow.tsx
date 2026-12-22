@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, FNO, problemText, type CaseRecord, type Workflow } from "@/lib/api";
 import { rememberCase } from "@/lib/storage";
-import { orderWorkflows, readiness, workflowShort } from "@/lib/workflow";
+import { latestRun, orderWorkflows, readiness, workflowShort } from "@/lib/workflow";
 import { usePageContext, useShell } from "../shell/AppShell";
 import { ErrorState, Loading, Notice, PageHeader } from "../common/ui";
 import CaInputsForm from "./CaInputsForm";
@@ -123,7 +123,7 @@ export default function CaseFlow() {
         setWorkflowId(flow.id);
         setKase(record);
         setStep(firstOpen(record, flow));
-        rememberCase({ case_id: record.id, firm_ref: record.firm_ref, case_ref: record.case_ref, tax_year: record.tax_year, workflow: record.workflow, last_run_id: record.runs?.at(-1) ?? null });
+        rememberCase({ case_id: record.id, firm_ref: record.firm_ref, case_ref: record.case_ref, tax_year: record.tax_year, workflow: record.workflow, last_run_id: latestRun(record) });
       },
       (problem) => setResumeError(problemText(problem, "The case could not be loaded.")),
     );
@@ -135,7 +135,7 @@ export default function CaseFlow() {
 
   function created(record: CaseRecord, existing: boolean) {
     setKase(record);
-    rememberCase({ case_id: record.id, firm_ref: record.firm_ref, case_ref: record.case_ref, tax_year: record.tax_year, workflow: record.workflow, last_run_id: record.runs?.at(-1) ?? null });
+    rememberCase({ case_id: record.id, firm_ref: record.firm_ref, case_ref: record.case_ref, tax_year: record.tax_year, workflow: record.workflow, last_run_id: latestRun(record) });
     if (existing) {
       const kind = record.origin === "real" ? "real client files" : "synthetic test data";
       toast("info", `This case already existed, marked as ${kind}: continuing it with what it already holds.`);

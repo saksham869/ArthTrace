@@ -82,7 +82,8 @@ Status is never shown by colour alone: every badge carries its words.
 | `lib/format.ts` | Amounts, dates and hashes for people; decimal strings rounded on their digits |
 | `lib/workflow.ts` | Consent bodies, readiness, CA input checks, plain words for codes, figure groups, pack files |
 | `lib/evidence.ts` | Names the shape of an evidence answer |
-| `lib/navigation.ts` | Where to go after a decision or new inputs, and the banner on the new run |
+| `lib/navigation.ts` | Where to go after a decision, new inputs or a change in sign-offs, and the banner on the new run |
+| `lib/rules.ts` | Rule versions and sign-offs: keys, dates, the CA reference check, rules by workflow, and what changed at the firm since a run |
 | `lib/storage.ts` | Recent cases and the theme in this browser |
 | `lib/uploads.ts`, `lib/download.ts` | Reading an upload refusal; saving the evidence pack |
 | `components/shell` | Sidebar, top bar, toasts |
@@ -90,11 +91,12 @@ Status is never shown by colour alone: every badge carries its words.
 | `components/run` | The run workspace, header, figures, workflow counts, credit, evidence pack |
 | `components/evidence` | The evidence drawer and one view per evidence shape |
 | `components/exceptions` | The exceptions table and the decision drawer |
+| `components/rules` | The Rules page and one card per rule version, with its sign-off form |
 | `tests/` | Vitest unit tests |
 
 ## Verified
 
-- `npm test`: 63 tests in 8 files pass (after update 25) (API parsing and errors, upload refusals and the password rule, null and Indian formatting, consent gating, CA input checks, reviewer references, decision navigation (including a decision the service records in another case), the old run's address, recent-case storage, export download).
+- `npm test`: 82 tests in 9 files pass (after update 26) (API parsing and errors, upload refusals and the password rule, null and Indian formatting, consent gating, CA input checks, reviewer references, decision navigation (including a decision the service records in another case), the old run's address, recent-case storage, export download, the rule sign-off calls, the CA reference check, rules by workflow, what changed at the firm since a run, and a case's latest run).
 - `npm run build`: compiles and type-checks every page and test.
 - In a browser against the service, on synthetic files: all four workflows from a new case to the run; a locked PDF (wrong then right password) and a scanned PDF refused with its reason; the dividend figures (US ₹13,261.18, GB ₹8,420.00, total ₹21,681.18), the credit waiting, a bad input refused, then 31.2 and 25 giving the US credit ₹3,315.09 in a new run; an F&O decision moving to a new run with both ids while the old run stays as it was; the evidence pack downloaded as `arthtrace-evidence-{run_id}.zip`; the funds ledger closing at ₹6,749.50 with a difference of ₹0.00, and the broken ledger's E3 naming page 1, lines 20 and 22; the ledger against the bank with E15 and E16; both themes; 390, 820, 1280, 1440 and 1920 pixels wide, with no sideways scrolling; and every screen with the service stopped.
 
@@ -106,8 +108,19 @@ Status is never shown by colour alone: every badge carries its words.
 - Uploading one file per request means N requests for N files.
 - The figures table shows each figure's rule id; its version and legal basis appear in the evidence drawer.
 - Plain-language titles exist for the exception codes the engine raises today; a new code shows the service's sentence until it is added.
-- The app has no sign-in: it is meant for one CA's machine, next to the service.
+- The app has no sign-in: it is meant for one CA's machine, next to the service. So a rule sign-off names its CA by the reference typed in, and anyone at that machine can record or withdraw one.
+- The firm is a typed reference: a typo shows another firm, with no sign-offs.
 
 ## Update 25
 
 A decision is recorded on the run it was made on. Exception ids come from the records an exception is about, so two cases holding the same files share them, and the service used to record a decision in whichever case's run it found first. The app now calls `POST /runs/{id}/exceptions/{exception}/decisions`, so the decision goes to that run's case; the old call refuses, and records nothing, when an id is in more than one case. The app still checks the case of the run that comes back and says so if it is ever another case.
+
+## Update 26
+
+A CA can sign off the rules. The new Rules page lists every rule version the engine applies, by workflow, with its basis in words, its parameters and the hash of those parameters. A CA of the firm signs off a version with a reference (never a name) and a tick that the basis and parameters were read; the service records the day. Each of the firm's cases records the sign-off from its next run, so the run hash changes and the rule's figures stop saying "Awaiting CA confirmation"; a run made before keeps what it had. Withdrawing asks first, and the firm's list of sign-offs keeps the withdrawn one.
+
+The run page says which of its rules await a sign-off and links to them. When the firm's sign-offs have changed since the run (confirmed, withdrawn, or confirmed again by another CA), it says so and offers to run the case again; the new run's banner says why it was made. The evidence drawer names who confirmed each rule.
+
+A case's latest run is now the run its inputs gave last (`latest_run` from the service), not the last one made: withdrawing a sign-off or a decision gives an earlier run again, and that run is then the latest.
+
+Checked in a browser against the service on the synthetic F&O case: the notice and its link landing on PNL-FIFO; a name refused as the CA reference and the review tick required; the sign-off recorded; the run offering a new run, which showed PNL-FIFO confirmed by CA-01 and TURNOVER-ICAI still waiting; the evidence drawer naming CA-01; withdrawal kept in the list; running again giving the first run back, marked Latest on the case page; both themes; 390 and 1280 pixels wide, with no sideways scrolling.

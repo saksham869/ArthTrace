@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .errors import CaseFileError
+from .kernel.rules import RuleInfo
 from .model import CaseInput, Finding, RawRow
 
 if TYPE_CHECKING:
@@ -130,3 +131,4 @@ class WorkflowPack:
     classify_note: str = "no classification step in this workflow"  # stage 7, for the stage log
     title: str = ""  # what the workflow is, for people and API clients
     reads: str = ""  # the files it reads, in words, for people who upload them
+    rule_catalog: tuple[RuleInfo, ...] = ()  # every rule version it can apply, for a CA to review and sign off

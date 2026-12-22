@@ -26,8 +26,12 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 | `POST /runs/{id}/exceptions/{exception}/decisions` | Record the CA's decision on an exception as that run shows it, in that run's case; it is an input, so it starts the case's next run. Accepted and noted leave the engine's treatment as it is; rejected reverses it, so a duplicate the check set aside is counted (or lines repeated inside one file are counted once). An exception's id comes from the records it is about, so two cases holding the same files share ids: the run says which case the decision is for |
 | `POST /exceptions/{id}/decisions` | The same, found by the exception id alone. Refused (409, nothing recorded) when runs of more than one case hold that id |
 | `POST /runs/{id}/export` | The evidence pack: working paper, manifest, its hash and the records |
+| `GET /rules` | Every rule version the workflows apply: its basis in words, its parameters and their hash, its jurisdiction and dates, and the workflows that apply it |
+| `GET /firms/{firm}/rules` | The same, with the firm's sign-off on each version, and every sign-off the firm has recorded, withdrawn ones included |
+| `POST /firms/{firm}/rule_confirmations` | A CA of the firm signs off one rule version: `{"rule_id": "PNL-FIFO", "version": "0.1.0", "params_sha256": "…", "confirmed_by": "CA-01", "note": "", "reviewed": true}`. The day is the service's, never the caller's. Refused without `"reviewed": true`, with a name (or anything with a space) in `confirmed_by`, for a version and hash the engine does not apply, or, with 409, when that version is already signed off. Each later run of the firm's cases records it |
+| `DELETE /firms/{firm}/rule_confirmations/{rule}/{version}/{params_sha256}` | Withdraw it. The record stays, with the time it was withdrawn; runs made before keep the sign-off they recorded |
 
-A run's ID is the first 16 characters of its manifest hash: the same inputs give the same run, and a run never changes once written. Every figure says whether its rule is awaiting CA confirmation.
+A run's ID is the first 16 characters of its manifest hash: the same inputs give the same run, and a run never changes once written. Every figure says whether its rule is awaiting CA confirmation, and the run lists each rule it applied under `rules`, with who confirmed it and when. A case's `runs` are in the order they were first made; its `latest_run` is the run its inputs gave last, which is an earlier run again when a decision or a sign-off is taken back.
 
 ## Try it on the test pack
 
@@ -41,6 +45,20 @@ curl -s -X POST localhost:8000/cases/38873fcc8f3073f7/runs
 ```
 
 The case ID is the same every time for that firm, client reference and year. The last call prints the run, with its figures and their evidence IDs.
+
+## A CA's sign-off
+
+A firm's sign-offs sit in `firms/` under the data folder, one file per firm. With the test pack's case above already run:
+
+```bash
+curl -s localhost:8000/rules
+curl -s -X POST localhost:8000/firms/FIRM-DEMO/rule_confirmations -H 'content-type: application/json' -d '{"rule_id":"PNL-FIFO","version":"0.1.0","params_sha256":"af1068a99ed399421e2c2f3a71fb18873a938a854488249bf932dd843176f26d","confirmed_by":"CA-01","reviewed":true}'
+curl -s -X POST localhost:8000/cases/38873fcc8f3073f7/runs
+```
+
+The new run has a new ID. Its PNL-FIFO figures are no longer awaiting CA confirmation, its `rules` say who confirmed PNL-FIFO and when, and TURNOVER-ICAI still waits. The run before it is unchanged. Withdraw the sign-off with `DELETE /firms/FIRM-DEMO/rule_confirmations/PNL-FIFO/0.1.0/af1068a9…` (the full hash) and run again: the case's first run comes back, because its inputs are the same again.
+
+Until logins exist, anyone who can reach the service can record or withdraw a sign-off. It listens on this computer only.
 
 ## The dividend workflow, on made-up files
 

@@ -242,6 +242,28 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .review-item dd { margin: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 @media (max-width: 760px) { .review-item { grid-template-columns: minmax(0, 1fr); } }
 
+/* Rules and sign-offs. */
+.rule { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); scroll-margin-top: 64px; }
+.rule h3 { font-size: 14px; }
+.rule-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: start; }
+.rule-form .fields { grid-template-columns: minmax(0, 320px) minmax(0, 1fr); }
+.rule.flash { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.rule-params summary { cursor: pointer; font-size: 13px; color: var(--text-2); }
+.rule-params[open] summary { margin-bottom: 8px; }
+.rule-params > .row { margin-top: 8px; }
+.params { margin: 0; display: grid; gap: 4px; font-size: 13px; }
+.params > div { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 2px 12px; }
+.params dt { color: var(--text-3); }
+.params dd { margin: 0; color: var(--text-2); overflow-wrap: anywhere; }
+.params .params { padding-left: 0; }
+.params .params > div { grid-template-columns: minmax(0, 160px) minmax(0, 1fr); }
+.rule-form { padding-top: 10px; border-top: 1px solid var(--border); }
+@media (max-width: 760px) {
+  .params > div, .params .params > div, .rule-form .fields { grid-template-columns: minmax(0, 1fr); }
+  .rule-head { grid-template-columns: minmax(0, 1fr); }
+  .rule-head > .badge { justify-self: start; }
+}
+
 /* Workflow choice. */
 .choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .choice { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); cursor: pointer; text-align: left; transition: border-color var(--ease), box-shadow var(--ease); }

@@ -38,6 +38,8 @@ CASES = ("clean", "seeded")
 # Pinned on 16 Dec 2026 from engine 0.2.0 at commit b09d1e5, openpyxl 3.1.5. Re-pinned on 17 Dec 2026
 # for manifest format 0.3, which adds the reference files: only format and references changed. Re-pinned
 # on 18 Dec 2026 for manifest format 0.4, which adds the CA's inputs: only format and ca_inputs changed.
+# Re-pinned on 22 Dec 2026 for manifest format 0.5, where a rule can name the CA who confirmed it: only
+# format changed. The working paper's rule table gained its "CA confirmed" column ("not yet" for both rules).
 SECTIONS: dict[str, dict[str, str]] = {
     "clean": {
         "ca_inputs": "44136fa355b3",
@@ -46,7 +48,7 @@ SECTIONS: dict[str, dict[str, str]] = {
         "computed": "5624d5b2ecfd",
         "decisions": "4f53cda18c2b",
         "findings": "4f53cda18c2b",
-        "format": "bdc8acf7e306",
+        "format": "bfffa9bc2046",
         "inputs": "b39a7cd637e6",
         "pack": "735ba2fd653e",
         "records": "e6e7ef093e60",
@@ -61,7 +63,7 @@ SECTIONS: dict[str, dict[str, str]] = {
         "computed": "5624d5b2ecfd",
         "decisions": "4f53cda18c2b",
         "findings": "b30debf58594",
-        "format": "bdc8acf7e306",
+        "format": "bfffa9bc2046",
         "inputs": "1da34513db05",
         "pack": "735ba2fd653e",
         "records": "4eeb1786ee07",
@@ -98,8 +100,8 @@ _YEAR_TOTALS = {
 TOTALS: dict[str, dict] = {"clean": _YEAR_TOTALS, "seeded": _YEAR_TOTALS}
 
 WORKING_PAPER: dict[str, str] = {
-    "clean": "c3d0662ffdc8c301e56985078cff8d96fab6bad957884a47f56350570f5ac575",
-    "seeded": "a42399a3b66cb3413337ae2649db642d52297547b4d3319bf48b566efc7234a2",
+    "clean": "857469e7bd16622b08a9b209d71830157e4f34b2b45bcedc80f5012e43bac343",
+    "seeded": "95d3a1da1df64b5a09a1d536301c0e640a4fa84a0ff22c18f25294f5683c4c60",
 }
 
 

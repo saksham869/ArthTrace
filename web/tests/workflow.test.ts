@@ -5,6 +5,7 @@ import {
   formulaCheckText,
   givenInputs,
   groupFigures,
+  latestRun,
   orderWorkflows,
   packFiles,
   readiness,
@@ -95,6 +96,17 @@ describe("CA inputs", () => {
 
   it("treats an empty field as not given, never as zero", () => {
     expect(givenInputs({ indian_tax_rate: "", "treaty_rate.US": " 25 " })).toEqual({ "treaty_rate.US": "25" });
+  });
+});
+
+describe("a case's latest run", () => {
+  it("is the run its inputs gave last, which can be an earlier one again", () => {
+    expect(latestRun({ runs: ["1111111111111111", "2222222222222222"], latest_run: "1111111111111111" })).toBe("1111111111111111");
+  });
+
+  it("is the last one made when the service does not say", () => {
+    expect(latestRun({ runs: ["1111111111111111", "2222222222222222"] })).toBe("2222222222222222");
+    expect(latestRun({ runs: [] })).toBeNull();
   });
 });
 

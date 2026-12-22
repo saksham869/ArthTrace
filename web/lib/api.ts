@@ -58,6 +58,7 @@ export type Run = {
   statement?: Statement; // funds ledger runs only
   ca_inputs?: Record<string, string>; // the CA's inputs this run recorded
   foreign_tax?: ForeignTax; // dividend runs: the credit for tax withheld abroad
+  rules?: Rule[]; // each rule the run applied, and who confirmed it, as the run recorded
 };
 
 // The foreign tax credit for one country, or for all of them: null where it waits for a CA input.
@@ -110,10 +111,54 @@ export type Rule = {
   version: string;
   params_sha256: string;
   ca_confirmed: boolean;
+  confirmed_by?: string; // the CA's reference, never a name, when a sign-off covers this version
+  confirmed_on?: string; // the day of that sign-off, YYYY-MM-DD
   basis?: string; // the law it follows, such as "rule 128, Income-tax Rules 1962"
   applies_from?: string;
   applies_to?: string;
   jurisdiction?: string;
+};
+
+// A rule version as a CA reviews it before signing it off (GET /rules). One version of a rule can hold
+// different parameters for different years, so a version is known by its id, version and parameter hash.
+export type RuleVersion = {
+  id: string;
+  version: string;
+  basis: string;
+  params: Record<string, unknown>;
+  params_sha256: string;
+  jurisdiction: string | null; // null: arithmetic that is the same everywhere
+  applies_from: string | null;
+  applies_to: string | null;
+  workflows: string[];
+};
+
+// A firm's sign-off on one rule version, as the service keeps it: a withdrawn one stays on record.
+export type RuleSignOff = {
+  rule_id: string;
+  version: string;
+  params_sha256: string;
+  confirmed_by: string;
+  confirmed_on: string;
+  note: string;
+  recorded_at: string;
+  withdrawn_at: string | null;
+  in_catalogue?: boolean; // false: the engine no longer applies that version
+};
+
+export type FirmRules = {
+  firm_ref: string;
+  rules: (RuleVersion & { confirmation: RuleSignOff | null })[];
+  confirmations: RuleSignOff[]; // every sign-off the firm recorded, oldest first
+};
+
+export type RuleConfirmationBody = {
+  rule_id: string;
+  version: string;
+  params_sha256: string;
+  confirmed_by: string;
+  note: string;
+  reviewed: true;
 };
 
 // Where a value sits in its file: a CSV's row, or a PDF's page and line (row is then the line).
@@ -323,7 +368,8 @@ export type CaseRecord = {
   ca_inputs?: Record<string, string>; // what the CA has given; the next run records it
   consent?: Record<string, unknown> | null; // null until consent is recorded
   decisions?: DecisionRecord[];
-  runs?: string[]; // the case's run ids, oldest first
+  runs?: string[]; // the case's run ids, first made first
+  latest_run?: string | null; // the run the case's inputs gave last: an earlier run again when inputs return to it
 };
 
 export type ServiceInfo = { service: string; engine: string; see: string };
@@ -518,6 +564,17 @@ export const api = {
     call<{ decision: DecisionRecord; run: Run }>(
       `/runs/${path(runId)}/exceptions/${path(exceptionId)}/decisions`,
       json("POST", body),
+    ),
+  rules: () => call<RuleVersion[]>("/rules"),
+  // The rules with the firm's sign-off on each: one sign-off covers every case of the firm from its next run.
+  firmRules: (firm: string, signal?: AbortSignal) => call<FirmRules>(`/firms/${path(firm.trim())}/rules`, { signal }),
+  confirmRule: (firm: string, body: RuleConfirmationBody) =>
+    call<{ firm_ref: string; confirmation: RuleSignOff }>(`/firms/${path(firm.trim())}/rule_confirmations`, json("POST", body)),
+  // Withdraws it; the service keeps the record, and runs made before keep the sign-off they had.
+  withdrawRule: (firm: string, rule: { id: string; version: string; params_sha256: string }) =>
+    call<FirmRules>(
+      `/firms/${path(firm.trim())}/rule_confirmations/${path(rule.id)}/${path(rule.version)}/${path(rule.params_sha256)}`,
+      { method: "DELETE" },
     ),
   // The evidence pack as the service builds it. The browser cannot read the response's filename header
   // (the service does not expose it to other origins), so the service's own naming is the fallback.

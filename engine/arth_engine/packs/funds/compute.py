@@ -20,6 +20,7 @@ from typing import Any
 
 from arth_engine.errors import CaseFileError
 from arth_engine.kernel.canonical import digest
+from arth_engine.kernel.rules import RuleInfo
 
 from .model import KINDS, OTHER, LedgerEntry
 
@@ -35,6 +36,14 @@ PARAMS = {
     "settlements": "cash, not profit: sales in less purchases out, after charges",
     "statements": "one per case",
 }
+
+INFO = RuleInfo(
+    id=ID,
+    version=VERSION,
+    basis="a broker's funds ledger added up: each entry by its kind, the opening and closing balances, and the "
+    "difference, which is zero when the statement adds up",
+    params=PARAMS,
+)
 
 
 def rule() -> dict[str, Any]:

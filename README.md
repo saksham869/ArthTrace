@@ -21,7 +21,7 @@ This repository holds the engine first. The service, screens and API connect to 
 3. Unknown file layouts are refused, never guessed. So are scanned PDFs with no text. A password-protected PDF is read only from a copy unlocked with its password, and the password is never kept.
 4. The same files, rules and engine always give the same manifest hash.
 5. The NSE rows in `testpack/market/` belong to NSE and are here only as test input. Raw NSE downloads stay outside the repo.
-6. The CA decides. Every exception stays visible, and a CA's decision is an input that starts a new run: rejecting an exception reverses what the engine did with it, such as a duplicate it set aside.
+6. The CA decides. Every exception stays visible, and a CA's decision is an input that starts a new run: rejecting an exception reverses what the engine did with it, such as a duplicate it set aside. Figures from a rule say "awaiting CA confirmation" until a CA of the firm signs off that rule version.
 
 ## Week 1 check
 
@@ -66,6 +66,14 @@ The test pack's `expected.json` carries the P&L and turnover worked out by `make
 A dividends run also works out the credit for tax withheld abroad (rule FTC): rule 128 of the Income-tax Rules 1962 and Form 67 up to tax year 2025-26, rule 76 of the Income-tax Rules 2026 and Form 44 from 2026-27. Each dividend's tax is converted at SBI's TT buying rate for the last day of the month before it was withheld, and capped at the treaty rate: tax above it gets no credit and raises E14. For each country, the credit is the lower of the creditable tax and the Indian tax on the same income. The working paper's Credit and Withheld tabs show it as formulas, and the Cover says when the form is due (and, for Form 44, whether these dividends alone reach the Rs 1,00,000 at which an accountant verifies it).
 
 Two figures are the CA's, not the engine's: the rate of Indian tax on the income (an average or a marginal rate, with surcharge and cess) and each country's treaty rate. They are CA inputs, given under `ca_inputs` in `case.json` (`{"indian_tax_rate": "31.2", "treaty_rate.US": "25"}`) or in the web app. The kernel checks each one before a run and records it in the manifest, beside the CA's decisions, so a changed input makes a new run. Without them the credit waits, and E14 says which input to give. Manifest format 0.4 adds them.
+
+## A CA's sign-off on the rules
+
+Every rule the engine applies has an id, a version, its basis in words (the law, standard or method it follows), its parameters and the SHA-256 of those parameters (`engine/arth_engine/kernel/rules.py`). Each workflow lists the rule versions it can apply, its rule catalogue, so a CA can review all of them before any is used on a client.
+
+A CA signs off one rule version by its id, version and parameter hash, with the CA's reference (a membership number or the firm's own reference, never a name) and the day. A sign-off is an input, like a decision: the run records it on that rule in the manifest (format 0.5), in the workflow's own files and in the working paper's rule table ("yes, by CA-01 on 2026-12-22"), so the run hash changes and figures from that rule stop saying "awaiting CA confirmation". The figures themselves do not change. A sign-off never stretches to other parameters: when the engine changes a rule's parameters, that is a new version, and it waits for a sign-off of its own. One version of a rule can hold different parameters for different years (FX-SBI-TT under rule 115 and under rule 206), which is why the hash, not the version alone, is what a CA confirms.
+
+In a case folder, sign-offs go under `rule_confirmations` in `case.json` (`[{"rule_id": "PNL-FIFO", "version": "0.1.0", "params_sha256": "…", "confirmed_by": "CA-01", "confirmed_on": "2026-12-22"}]`). In the service and the web app, a CA of the firm signs off a rule version once, on the Rules page, and each of the firm's cases records it from its next run; a run made before keeps what it had.
 
 ## The funds ledger
 

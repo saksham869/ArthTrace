@@ -13,6 +13,8 @@ back, such as the links between ledger entries and bank lines.
 Format 0.3 adds the reference files (step 4 of the shared-engine plan): a run that read a different
 rate file has a different hash, even where the figures come out the same. Format 0.4 adds the CA's
 inputs, such as the rate of Indian tax for a foreign tax credit: a changed input gives a new run.
+Format 0.5 lets a rule entry name the CA who confirmed that version and the day (kernel/rules.confirm): a
+new sign-off gives a new run.
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ from .model import CaseInput, Document, Finding, RawRow, ReferenceFile
 from .version import engine_identity
 from .workflow import Computation, Matching, WorkflowPack
 
-FORMAT = "arthtrace.manifest/0.4"
+FORMAT = "arthtrace.manifest/0.5"
 
 
 def _digest_of(records) -> dict[str, Any]:

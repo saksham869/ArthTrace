@@ -83,4 +83,5 @@ FUNDS_LEDGER = WorkflowPack(
     classify_note="each entry as a deposit, a withdrawal, a settlement bill or other, from the statement's own type for it",
     title="Funds ledger: a broker's record of a client's money, checked line by line",
     reads="a Groww funds ledger PDF (Statement of accounts of funds), one per case",
+    rule_catalog=(compute.INFO,),
 )

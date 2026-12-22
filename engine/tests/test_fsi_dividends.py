@@ -65,7 +65,7 @@ def test_dividends_are_converted_at_sbi_rates_and_totalled_by_country(tmp_path):
 
 def test_the_manifest_names_the_rate_file_by_its_hash(tmp_path):
     result = run_fsi(make_case(tmp_path / "case"))
-    assert result.manifest["format"] == "arthtrace.manifest/0.4"
+    assert result.manifest["format"] == "arthtrace.manifest/0.5"
     assert result.manifest["references"] == [{"kind": "sbi.tt_buying_rates", "sha256": document_id(RATES)}]
     assert result.manifest["records"]["conversions"]["count"] == 3
 

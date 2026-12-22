@@ -26,6 +26,7 @@ from typing import Any
 from arth_engine.kernel.canonical import digest
 from arth_engine.kernel.ids import finding_id
 from arth_engine.kernel.match import Link, MatchResult, MatchSpec, Side, match
+from arth_engine.kernel.rules import RuleInfo
 from arth_engine.model import CaseInput, Finding
 from arth_engine.workflow import Matching
 
@@ -48,6 +49,14 @@ PARAMS = {
     "passes": "one to one, then one against up to three on the other side; ambiguous answers are listed, never picked",
     "not_matched": "settlement bills and other ledger entries; bank lines no ledger entry fits raise nothing",
 }
+
+INFO = RuleInfo(
+    id=ID,
+    version=VERSION,
+    basis="each ledger deposit or withdrawal paired with bank lines of the same amount within three days; a line "
+    "that could pair more than one way is listed, never picked",
+    params=PARAMS,
+)
 
 
 def rule() -> dict[str, Any]:

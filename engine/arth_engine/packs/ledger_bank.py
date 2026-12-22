@@ -94,5 +94,5 @@ LEDGER_BANK = WorkflowPack(
     reads=(
         "a Groww funds ledger PDF, and the bank statement in ArthTrace's CSV template "
         "(date, value_date, narration, reference, currency, debit, credit, balance)"
-    ),
+    ),    rule_catalog=(ledger_bank.INFO, compute.INFO),
 )

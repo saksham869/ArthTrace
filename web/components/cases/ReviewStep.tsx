@@ -4,7 +4,7 @@ import { CheckCircle2, CircleDashed, Loader2, Play } from "lucide-react";
 import Link from "next/link";
 import { type CaseRecord, type ConsentRecord, type Workflow } from "@/lib/api";
 import { formatDateTime, plural, taxYearLabel } from "@/lib/format";
-import { isFamily, readiness, referenceTitle } from "@/lib/workflow";
+import { isFamily, latestRun, readiness, referenceTitle } from "@/lib/workflow";
 import { Badge, Notice, OriginBadge } from "../common/ui";
 
 // Everything the run will read, in one place, before it starts. The button is the only way to start it.
@@ -27,6 +27,7 @@ export default function ReviewStep({
   const specs = workflow.ca_inputs ?? [];
   const missingInputs = specs.filter((spec) => !isFamily(spec) && !(kase.ca_inputs ?? {})[spec.name]);
   const runs = kase.runs ?? [];
+  const latest = latestRun(kase);
 
   return (
     <div className="stack">
@@ -83,9 +84,9 @@ export default function ReviewStep({
 
       {runs.length > 0 && (
         <Notice tone="info">
-          This case has {plural(runs.length, "run")} already. The last is{" "}
-          <Link href={`/runs/${runs[runs.length - 1]}`} className="mono">
-            {runs[runs.length - 1]}
+          This case has {plural(runs.length, "run")} already. The latest is{" "}
+          <Link href={`/runs/${latest}`} className="mono">
+            {latest}
           </Link>
           . A run with the same files, inputs and decisions is the same run; anything new makes a new one, and earlier runs stay as they were.
         </Notice>

@@ -52,6 +52,31 @@ class Decision:
 
 
 @dataclass(frozen=True)
+class RuleConfirmation:
+    """A CA's sign-off on one rule version, exactly as the engine applies it: the rule's id, its version
+    and the hash of its parameters. A new version or a changed parameter is a different rule, which the
+    sign-off does not cover. The CA is named by a reference, such as a membership number, never by name.
+
+    Sign-offs are inputs, like decisions: a run records the ones that cover the rules it applied, so a new
+    sign-off makes a new run, and the runs before it stay as they were.
+    """
+
+    rule_id: str
+    version: str
+    params_sha256: str
+    confirmed_by: str  # a reference for the CA, never a name
+    confirmed_on: str  # the day, YYYY-MM-DD
+    note: str = ""
+
+    def covers(self, rule: Mapping[str, Any]) -> bool:
+        return (self.rule_id, self.version, self.params_sha256) == (
+            rule.get("id"),
+            rule.get("version"),
+            rule.get("params_sha256"),
+        )
+
+
+@dataclass(frozen=True)
 class CaseInput:
     firm_ref: str
     case_ref: str  # the client reference, never a name or PAN
@@ -61,6 +86,7 @@ class CaseInput:
     decisions: tuple[Decision, ...] = ()
     references: tuple[tuple[str, str], ...] = ()  # (kind, file) for reference data such as a rate file
     ca_inputs: tuple[tuple[str, str], ...] = ()  # (name, value), sorted: figures only the CA can give, such as a tax rate
+    rule_confirmations: tuple[RuleConfirmation, ...] = ()  # the CA's sign-offs on rule versions
 
 
 @dataclass(frozen=True)

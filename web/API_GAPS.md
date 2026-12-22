@@ -6,7 +6,7 @@ What the screens need that the service does not offer yet, and how the web app c
 |---|---|---|---|---|
 | 1 | No endpoint lists cases | Recent cases cannot come from the service | Keeps a list in this browser (`arthtrace.recent-cases.v1`): case id, firm reference, client reference, tax year, workflow, last run id. Labelled "On this computer" | `GET /cases` (filtered by firm), returning the same fields |
 | 2 | `Content-Disposition` is not exposed to other origins (CORS has no `expose_headers`) | The browser cannot read the evidence pack's filename | Names the download `arthtrace-evidence-{run_id}.zip`, the service's own rule | `expose_headers=["Content-Disposition"]` in the CORS middleware |
-| 3 | A run's figures carry the rule id only | The figures table cannot show a rule's version or legal basis | Shows the id; the evidence drawer shows the version, basis and confirmation from the evidence endpoint | Rule version and basis on each figure in `GET /runs/{id}` |
+| 3 | A run's figures carry the rule id only | The figures table cannot show a rule's version or legal basis | Shows the id; the evidence drawer shows the version, basis and confirmation from the evidence endpoint. Since update 26 the run lists each rule it applied, with its version and sign-off, under `rules` | Rule version and basis on each figure in `GET /runs/{id}` |
 | 4 | Uploads are all or nothing per request | One refused file would refuse the others | Sends one file per request, so each file has its own progress and outcome | Per-file results in one response, with the accepted files kept |
 | 5 | Refusals carry words only, no codes | A locked PDF is recognised by the word "password" in a 422 | `lib/uploads.ts` reads the refusal; the service's words are always shown as they are | A stable code beside the detail, such as `{"code": "pdf_locked", "detail": "..."}` |
 | 6 | CA input specs have no value rule, range or required flag | Values cannot be checked before sending | Checks names (against each spec's pattern) and blanks; the service's refusal is shown for values | A value pattern, range and required flag in each spec of `GET /workflows` |
@@ -16,6 +16,8 @@ What the screens need that the service does not offer yet, and how the web app c
 | 10 | Exceptions have no short title | A table of long sentences is hard to scan | Plain words for E3, E4, E13, E14, E15 and E16; the service's sentence for any other code | A short title per exception code from the service |
 | 11 | The synthetic consent values are documented, not served | The values are copied from `service/README.md` | `lib/workflow.ts` holds them, with the workflow's data categories | An endpoint for the current consent notice and its categories |
 | 12 | No way to withdraw consent or delete a case or document set from the screens | — | Not offered | Endpoints for withdrawal and deletion, with what they keep for the record |
+| 13 | Sign-offs have no login | The service cannot know which CA is at the screen | The CA types a reference, checked as the service checks it (no spaces, so no names); the page says anyone using the service can record or withdraw a sign-off | Logins and roles: a sign-off recorded by the signed-in CA, and withdrawal limited to that CA or the firm's administrator |
+| 14 | A firm is a typed reference, not a record | A typo shows another firm, with no sign-offs and no cases | Takes the firm from the address or the most recent case in this browser, and shows it in the top bar | Firms as records, with their cases and sign-offs under a firm id |
 
 ## Closed
 

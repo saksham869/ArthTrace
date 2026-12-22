@@ -18,6 +18,7 @@ from arth_engine.workflow import Computation, WorkflowPack
 from .capital_markets import compute, workbook
 from .capital_markets.adapters.zerodha_tradebook import ZerodhaTradebook
 from .capital_markets.checks import r2_duplicates
+from .capital_markets.compute import fifo, turnover
 from .capital_markets.model import Trade
 
 
@@ -76,4 +77,5 @@ ITR3_FNO = WorkflowPack(
     classify_note="F&O as non-speculative business, same-day equity as speculative, delivery as capital gains",
     title="ITR-3 for a trader with equity and F&O activity",
     reads="a Zerodha tradebook CSV",
+    rule_catalog=(fifo.INFO, turnover.INFO),
 )

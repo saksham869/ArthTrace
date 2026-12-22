@@ -93,6 +93,48 @@ describe("a decision", () => {
   });
 });
 
+describe("rule sign-offs", () => {
+  function recording(body: unknown) {
+    const seen: { url: string; method: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        seen.push({ url, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : null });
+        return answer(200, body);
+      }),
+    );
+    return seen;
+  }
+
+  it("asks for the firm's rules with the firm's reference encoded in the address", async () => {
+    const seen = recording({ firm_ref: "Mehta & Co", rules: [], confirmations: [] });
+    await api.firmRules(" Mehta & Co ");
+    expect(seen[0].url).toMatch(/\/firms\/Mehta%20%26%20Co\/rules$/);
+  });
+
+  it("sends a sign-off with the hash the CA reviewed and the review ticked, and no date", async () => {
+    const seen = recording({ firm_ref: "FIRM-DEMO", confirmation: {} });
+    const body = { rule_id: "PNL-FIFO", version: "0.1.0", params_sha256: "a".repeat(64), confirmed_by: "CA-01", note: "", reviewed: true as const };
+    await api.confirmRule("FIRM-DEMO", body);
+    expect(seen[0]).toEqual({ url: expect.stringMatching(/\/firms\/FIRM-DEMO\/rule_confirmations$/), method: "POST", body });
+  });
+
+  it("withdraws the sign-off on one exact rule version", async () => {
+    const seen = recording({ firm_ref: "FIRM-DEMO", rules: [], confirmations: [] });
+    await api.withdrawRule("FIRM-DEMO", { id: "FX-SBI-TT", version: "0.1.0", params_sha256: "b".repeat(64) });
+    expect(seen[0].method).toBe("DELETE");
+    expect(seen[0].url).toMatch(new RegExp(`/firms/FIRM-DEMO/rule_confirmations/FX-SBI-TT/0\\.1\\.0/${"b".repeat(64)}$`));
+  });
+
+  it("shows a refused sign-off in the service's words", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => answer(409, { detail: "PNL-FIFO 0.1.0 is already confirmed by CA-01 on 2026-12-22" })));
+    const body = { rule_id: "PNL-FIFO", version: "0.1.0", params_sha256: "a".repeat(64), confirmed_by: "CA-02", note: "", reviewed: true as const };
+    const failure = await refusal(api.confirmRule("FIRM-DEMO", body));
+    expect(failure.status).toBe(409);
+    expect(failure.message).toMatch(/already confirmed by CA-01/);
+  });
+});
+
 describe("the evidence pack download", () => {
   it("names the file as the service does when the header cannot be read", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(new Blob(["PK"]), { status: 200 })));

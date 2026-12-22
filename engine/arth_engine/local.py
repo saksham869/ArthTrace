@@ -8,16 +8,20 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from .errors import CaseFileError
-from .model import DECISIONS, CaseInput, Consent, Decision
+from .model import DECISIONS, CaseInput, Consent, Decision, RuleConfirmation
 from .ports import Ports
 
 IST = timezone(timedelta(hours=5, minutes=30))
 _TAX_YEAR = re.compile(r"(\d{4})-(\d{2})")
 _PAN = re.compile(r"[A-Za-z]{5}\d{4}[A-Za-z]")
+_RULE_ID = re.compile(r"[A-Z0-9][A-Z0-9-]{0,47}")
+_VERSION = re.compile(r"\d+\.\d+\.\d+")
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+_REFERENCE = re.compile(r"[A-Za-z0-9._-]{1,32}")  # a reference such as CA-01 or a membership number: no spaces, so no name
 _NOT_DOCUMENTS = {"case.json", "expected.json"}
 
 
@@ -130,6 +134,43 @@ def parse_ca_inputs(raw, where: str) -> tuple[tuple[str, str], ...]:
     return tuple(sorted((name.strip(), value.strip()) for name, value in raw.items()))
 
 
+def parse_rule_confirmations(raw, where: str) -> tuple[RuleConfirmation, ...]:
+    """rule_confirmations in case.json, or a firm's sign-offs in the service: each names the rule's id,
+    version and parameter hash, the CA's reference (never a name) and the day, such as
+    {"rule_id": "PNL-FIFO", "version": "0.1.0", "params_sha256": "...", "confirmed_by": "CA-01",
+    "confirmed_on": "2026-12-22"}."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise CaseFileError(f"{where}: rule_confirmations must be a list")
+    found = []
+    for item in raw:
+        if not isinstance(item, dict):
+            raise CaseFileError(f"{where}: each rule confirmation must be an object")
+        rule_id, version, sha = item.get("rule_id"), item.get("version"), item.get("params_sha256")
+        by, on, note = item.get("confirmed_by"), item.get("confirmed_on"), item.get("note", "")
+        name = rule_id if isinstance(rule_id, str) else "a rule"
+        if not isinstance(rule_id, str) or not _RULE_ID.fullmatch(rule_id):
+            raise CaseFileError(f"{where}: a rule confirmation needs the rule's id, such as PNL-FIFO")
+        if not isinstance(version, str) or not _VERSION.fullmatch(version):
+            raise CaseFileError(f"{where}: the confirmation of {name} needs the rule's version, such as 0.1.0")
+        if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
+            raise CaseFileError(f"{where}: the confirmation of {name} needs the parameter hash it covers (64 hex digits)")
+        if not isinstance(by, str) or not _REFERENCE.fullmatch(by):
+            raise CaseFileError(
+                f"{where}: the confirmation of {name} needs the CA's reference, such as a membership number: "
+                "letters, digits, dot, dash or underscore, never a name"
+            )
+        try:
+            date.fromisoformat(on if isinstance(on, str) and len(on) == 10 else "")
+        except ValueError:
+            raise CaseFileError(f"{where}: the confirmation of {name} needs the day it was given, as YYYY-MM-DD") from None
+        if not isinstance(note, str) or len(note) > 500:
+            raise CaseFileError(f"{where}: the note on the confirmation of {name} must be text of at most 500 characters")
+        found.append(RuleConfirmation(rule_id, version, sha, by, on, note.strip()))
+    return tuple(found)
+
+
 def load_case(case_dir: Path) -> CaseInput:
     path = case_dir / "case.json"
     if not path.is_file():
@@ -173,4 +214,5 @@ def load_case(case_dir: Path) -> CaseInput:
         decisions=parse_decisions(data.get("decisions"), str(path)),
         references=references,
         ca_inputs=parse_ca_inputs(data.get("ca_inputs"), str(path)),
+        rule_confirmations=parse_rule_confirmations(data.get("rule_confirmations"), str(path)),
     )
