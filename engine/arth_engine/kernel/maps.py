@@ -51,8 +51,10 @@ gives the account's currency and the order its lines follow; a dividend list's g
 its currency only when the file prints none. The format leaves those parts optional, and each
 kind's check refuses a map that leaves out what it needs or gives what it does not read.
 
-form, skip and wraps came after the format's first maps, so they enter a map's definition, and its
-hash, only when the map gives them: every map written before them keeps its hash.
+form, skip, wraps, types and tax_sign came after the format's first maps, so they enter a map's
+definition, and its hash, only when the map gives them: every map written before them keeps its hash.
+types and tax_sign are a dividend report's that lists each dividend's tax on a row of its own
+(packs/foreign_income/adapters/dividend_map.py).
 """
 from __future__ import annotations
 
@@ -75,7 +77,7 @@ ORDERS = ("oldest first", "newest first")
 _DEFINITION = ("format", "id", "version", "kind", "title", "currency", "header", "columns", "dates", "numbers", "order",
                "end", "balance_marks", "sides")  # fmt: skip
 _OPTIONAL = {"end": [], "balance_marks": {}, "sides": {}, "order": "", "currency": ""}  # absent reads, and hashes, as empty
-_ADDED = ("form", "skip", "wraps")  # in a definition, and its hash, only when given (see the docstring)
+_ADDED = ("form", "skip", "wraps", "types", "tax_sign")  # in a definition, and its hash, only when given
 PDF = "pdf"  # the one form a map names: a map that names none reads a CSV file or an Excel workbook
 _ENVELOPE = ("confirmed_by", "confirmed_on", "note")
 _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
@@ -203,6 +205,17 @@ def parse(raw: Any, where: str) -> StatementMap:
         for marker, side in sides.items()
     ):
         raise refuse('sides gives each marker in a side column its meaning, such as {"DR": "debit", "CR": "credit"}')
+    types = raw.get("types", {})
+    if not isinstance(types, dict) or len(types) > 20 or not all(
+        isinstance(marker, str) and marker.strip() and len(marker) <= 200 and isinstance(meaning, str)
+        and meaning.strip()
+        for marker, meaning in types.items()
+    ):
+        raise refuse('types gives each marker in a type column its meaning, such as {"Dividend": "dividend"}, '
+                     "at most 20")  # fmt: skip
+    tax_sign = raw.get("tax_sign", "")
+    if not isinstance(tax_sign, str) or len(tax_sign) > 20:
+        raise refuse('tax_sign says how a tax row prints the tax, such as "minus"')
     by, on, note = raw["confirmed_by"], raw["confirmed_on"], raw.get("note", "")
     _text(by, _REFERENCE, refuse, "confirmed_by is the CA's reference, such as a membership number: letters, digits, "
           "dot, dash or underscore, never a name")  # fmt: skip
@@ -220,7 +233,13 @@ def parse(raw: Any, where: str) -> StatementMap:
         end=[item.strip() for item in end],
         sides={marker.strip(): side.strip() for marker, side in sides.items()},
     )
-    added = {"form": form, "skip": [item.strip() for item in skip], "wraps": wraps}
+    added = {
+        "form": form,
+        "skip": [item.strip() for item in skip],
+        "wraps": wraps,
+        "types": {marker.strip(): meaning.strip() for marker, meaning in types.items()},
+        "tax_sign": tax_sign.strip(),
+    }
     definition.update({key: value for key, value in added.items() if value})
     return StatementMap(raw["id"], raw["version"], raw["kind"], definition, digest(definition), by, on, note.strip())
 

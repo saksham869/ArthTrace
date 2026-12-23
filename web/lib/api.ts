@@ -447,6 +447,8 @@ export type StatementMapJson = {
   form?: "pdf"; // a PDF's map; none reads a CSV file or a workbook
   skip?: string[]; // the texts that start the lines to pass over
   wraps?: string[]; // a PDF's columns whose values may wrap onto the lines below
+  types?: Record<string, string>; // a dividend report's type markers: dividend, tax or other
+  tax_sign?: string; // how such a report's tax rows print the tax: minus or plus
   confirmed_by?: string;
   confirmed_on?: string;
   note?: string;

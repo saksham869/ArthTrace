@@ -225,7 +225,9 @@ export default function MapBuilder({
   const stale = Boolean(tried) && !result;
   const readable = Boolean(result?.fits && !result.refused && (result.count ?? 0) > 0);
   const width = Math.max(1, ...rows.rows.map((row) => row.cells.length));
-  const side = markersUnder(rows, headerIndex, column(draft.columns.side), draft.end, draft.skip);
+  const markerField = spec.markerField ?? "side";
+  const numberField = draft.amounts === "one" && markerField === "type" ? "amount" : spec.numberField; // whose values show the style
+  const side = markersUnder(rows, headerIndex, column(draft.columns[markerField]), draft.end, draft.skip);
   // The row the table ends at, as the engine finds it: the first under the header whose first cell starts
   // with the end text, capitals and spaces aside.
   const endKey = titleKey(draft.end);
@@ -433,12 +435,12 @@ export default function MapBuilder({
                 2. The column for each field
               </h3>
               {spec.amounts && (
-                <div className="segmented" role="group" aria-label="How the bank prints amounts">
-                  <button type="button" aria-pressed={draft.amounts === "two"} onClick={() => change({ amounts: "two", sides: {} })}>
-                    Debit and credit columns
+                <div className="segmented" role="group" aria-label={`How the ${spec.document} prints amounts`}>
+                  <button type="button" aria-pressed={draft.amounts === "two"} onClick={() => change({ amounts: "two", sides: {}, taxSign: "" })}>
+                    {spec.amountsLabels?.[0] ?? "Two columns"}
                   </button>
                   <button type="button" aria-pressed={draft.amounts === "one"} onClick={() => change({ amounts: "one" })}>
-                    An amount and a side column
+                    {spec.amountsLabels?.[1] ?? "One column"}
                   </button>
                 </div>
               )}
@@ -490,10 +492,10 @@ export default function MapBuilder({
                     })}
                 </div>
               )}
-              {spec.amounts && draft.amounts === "one" && draft.columns.side && (
+              {spec.amounts && draft.amounts === "one" && draft.columns[markerField] && (
                 <div className="stack" style={{ gap: 8 }}>
                   <span className="small" style={{ fontWeight: 500 }}>
-                    What each mark in {draft.columns.side} means
+                    What each mark in {draft.columns[markerField]} means
                   </span>
                   {side.markers.length === 0 && <span className="small faint">The column shows no marks in the rows above.</span>}
                   <div className="fields">
@@ -508,8 +510,11 @@ export default function MapBuilder({
                           onChange={(event) => change({ sides: { ...draft.sides, [marker]: event.target.value as Side } })}
                         >
                           <option value="">Choose</option>
-                          <option value="debit">Debit: money out</option>
-                          <option value="credit">Credit: money in</option>
+                          {(spec.markerOptions ?? []).map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
                         </select>
                       </div>
                     ))}
@@ -551,9 +556,22 @@ export default function MapBuilder({
                     ))}
                   </select>
                   <span className="hint">
-                    {samples(spec.numberField).length ? `The ${spec.kind === DIVIDEND_KIND ? "gross" : "balance"} column shows ${samples(spec.numberField).join(" · ")}` : "A number with no commas reads in every style."}
+                    {samples(numberField).length ? `The ${numberField === "amount" ? "amount" : spec.kind === DIVIDEND_KIND ? "gross" : "balance"} column shows ${samples(numberField).join(" · ")}` : "A number with no commas reads in every style."}
                   </span>
                 </div>
+                {spec.amounts && draft.amounts === "one" && markerField === "type" && (
+                  <div className="field">
+                    <label htmlFor="map-tax-sign">A tax row prints the tax as</label>
+                    <select id="map-tax-sign" value={draft.taxSign} onChange={(event) => change({ taxSign: event.target.value as MapDraft["taxSign"] })}>
+                      <option value="">Choose</option>
+                      <option value="minus">A negative amount, such as -6.50</option>
+                      <option value="plus">A positive amount, such as 6.50</option>
+                    </select>
+                    <span className="hint">
+                      {samples("amount", 4).length ? `The amount column shows ${samples("amount", 4).join(" · ")}` : "Each tax row pairs with the dividend of the same date, ISIN and currency."}
+                    </span>
+                  </div>
+                )}
                 {spec.order && (
                 <div className="field">
                   <label htmlFor="map-order">Order of the lines</label>

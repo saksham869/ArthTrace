@@ -19,7 +19,12 @@ export type KindSpec = {
   noun: [string, string]; // one record and several
   required: FieldSpec[];
   optional: FieldSpec[];
-  amounts?: { two: FieldSpec[]; one: FieldSpec[] }; // debit and credit columns, or an amount and a side column
+  amounts?: { two: FieldSpec[]; one: FieldSpec[] }; // two amount columns, or one amount column and a marker column
+  amountsLabels?: [string, string]; // the two ways, for people
+  markerField?: string; // in the one-column way, the field whose markers say what each row is
+  markerOptions?: { value: Side; label: string }[];
+  markerNeed?: Side[]; // the meanings a map must give a marker
+  markerAsk?: string;
   order: boolean; // the map says which line comes first
   marks: boolean; // balances may carry Cr or Dr
   currencyColumn: boolean; // the file may print each record's currency; else the map gives one for them all
@@ -53,6 +58,14 @@ export const KINDS: Record<string, KindSpec> = {
         { field: "side", label: "Debit or credit", help: "The column that says which way the amount went." },
       ],
     },
+    amountsLabels: ["Debit and credit columns", "An amount and a side column"],
+    markerField: "side",
+    markerOptions: [
+      { value: "debit", label: "Debit: money out" },
+      { value: "credit", label: "Credit: money in" },
+    ],
+    markerNeed: ["debit", "credit"],
+    markerAsk: "which markers mean debit and which credit",
     order: true,
     marks: true,
     currencyColumn: false,
@@ -70,10 +83,27 @@ export const KINDS: Record<string, KindSpec> = {
       { field: "payer", label: "Payer", help: "The company that paid it." },
       { field: "isin", label: "ISIN", help: "The security's ISIN." },
       { field: "country", label: "Country", help: "The source country, as a two-letter code such as US." },
-      { field: "gross", label: "Gross amount", help: "Before tax, in the dividend's currency." },
-      { field: "tax_withheld", label: "Tax withheld", help: "In the same currency; the file shows 0 where none was withheld." },
     ],
     optional: [{ field: "currency", label: "Currency", help: "Only if the file prints each dividend's currency." }],
+    amounts: {
+      two: [
+        { field: "gross", label: "Gross amount", help: "Before tax, in the dividend's currency." },
+        { field: "tax_withheld", label: "Tax withheld", help: "In the same currency; the file shows 0 where none was withheld." },
+      ],
+      one: [
+        { field: "amount", label: "Amount", help: "Each row's amount: a dividend's gross, or the tax withheld on its own row." },
+        { field: "type", label: "Type", help: "The column that says whether a row is a dividend, its tax, or something else." },
+      ],
+    },
+    amountsLabels: ["Gross and tax columns", "Tax on rows of its own"],
+    markerField: "type",
+    markerOptions: [
+      { value: "dividend", label: "A dividend" },
+      { value: "tax", label: "Tax withheld on a dividend" },
+      { value: "other", label: "Something else: pass over" },
+    ],
+    markerNeed: ["dividend", "tax"],
+    markerAsk: "which markers mean a dividend and which its tax",
     order: false,
     marks: false,
     currencyColumn: true,
@@ -92,7 +122,7 @@ const MAX_TITLES = 100;
 const MAX_TITLE = 200;
 export const MAX_SIDES = 6;
 
-export type Side = "" | "debit" | "credit";
+export type Side = "" | "debit" | "credit" | "dividend" | "tax" | "other";
 
 export type MapDraft = {
   headerRow: number | null; // the file's row number of the header, as a person finds it; a PDF's line on its page
@@ -100,6 +130,7 @@ export type MapDraft = {
   headerBelow: boolean; // a PDF's header takes its line and the one below
   skip: string[]; // the texts that start the lines to pass over, such as Opening Balance
   wraps: string[]; // a PDF's fields whose values may wrap onto the lines below
+  taxSign: "" | "minus" | "plus"; // a dividend report with tax on rows of its own: how a tax row prints the tax
   columns: Record<string, string>; // field → the header title of its column; "" or absent = none
   amounts: "two" | "one"; // debit and credit columns, or one amount column and a side column
   sides: Record<string, Side>; // each marker the side column prints → what it means
@@ -121,6 +152,7 @@ export function emptyDraft(spec: KindSpec = BANK): MapDraft {
     headerBelow: false,
     skip: [],
     wraps: [],
+    taxSign: "",
     columns: {},
     amounts: "two",
     sides: {},
@@ -250,7 +282,13 @@ export function buildMap(
   if (end) map.end = [end];
   if (spec.marks && draft.marks) map.balance_marks = { Cr: "plus", Dr: "minus" };
   if (spec.amounts && draft.amounts === "one") {
-    map.sides = Object.fromEntries(Object.entries(draft.sides).filter(([, side]) => side !== ""));
+    const marked = Object.fromEntries(Object.entries(draft.sides).filter(([, side]) => side !== ""));
+    if (spec.markerField === "type") {
+      map.types = marked;
+      if (draft.taxSign) map.tax_sign = draft.taxSign;
+    } else {
+      map.sides = marked;
+    }
   }
   const skip = draft.skip.map((text) => text.trim()).filter(Boolean);
   if (skip.length) map.skip = skip;
@@ -274,10 +312,12 @@ export function stillNeeded(draft: MapDraft, spec: KindSpec = BANK, form: MapPre
     .filter(Boolean);
   const twice = chosen.find((title, at) => chosen.indexOf(title) !== at);
   if (twice) needed.push(`one field for ${twice}: it is chosen for two`);
-  if (spec.amounts && draft.amounts === "one" && draft.columns.side) {
+  const markerField = spec.markerField ?? "side";
+  if (spec.amounts && draft.amounts === "one" && draft.columns[markerField]) {
     const meant = new Set(Object.values(draft.sides));
-    if (!meant.has("debit") || !meant.has("credit")) needed.push("which markers mean debit and which credit");
+    if (!(spec.markerNeed ?? []).every((side) => meant.has(side))) needed.push(spec.markerAsk ?? "what each marker means");
   }
+  if (spec.amounts && draft.amounts === "one" && markerField === "type" && !draft.taxSign) needed.push("how a tax row prints the tax");
   if (!draft.dates) needed.push("the date format");
   if (!draft.numbers) needed.push("the number style");
   if (spec.order && !draft.order) needed.push("the order of the lines");
@@ -401,6 +441,8 @@ export function describeMap(map: StatementMapJson): [string, string][] {
     ...(map.skip?.length ? [["Passed over", `lines starting ${map.skip.join(" or ")}`] as [string, string]] : []),
     ...(marks.length ? [["Balance marks", marks.join(", ")] as [string, string]] : []),
     ...(sides.length ? [["Side marks", sides.join(", ")] as [string, string]] : []),
+    ...(map.types ? [["Types", Object.entries(map.types).map(([marker, meaning]) => `${marker} ${meaning}`).join(", ")] as [string, string]] : []),
+    ...(map.tax_sign ? [["Tax rows print the tax as", map.tax_sign === "minus" ? "a negative amount" : "a positive amount"] as [string, string]] : []),
     ...(map.currency ? [[spec.currencyColumn ? `Currency of every ${spec.noun[0]}` : "Currency", map.currency] as [string, string]] : []),
     ["Header", map.header.join(" · ")],
   ];

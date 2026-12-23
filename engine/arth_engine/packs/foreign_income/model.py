@@ -23,6 +23,9 @@ class Dividend:
     gross: Money
     tax_withheld: Money  # in the same currency, as the statement shows it
     source: SourceLocation
+    # A report that lists the tax on a row of its own: that row, paired with this dividend by date, ISIN and currency
+    tax_raw_row_id: str | None = None
+    tax_source: SourceLocation | None = None
 
     def to_canonical(self) -> dict[str, Any]:
         return {
@@ -35,4 +38,9 @@ class Dividend:
             "gross": self.gross.to_canonical(),
             "tax_withheld": self.tax_withheld.to_canonical(),
             "source": self.source.to_canonical(),
-        }
+            # only where a row of its own gave the tax, so the runs before keep their bytes
+            **({} if self.tax_source is None else {
+                "tax_raw_row_id": self.tax_raw_row_id,
+                "tax_source": self.tax_source.to_canonical(),
+            }),
+        }  # fmt: skip

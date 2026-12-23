@@ -4,9 +4,18 @@ the same checks (fields.py).
 
 A map of kind foreign.dividends names the column for each of pay_date, payer, isin, country, gross and
 tax_withheld, and for currency where the file prints one. Where it prints none, the map gives the one
-currency every dividend in the file is paid in; a map gives one or the other, never both. One row is
-one dividend with its tax beside it: a report that lists the tax on a row of its own, as some brokers'
-do, is not one a map reads yet. A dividend map has no order and no balance marks.
+currency every dividend in the file is paid in; a map gives one or the other, never both. A dividend
+map has no order and no balance marks.
+
+Some brokers' reports list the tax withheld on a row of its own, as a transaction of its own. Their map
+names an amount and a type column in place of gross and tax_withheld; its types give each marker in the
+type column its meaning (a dividend, its tax, or another row to pass over), and its tax_sign says
+whether a tax row prints the tax as a negative amount ("minus", such as -6.50) or a positive one
+("plus"). Each tax row pairs with the one dividend of the same date, ISIN and currency, and the
+dividend records which row gave its tax; a dividend with no tax row had none withheld. A tax row
+with no such dividend, or with more than one, a second tax row for one dividend, a tax larger than its
+dividend, a tax printed with the other sign (a refund or a reversal) and a marker the map does not
+name are each refused at their row.
 
 A report in PDF has a PDF map ("form": "pdf"), which may let the payer's name wrap onto the lines below
 it; no other field's column may wrap. A dividend in a PDF is cited by its page and its line on the page.
@@ -19,11 +28,13 @@ where no tax was withheld.
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from decimal import Decimal
 
 from arth_engine.errors import RowError
 from arth_engine.kernel import maps
 from arth_engine.kernel.ids import record_id
+from arth_engine.kernel.money import Money
 from arth_engine.model import RawRow, SourceLocation, StatementMap
 from arth_engine.workflow import MapSummary
 
@@ -31,9 +42,15 @@ from ..model import Dividend
 from . import dividend_schedule, fields
 
 KIND = dividend_schedule.KIND
-REQUIRED = ("pay_date", "payer", "isin", "country", "gross", "tax_withheld")
+REQUIRED = ("pay_date", "payer", "isin", "country")
+BESIDE = ("gross", "tax_withheld")  # each row a dividend, with its tax beside it
+OWN_ROWS = ("amount", "type")  # the tax on a row of its own
 OPTIONAL = ("currency",)
-FIELDS = "pay_date, payer, isin, country, gross and tax_withheld; currency where the file prints it"
+FIELDS = (
+    "pay_date, payer, isin and country; gross and tax_withheld, or amount and type for a report that lists the "
+    "tax on a row of its own; currency where the file prints it"
+)
+MEANINGS = ("dividend", "tax", "other")
 WRAPPING = ("payer",)  # the one field a PDF map may let wrap onto the lines below
 
 
@@ -41,12 +58,23 @@ def check(statement_map: StatementMap) -> str:
     """Why a map cannot read a list of dividends, or "" when it can."""
     definition = statement_map.definition
     named = set(definition["columns"])
-    unknown = named - set(REQUIRED + OPTIONAL)
+    unknown = named - set(REQUIRED + BESIDE + OWN_ROWS + OPTIONAL)
     if unknown:
         return f"a dividend list has no field {', '.join(sorted(unknown))}; a map names {FIELDS}"
-    missing = [field for field in REQUIRED if field not in named]
+    own = bool(named & set(OWN_ROWS)) or bool(definition.get("types")) or bool(definition.get("tax_sign"))
+    if own and named & set(BESIDE):
+        return "a report with the tax on rows of its own has an amount and a type column, not gross and tax_withheld"
+    missing = [field for field in (*REQUIRED, *(OWN_ROWS if own else BESIDE)) if field not in named]
     if missing:
         return f"the map names no column for {', '.join(missing)}"
+    meanings = set(definition.get("types", {}).values())
+    if own and not ({"dividend", "tax"} <= meanings <= set(MEANINGS)):
+        return ('types must say which markers mean a dividend and which its tax, and may pass over others, such as '
+                '{"Dividend": "dividend", "Withholding Tax": "tax", "Interest": "other"}')  # fmt: skip
+    if own and definition.get("tax_sign") not in ("minus", "plus"):
+        printed = '"minus" for a negative amount such as -6.50, "plus" for 6.50'
+        return f"tax_sign says how a tax row prints the tax: {printed}"
+
     if definition["balance_marks"] or definition["sides"]:
         return "balance_marks and sides are for bank statements; a dividend map has neither"
     if definition["order"]:
@@ -103,15 +131,95 @@ class MappedDividends:
         return rows
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[Dividend]:
+        if "type" in self.statement_map.definition["columns"]:
+            return self._paired(rows, name)
+        return self._beside(rows, layout, name)
+
+    def _beside(self, rows: list[RawRow], layout: str, name: str) -> list[Dividend]:
         definition = self.statement_map.definition
         at = {field: definition["header"].index(title) for field, title in definition["columns"].items()}
         return [self._dividend(row, name, at) for row in rows]
+
+    def _paired(self, rows: list[RawRow], name: str) -> list[Dividend]:
+        """A report with the tax on rows of its own: each dividend row, then each tax row paired with its dividend."""
+        definition = self.statement_map.definition
+        at = {field: definition["header"].index(title) for field, title in definition["columns"].items()}
+        types = {marker.casefold(): meaning for marker, meaning in definition["types"].items()}
+        dividends: list[Dividend] = []
+        taxes: list[tuple[RawRow, tuple[str, str, str], Decimal]] = []
+        for row in rows:
+            marker = row.cells[at["type"]][1].strip()
+            meaning = types.get(marker.casefold())
+            if meaning is None:
+                said = f"{marker!r} is not one of the map's types ({', '.join(definition['types'])})"
+                raise fields.refuse(row, name, row.cells[at["type"]][0], said)
+            if meaning == "dividend":
+                dividends.append(self._dividend(row, name, at))
+            elif meaning == "tax":
+                taxes.append(self._tax(row, name, at))
+        found: dict[tuple[str, str, str], list[Dividend]] = {}
+        for dividend in dividends:
+            found.setdefault((dividend.pay_date, dividend.isin, dividend.gross.currency), []).append(dividend)
+        paired: dict[str, tuple[RawRow, Decimal]] = {}
+        for row, key, tax in taxes:
+            matches, title = found.get(key, []), row.cells[at["type"]][0]
+            day, isin, currency = key
+            if len(matches) != 1:
+                count = "no dividend" if not matches else f"{len(matches)} dividends"
+                said = f"is a tax on {day} for {isin} in {currency}, and the report has {count} that day for that ISIN"
+                raise fields.refuse(row, name, title, f"{said} in that currency")
+            dividend = matches[0]
+            if dividend.id in paired:
+                first = maps.place(paired[dividend.id][0].source.page, paired[dividend.id][0].source.row)
+                said = f"is a second tax row for one dividend, whose tax is at {first}: a map reads one"
+                raise fields.refuse(row, name, title, said)
+            if tax > dividend.gross.amount:
+                raise fields.refuse(row, name, row.cells[at["amount"]][0], "is a tax larger than its dividend")
+            paired[dividend.id] = (row, tax)
+        return [
+            replace(dividend, tax_withheld=Money(paired[dividend.id][1], dividend.gross.currency),
+                    tax_raw_row_id=paired[dividend.id][0].id, tax_source=paired[dividend.id][0].source)
+            if dividend.id in paired else dividend
+            for dividend in dividends
+        ]  # fmt: skip
+
+    def _tax(self, row: RawRow, name: str, at: dict[str, int]) -> tuple[RawRow, tuple[str, str, str], Decimal]:
+        """A tax row: the dividend it pairs with (date, ISIN, currency) and the tax, read as the map prints it."""
+        definition = self.statement_map.definition
+        titles = [title for title, _ in row.cells]
+        cells = [value.strip() for _, value in row.cells]
+
+        def cell(field: str) -> str:
+            text = cells[at[field]]
+            if not text:
+                raise fields.refuse(row, name, titles[at[field]], "is empty")
+            return text
+
+        try:
+            day = maps.read_date(cell("pay_date"), definition["dates"])
+        except ValueError as exc:
+            raise fields.refuse(row, name, titles[at["pay_date"]], str(exc)) from exc
+        try:
+            amount = maps.read_number(cell("amount"), definition["numbers"])
+        except ValueError as exc:
+            raise fields.refuse(row, name, titles[at["amount"]], str(exc)) from exc
+        currency = cell("currency").upper() if "currency" in at else definition["currency"]
+        minus = definition["tax_sign"] == "minus"
+        if (amount > 0) if minus else (amount < 0):
+            printed = "negative, such as -6.50" if minus else "positive, such as 6.50"
+            said = f"{cells[at['amount']]!r} is not a tax as the map prints one ({printed}): "
+            said += "a refund or a reversal of tax is not read yet"
+            raise fields.refuse(row, name, titles[at["amount"]], said)
+        return row, (day, cell("isin").upper(), currency), abs(amount)
 
     def _dividend(self, row: RawRow, name: str, at: dict[str, int]) -> Dividend:
         definition = self.statement_map.definition
         titles = [title for title, _ in row.cells]
         cells = [value.strip() for _, value in row.cells]
         columns = {field: titles[index] for field, index in at.items()}
+        if "amount" in at:  # a dividend row of a report with the tax on rows of its own: its tax comes from that row
+            at = {**at, "gross": at["amount"]}
+            columns["gross"] = columns["amount"]
 
         def cell(field: str) -> str:
             return cells[at[field]] if field in at else ""
@@ -134,8 +242,11 @@ class MappedDividends:
             "country": cell("country"),
             "currency": cell("currency") if "currency" in at else definition["currency"],
             "gross": read("gross", lambda text: maps.read_number(text, numbers)),
-            "tax_withheld": read("tax_withheld", lambda text: maps.read_number(text, numbers)),
+            "tax_withheld": "" if "type" in at else read("tax_withheld", lambda text: maps.read_number(text, numbers)),
         }
+        if "type" in at:  # no tax until a row of its own gives one: zero, to the gross's places, as a file prints it
+            places = len(values["gross"].partition(".")[2])
+            values["tax_withheld"] = "0." + "0" * places if places else "0"
         if "currency" not in at:
             columns["currency"] = "currency (the map's)"
         return fields.dividend(row, name, values, columns)

@@ -167,3 +167,7 @@ A bank's PDF statement is taught on screen like a download. When a case refuses 
 ## Update 35
 
 No screen changed. GitHub now runs the engine's and the service's tests on Windows too, beside the Linux jobs: design partners will run ArthTrace on their own machines, mostly Windows, and the same files must give the same run ID there. The Windows job reports without failing the run until it has passed once. A `.gitattributes` file keeps line endings as LF on every checkout, and the service's own records are written with LF on every machine.
+
+## Update 36
+
+A dividend report that lists each dividend's tax on a row of its own, as some brokers' activity reports do, is taught on screen like any other: for a dividend list, the panel's amounts switch now offers "Gross and tax columns" or "Tax on rows of its own". The second names an amount and a type column; the CA gives each marker in the type column its meaning (a dividend, the tax withheld on one, or something else to pass over) and says whether a tax row prints the tax as a negative or a positive amount, beside the amount column's values. The map sends `types` and `tax_sign`, and the Maps page describes them. Each tax row pairs with the dividend of the same date, ISIN and currency; the try shows the paired dividends and the totals by currency. The Windows test job is now required.

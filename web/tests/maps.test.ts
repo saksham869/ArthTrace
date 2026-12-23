@@ -354,9 +354,26 @@ describe("a map of a dividend list", () => {
   });
 
   it("asks for the dividend's fields and no order, with no currency assumed", () => {
-    expect(fieldsFor(emptyDraft(DIVIDENDS), DIVIDENDS).map((field) => field.field)).toEqual(["pay_date", "payer", "isin", "country", "gross", "tax_withheld", "currency"]);
+    expect(fieldsFor(emptyDraft(DIVIDENDS), DIVIDENDS).map((field) => field.field)).toEqual(["pay_date", "payer", "isin", "country", "currency", "gross", "tax_withheld"]);
     expect(emptyDraft(DIVIDENDS).currency).toBe("");
     expect(stillNeeded(dividend(), DIVIDENDS)).toEqual([]);
+  });
+
+  it("builds a map of a report with the tax on rows of its own: its types, and how a tax row prints the tax", () => {
+    const HEADER_A = ["Date", "Type", "Security", "ISIN", "Country", "Currency", "Amount"];
+    const owned = { pay_date: "Date", type: "Type", payer: "Security", isin: "ISIN", country: "Country", currency: "Currency", amount: "Amount" };
+    const types = { Dividend: "dividend", "Withholding Tax": "tax", Interest: "other" } as const;
+    const draft = dividend({ amounts: "one", columns: owned, dates: "YYYY-MM-DD", sides: { ...types } });
+    expect(stillNeeded(draft, DIVIDENDS)).toEqual(["how a tax row prints the tax"]);
+    expect(stillNeeded({ ...draft, sides: { Dividend: "dividend" }, taxSign: "minus" }, DIVIDENDS)).toEqual(["which markers mean a dividend and which its tax"]);
+    const map = buildMap({ ...draft, taxSign: "minus" }, HEADER_A, 1, FORMAT, DIVIDENDS);
+    expect([map.types, map.tax_sign, map.sides, map.columns.amount, map.columns.gross]).toEqual([types, "minus", undefined, "Amount", undefined]);
+    expect(describeMap(map)).toEqual(
+      expect.arrayContaining([
+        ["Types", "Dividend dividend, Withholding Tax tax, Interest other"],
+        ["Tax rows print the tax as", "a negative amount"],
+      ]),
+    );
   });
 
   it("takes each dividend's currency from its column, or one currency for them all, never rupees", () => {
@@ -367,7 +384,7 @@ describe("a map of a dividend list", () => {
   });
 
   it("builds a map with no order, marks or sides, and a currency only when the file prints none", () => {
-    const map = buildMap(dividend({ marks: true, order: "oldest first", amounts: "one", sides: { DR: "debit" } }), HEADER_D, 1, FORMAT, DIVIDENDS);
+    const map = buildMap(dividend({ marks: true, order: "oldest first" }), HEADER_D, 1, FORMAT, DIVIDENDS);
     expect(map).toEqual({
       format: FORMAT,
       id: "example-broker-made-up-dividend-report",

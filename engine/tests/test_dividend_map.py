@@ -5,6 +5,7 @@ ArthTrace's schedule, with the same checks. Example Broker is made up for the te
 from __future__ import annotations
 
 import copy
+import re
 import json
 from pathlib import Path
 
@@ -192,3 +193,84 @@ def test_the_command_line_runs_the_mapped_case_and_tries_the_map(tmp_path, capsy
     assert "example-broker.csv: header at row 6; 3 lines, rows 7 to 9; the table ends at row 11" in printed
     assert "row 7    2025-09-15  40.00 USD, tax 10.00" in printed
     assert "GBP: gross 80.00, tax withheld 0.00; USD: gross 163.45, tax withheld 40.86" in printed
+
+
+def activity_map(**changes) -> dict:
+    found = copy.deepcopy(fsi_samples.ACTIVITY_MAP)
+    found.update(changes)
+    return {key: value for key, value in found.items() if value is not None}
+
+
+def activity_with(old: str, new: str) -> bytes:
+    text = fsi_samples.ACTIVITY.decode("utf-8")
+    assert text.count(old) == 1
+    return text.replace(old, new).encode("utf-8")
+
+
+def test_a_report_with_the_tax_on_rows_of_its_own_pairs_each_tax_with_its_dividend():
+    paired = read(fsi_samples.ACTIVITY, activity_map(), "activity.csv")
+    beside = read(fsi_samples.BROKER, a_map(), "report.csv")
+
+    def shown(found) -> list[tuple]:
+        return [(d.pay_date, d.payer, d.isin, d.country, d.gross, d.tax_withheld) for d in found]
+
+    assert shown(paired) == shown(beside)
+    rows = [(d.source.row, d.tax_source.row if d.tax_source else None) for d in paired]
+    assert rows == [(7, 8), (10, 11), (12, None)]
+    assert all(d.tax_raw_row_id for d in paired[:2]) and paired[2].tax_raw_row_id is None
+    assert "tax_raw_row_id" not in paired[2].to_canonical()  # a dividend with its tax beside it keeps its bytes
+    assert paired[0].to_canonical()["tax_source"]["row"] == 8
+    said = "GBP: gross 80.00, tax withheld 0.00; USD: gross 163.45, tax withheld 40.86"
+    assert dividend_map.summary(paired).said == said
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "said"),
+    [
+        ("USD,-10.00", "USD,10.00", "row 8, column Amount: '10.00' is not a tax as the map prints one (negative"),
+        ("2025-09-15,Withholding Tax", "2025-09-16,Withholding Tax",
+         "row 8, column Type: is a tax on 2025-09-16 for US0000000001 in USD, and the report has no dividend that day"),
+        ("USD,-30.86", "USD,-30.86\n2025-11-20,Withholding Tax,Example Software Inc,US0000000001,US,USD,-1.00",
+         "row 12, column Type: is a second tax row for one dividend, whose tax is at row 11"),
+        ("USD,-10.00", "USD,-50.00", "row 8, column Amount: is a tax larger than its dividend"),
+        ("Interest,", "Fee,", "row 9, column Type: 'Fee' is not one of the map's types (Dividend, Withholding Tax"),
+        ("USD,40.00", "USD,-40.00", "row 7, column Amount: '-40.00' is not a positive amount"),
+    ],
+)  # fmt: skip
+def test_a_tax_row_that_cannot_be_paired_exactly_is_refused_at_its_row(old, new, said):
+    with pytest.raises(RowError, match=re.escape(said)):
+        read(activity_with(old, new), activity_map(), "activity.csv")
+
+
+@pytest.mark.parametrize(
+    ("changes", "said"),
+    [
+        ({"types": {"Dividend": "dividend"}}, "types must say which markers mean a dividend and which its tax"),
+        ({"types": {"Dividend": "dividend", "Withholding Tax": "tax", "Fee": "fee"}}, "types must say which markers"),
+        ({"tax_sign": None}, 'tax_sign says how a tax row prints the tax: "minus"'),
+        ({"columns": {k: v for k, v in fsi_samples.ACTIVITY_MAP["columns"].items() if k != "type"}},
+         "the map names no column for type"),
+    ],
+)  # fmt: skip
+def test_a_map_of_tax_rows_says_what_it_lacks(changes, said):
+    assert said in dividend_map.check(maps.parse(activity_map(**changes), "test"))
+
+
+def test_maps_with_the_tax_beside_each_dividend_keep_their_hashes():
+    beside = maps.parse(fsi_samples.BROKER_MAP, "test")
+    assert "types" not in beside.definition and "tax_sign" not in beside.definition
+    assert maps.parse(a_map(types={}, tax_sign=""), "test").sha256 == beside.sha256
+    mixed = "a report with the tax on rows of its own has an amount and a type column, not gross and tax_withheld"
+    assert dividend_map.check(maps.parse(a_map(tax_sign="minus"), "test")) == mixed
+
+
+def test_a_run_on_the_activity_report_gives_the_schedules_figures(tmp_path):
+    schedule, mapped = write_cases(tmp_path)
+    case = json.loads((mapped / "case.json").read_text(encoding="utf-8"))
+    case["documents"], case["maps"] = [fsi_samples.ACTIVITY_FILE], [fsi_samples.ACTIVITY_MAP_FILE]
+    (mapped / "case.json").write_text(json.dumps(case), encoding="utf-8")
+    template, report = run_case(schedule), run_case(mapped)
+    assert dividends(report) == dividends(template)
+    assert report.computed.totals == template.computed.totals
+    credit = report.computed.totals["foreign_tax"]
+    assert str(credit["credit_inr"]) == "3315.09"

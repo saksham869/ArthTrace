@@ -14,6 +14,9 @@ the service's tests. The companies, ISINs and SBI rates are not real.
     BROKER_XLS  the same report as an Excel 97-2003 workbook (.xls), read by the same map
     BROKER_PDF  the same report as a PDF, each security's name wrapped onto the line below, read by
                BROKER_PDF_MAP ("form": "pdf")
+    ACTIVITY    Example Broker's activity report: every transaction a row of its own, the tax withheld on
+               a dividend included, with an interest row to pass over; ACTIVITY_MAP pairs each tax row with
+               its dividend, into the same three dividends
     MAPPED_CASE  a case.json for BROKER with its map, the rates and the same CA inputs
 
     python3 testpack/fsi_samples.py   writes them to testpack/out/fsi, and the mapped case to
@@ -112,6 +115,33 @@ BROKER_MAP = {
 }
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 BROKER_FILE = "example-broker.csv"
+
+# Example Broker's activity report (made up): each transaction on a row of its own, as some brokers list them,
+# the tax withheld on a dividend printed as a negative amount on its own row. The schedule's three dividends.
+ACTIVITY_HEADER = ["Date", "Type", "Security", "ISIN", "Country", "Currency", "Amount"]
+ACTIVITY_LINES = (
+    ("2025-09-15", "Dividend", "Example Software Inc", "US0000000001", "US", "USD", "40.00"),
+    ("2025-09-15", "Withholding Tax", "Example Software Inc", "US0000000001", "US", "USD", "-10.00"),
+    ("2025-10-01", "Interest", "Cash balance", "", "", "USD", "1.25"),
+    ("2025-11-20", "Dividend", "Example Software Inc", "US0000000001", "US", "USD", "123.45"),
+    ("2025-11-20", "Withholding Tax", "Example Software Inc", "US0000000001", "US", "USD", "-30.86"),
+    ("2026-03-10", "Dividend", "Sample Pharma plc", "GB0000000002", "GB", "GBP", "80.00"),
+)
+ACTIVITY_FILE = "example-broker-activity.csv"
+ACTIVITY_MAP_FILE = "example-broker-activity.map.json"
+
+
+def activity(lines: tuple[tuple[str, ...], ...] = ACTIVITY_LINES) -> bytes:
+    """The activity report as a CSV file: the broker's name and the period above the header, the end below."""
+    above = [["Example Broker (made up)"], ["Activity report"], ["Account holder", "Sample Client (made up)"],
+             ["Period", "01/04/2025 to 31/03/2026"], []]  # fmt: skip
+    rows = [*above, ACTIVITY_HEADER, *map(list, lines), [], ["End of report"]]
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="\n").writerows(rows)
+    return buffer.getvalue().encode("utf-8")
+
+
+ACTIVITY = activity()
 BROKER_WORKBOOK_FILE = "example-broker.xlsx"
 BROKER_XLS_FILE = "example-broker.xls"
 BROKER_PDF_FILE = "example-broker.pdf"
@@ -124,6 +154,20 @@ BROKER_PDF_MAP = dict(
 BROKER_PDF_COLUMNS = (("left", 40), ("left", 104), ("left", 176), ("left", 244), ("left", 286), ("right", 400),
                       ("right", 470), ("right", 545))  # fmt: skip
 BROKER_MAP_FILE = "example-broker.map.json"
+ACTIVITY_MAP = {
+    key: value for key, value in BROKER_MAP.items() if key not in ("header", "columns", "dates", "numbers", "end")
+} | {
+    "id": "example-broker-activity",
+    "title": "Example Broker (made up): activity report, the tax on rows of its own",
+    "header": ACTIVITY_HEADER,
+    "columns": {"pay_date": "Date", "type": "Type", "payer": "Security", "isin": "ISIN", "country": "Country",
+                "currency": "Currency", "amount": "Amount"},
+    "dates": "YYYY-MM-DD",
+    "numbers": "123,456.78",
+    "end": ["End of report"],
+    "types": {"Dividend": "dividend", "Withholding Tax": "tax", "Interest": "other"},
+    "tax_sign": "minus",
+}  # fmt: skip
 
 
 def _broker_rows(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> list[list[str]]:
@@ -209,6 +253,8 @@ MAPPED_FILES = {
     BROKER_WORKBOOK_FILE: BROKER_WORKBOOK,
     BROKER_XLS_FILE: BROKER_XLS,
     BROKER_PDF_FILE: BROKER_PDF,
+    ACTIVITY_FILE: ACTIVITY,
+    ACTIVITY_MAP_FILE: (json.dumps(ACTIVITY_MAP, indent=2) + "\n").encode("utf-8"),
     BROKER_PDF_MAP_FILE: (json.dumps(BROKER_PDF_MAP, indent=2) + "\n").encode("utf-8"),
     BROKER_MAP_FILE: (json.dumps(BROKER_MAP, indent=2) + "\n").encode("utf-8"),
     RATES_FILE: RATES,

@@ -83,10 +83,8 @@ jobs:
 
   windows:
     # The engine's and the service's tests on Windows, where most CA firms work: the same files must give the
-    # same run ID on every machine, and the golden tests pin it. It reports without failing the run until it
-    # has passed once.
+    # same run ID on every machine, and the golden tests pin it. Required since its first run passed.
     runs-on: windows-latest
-    continue-on-error: true
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

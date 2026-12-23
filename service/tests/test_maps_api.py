@@ -331,3 +331,15 @@ def test_a_web_page_saved_as_a_spreadsheet_is_refused_at_preview_as_what_it_is(c
     refused = preview(client, "statement.xls", page)
     assert refused.status_code == 422
     assert "is a web page (HTML) saved under a spreadsheet's name" in refused.json()["detail"]
+
+
+def test_a_report_with_the_tax_on_rows_of_its_own_is_tried_with_each_tax_paired(client):
+    draft = {key: value for key, value in fsi_samples.ACTIVITY_MAP.items() if not key.startswith("confirmed")}
+    files = [("file", (fsi_samples.ACTIVITY_FILE, fsi_samples.ACTIVITY, "text/csv"))]
+    tried = client.post(f"/firms/{FIRM}/maps/check", files=files, data={"map": json.dumps(draft)}).json()
+    assert (tried["fits"], tried["kind"], tried["count"]) == (True, "foreign.dividends", 3)
+    totals = [(item["currency"], item["gross"], item["tax_withheld"]) for item in tried["totals"]]
+    assert totals == [("GBP", "80.00", "0.00"), ("USD", "163.45", "40.86")]
+    unpaired = dict(draft, tax_sign="plus")  # the report prints its tax as a negative amount
+    refused = client.post(f"/firms/{FIRM}/maps/check", files=files, data={"map": json.dumps(unpaired)}).json()
+    assert "row 8, column Amount: '-10.00' is not a tax as the map prints one (positive" in refused["refused"]
