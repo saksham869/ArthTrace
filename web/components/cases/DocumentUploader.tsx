@@ -1,10 +1,13 @@
 "use client";
 
-import { AlertCircle, CheckCircle2, FileText, Loader2, Lock, Trash2, Upload, X } from "lucide-react";
+import { AlertCircle, CheckCircle2, FileText, Loader2, Lock, TableProperties, Trash2, Upload, X } from "lucide-react";
 import { useRef, useState } from "react";
-import { api, ApiError, problemText, type CaseRecord, type Workflow } from "@/lib/api";
+import { api, ApiError, problemText, type CaseRecord, type StoredMap, type Workflow } from "@/lib/api";
 import { fileSize } from "@/lib/format";
+import { canTeach } from "@/lib/maps";
 import { refusalKind } from "@/lib/uploads";
+import MapBuilder from "../maps/MapBuilder";
+import { useShell } from "../shell/AppShell";
 import { Notice } from "../common/ui";
 
 type Item = {
@@ -13,6 +16,7 @@ type Item = {
   state: "queued" | "uploading" | "added" | "refused" | "locked";
   progress: number;
   message: string;
+  teach: boolean; // refused because no reader knows its layout, which a CA of the firm can map
 };
 
 // One request per file, so one refused file never hides the ones the service accepted. The service decides
@@ -31,6 +35,8 @@ export default function DocumentUploader({
   const [passwords, setPasswords] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState("");
+  const [teaching, setTeaching] = useState<Item | null>(null);
+  const { toast } = useShell();
   const queue = useRef<Item[]>([]);
   const running = useRef(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -46,7 +52,7 @@ export default function DocumentUploader({
   }
 
   async function send(item: Item, password?: string) {
-    update(item.key, { state: "uploading", progress: 0, message: "" });
+    update(item.key, { state: "uploading", progress: 0, message: "", teach: false });
     try {
       const result = await api.uploadDocument(kase.id, item.file, { password, onProgress: (progress) => update(item.key, { progress }) });
       const kept = result.added.find((stored) => stored.unlocked_from) ? "Unlocked and added; the password was used once and not kept." : "Added to the case.";
@@ -55,7 +61,8 @@ export default function DocumentUploader({
     } catch (problem) {
       const message = problemText(problem, "The file was not added.");
       const status = problem instanceof ApiError ? problem.status : 0;
-      update(item.key, { state: refusalKind(status, message, item.file.name), progress: 0, message });
+      const teach = canTeach(workflow, item.file.name, status, message);
+      update(item.key, { state: refusalKind(status, message, item.file.name), progress: 0, message, teach });
     }
   }
 
@@ -76,7 +83,7 @@ export default function DocumentUploader({
   function add(files: FileList | File[]) {
     const fresh = Array.from(files).map((file) => {
       counter.current += 1;
-      return { key: `${counter.current}-${file.name}`, file, state: "queued" as const, progress: 0, message: "" };
+      return { key: `${counter.current}-${file.name}`, file, state: "queued" as const, progress: 0, message: "", teach: false };
     });
     if (!fresh.length) return;
     queue.current = [...queue.current, ...fresh];
@@ -110,6 +117,14 @@ export default function DocumentUploader({
     } finally {
       setRemoving(null);
     }
+  }
+
+  // The CA confirmed a map of the file's layout: the file is sent again, and the service reads it with the map.
+  function recorded(map: StoredMap) {
+    const item = teaching;
+    setTeaching(null);
+    toast("good", `Map ${map.id} version ${map.version} is recorded for ${kase.firm_ref}. Adding ${item?.file.name ?? "the file"} again.`);
+    if (item) void send(item);
   }
 
   const busy = items.some((item) => item.state === "uploading" || item.state === "queued");
@@ -186,6 +201,14 @@ export default function DocumentUploader({
                 {item.state === "refused" && (
                   <span className="small" style={{ color: "var(--bad)" }}>
                     Refused: {item.message}
+                  </span>
+                )}
+                {item.state === "refused" && item.teach && (
+                  <span className="row" style={{ gap: 8 }}>
+                    <button type="button" className="btn sm" onClick={() => setTeaching(item)}>
+                      <TableProperties size={14} aria-hidden="true" /> Teach ArthTrace this layout
+                    </button>
+                    <span className="tiny faint">A CA of {kase.firm_ref} maps it once; then the firm&apos;s files in this layout are read.</span>
                   </span>
                 )}
                 {item.state === "locked" && (
@@ -271,6 +294,7 @@ export default function DocumentUploader({
           </div>
         )}
       </section>
+      <MapBuilder open={teaching !== null} firm={kase.firm_ref} file={teaching?.file ?? null} onClose={() => setTeaching(null)} onRecorded={recorded} />
     </div>
   );
 }

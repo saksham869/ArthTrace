@@ -109,7 +109,8 @@ export function Notice({ tone = "info", children }: { tone?: "good" | "bad" | "w
   );
 }
 
-export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+// describe: what a screen reader hears, when the text itself is too long to read out, such as a map's JSON.
+export function CopyButton({ text, label = "Copy", describe }: { text: string; label?: string; describe?: string }) {
   const [copied, setCopied] = useState(false);
   async function copy() {
     try {
@@ -121,7 +122,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
     }
   }
   return (
-    <button type="button" className="btn sm" onClick={copy} aria-label={`${label}: ${text}`}>
+    <button type="button" className="btn sm" onClick={copy} aria-label={describe ?? `${label}: ${text}`}>
       {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
       {copied ? "Copied" : label}
     </button>

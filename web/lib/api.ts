@@ -19,6 +19,7 @@ export type Workflow = {
   reads: string;
   inputs: string[];
   references: string[];
+  maps?: string[]; // the kinds of file a CA can map for this workflow, such as bank.statement
   ca_inputs?: CaInputSpec[];
 };
 
@@ -396,6 +397,91 @@ export type CaseRecord = {
   latest_run?: string | null; // the run the case's inputs gave last: an earlier run again when inputs return to it
 };
 
+// A file's rows as a map reads them (POST /firms/{firm}/maps/preview): the rows a header may be in and the
+// first lines under it, then the last rows. A row with no text is not listed; every row keeps its number.
+export type PreviewRow = { row: number; cells: string[]; cut?: boolean };
+
+export type MapPreview = {
+  form: "csv" | "xlsx";
+  sheet: string; // a workbook's sheet, "" for a CSV file
+  total_rows: number;
+  omitted: number; // rows between the first and the last ones shown
+  gap_after: number | null; // the row number after which those rows are left out
+  max_preamble: number; // a map looks for its header among this many first rows with text
+  rows: PreviewRow[];
+};
+
+// What a map may declare, as the engine reads it: the screens offer these and nothing else.
+export type MapFormats = { format: string; dates: string[]; numbers: string[]; orders: string[]; max_preamble: number };
+
+export type MapKindInfo = { kind: string; fields: string; workflows: string[] };
+
+// A statement map in the engine's format (engine/arth_engine/kernel/maps.py).
+export type StatementMapJson = {
+  format: string;
+  id: string;
+  version: number;
+  kind: string;
+  title: string;
+  currency: string;
+  header: string[];
+  columns: Record<string, string>;
+  dates: string;
+  numbers: string;
+  order: string;
+  end?: string[];
+  balance_marks?: Record<string, "plus" | "minus">;
+  sides?: Record<string, string>;
+  confirmed_by?: string;
+  confirmed_on?: string;
+  note?: string;
+};
+
+// One recorded version of a firm's map; a withdrawn one stays on record.
+export type StoredMap = {
+  id: string;
+  version: number;
+  kind: string;
+  title: string;
+  sha256: string;
+  map: StatementMapJson;
+  recorded_at: string;
+  withdrawn_at: string | null;
+};
+
+export type FirmMaps = { firm_ref: string; maps: StoredMap[]; history: StoredMap[]; kinds: MapKindInfo[]; formats: MapFormats };
+
+export type CheckedLine = {
+  row: number;
+  posted: string;
+  narration: string;
+  reference: string;
+  debit: string;
+  credit: string;
+  balance: string;
+  currency: string;
+};
+
+// A map tried on a file, as a run would read it. fits false: said is why. Else refused is the first row the map
+// refuses, in the engine's words, or the lines it read (the first 50), with the balances.
+export type MapCheck = {
+  fits: boolean;
+  said?: string;
+  header_row?: number;
+  end_row?: number | null;
+  refused?: string;
+  count?: number;
+  balances_follow?: boolean;
+  breaks?: number;
+  lines?: CheckedLine[];
+  rows?: [number, number];
+  opening?: string;
+  closing?: string;
+  currency?: string;
+};
+
+export type MapRecordBody = { map: StatementMapJson; confirmed_by: string; note: string };
+
 export type ServiceInfo = { service: string; engine: string; see: string };
 
 export type NewCaseBody = { firm_ref: string; case_ref: string; tax_year: string; origin: "real" | "synthetic"; workflow: string };
@@ -600,6 +686,27 @@ export const api = {
       `/firms/${path(firm.trim())}/rule_confirmations/${path(rule.id)}/${path(rule.version)}/${path(rule.params_sha256)}`,
       { method: "DELETE" },
     ),
+  // The firm's maps in use, every version it recorded, the kinds a map can read and what a map may declare.
+  firmMaps: (firm: string, signal?: AbortSignal) => call<FirmMaps>(`/firms/${path(firm.trim())}/maps`, { signal }),
+  // The file's rows as a map reads them; the service keeps nothing.
+  previewMap: (firm: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return call<MapPreview>(`/firms/${path(firm.trim())}/maps/preview`, { method: "POST", body: form });
+  },
+  // A map tried on the file before a CA confirms it; the service keeps neither.
+  checkMap: (firm: string, file: File, map: StatementMapJson) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    form.append("map", JSON.stringify(map));
+    return call<MapCheck>(`/firms/${path(firm.trim())}/maps/check`, { method: "POST", body: form });
+  },
+  // A CA of the firm confirms the map: the service records it with its day, and the firm's uploads and runs read
+  // files in its layout from then on.
+  recordMap: (firm: string, body: MapRecordBody) =>
+    call<{ firm_ref: string; map: StoredMap }>(`/firms/${path(firm.trim())}/maps`, json("POST", body)),
+  // Withdraws the map's newest version; runs made before keep it.
+  withdrawMap: (firm: string, id: string) => call<FirmMaps>(`/firms/${path(firm.trim())}/maps/${path(id)}`, { method: "DELETE" }),
   // The evidence pack as the service builds it. The browser cannot read the response's filename header
   // (the service does not expose it to other origins), so the service's own naming is the fallback.
   exportPack: async (runId: string): Promise<{ blob: Blob; filename: string }> => {

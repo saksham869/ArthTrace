@@ -1,6 +1,6 @@
 "use client";
 
-import { FilePlus2, History, PanelLeftClose, PanelLeftOpen, ShieldCheck, Workflow as WorkflowIcon } from "lucide-react";
+import { FilePlus2, History, PanelLeftClose, PanelLeftOpen, ShieldCheck, TableProperties, Workflow as WorkflowIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -53,6 +53,10 @@ export default function Sidebar({ collapsed, onToggle }: { collapsed: boolean; o
         <Link href="/rules" aria-current={current("/rules") ? "page" : undefined} title="Rules and sign-offs">
           <ShieldCheck size={16} aria-hidden="true" />
           <span className="nav-text">Rules</span>
+        </Link>
+        <Link href="/maps" aria-current={current("/maps") ? "page" : undefined} title="Maps of bank layouts">
+          <TableProperties size={16} aria-hidden="true" />
+          <span className="nav-text">Maps</span>
         </Link>
       </nav>
       <div className="sidebar-foot nav">

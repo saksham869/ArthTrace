@@ -139,3 +139,11 @@ A bank statement or a dividend schedule in ArthTrace's template can be uploaded 
 ## Update 29
 
 A firm can read a bank's own download once a CA has mapped its layout (`POST /firms/{firm}/maps` in the service). The uploader then accepts the bank's file, as every file is checked as a run reads it, and a bank line's evidence shows its row with the cells under the bank's own titles, as printed (5,000.00, 2,05,000.00 Cr). A run's response lists the maps that read its files (`maps`). No screen changed: the screen where a CA builds a map from a refused upload comes next.
+
+## Update 30
+
+A CA builds a map on screen, from the file the uploader refused. In a ledger-against-the-bank case, a bank's CSV file or workbook that no reader knows is refused as before, now with "Teach ArthTrace this layout". The panel shows the file's rows as the engine reads them (`POST /firms/{firm}/maps/preview`). The CA clicks the row with the column titles, picks the column for each field, with the first values under each pick shown beside it, then the date format, the number style, the order of the lines and the row the table ends at, and names the map. Nothing is chosen for the CA, and the formats offered are the engine's own (`formats` in `GET /firms/{firm}/maps`).
+
+"Try the map" reads the file as a run would (`POST /firms/{firm}/maps/check`): each line's date, amounts and balance, the opening and closing balances, and whether every balance follows from the one before; or why the map does not fit; or the first row it refuses, naming the bank's column. Only a map that read the file can be confirmed, with the CA's reference and a tick that the lines were compared with the statement. The file is then sent again, and the case runs with the map. A change after a try asks for a new try.
+
+The Maps page (`/maps?firm=`) lists each map in use, part by part, with its hash and who confirmed it, every version the firm recorded, and Withdraw. `lib/maps.ts` builds the map and says what is still missing; the engine checks the rest. Not yet: a header row with an untitled column between titled ones cannot be mapped (the panel says so when such a row is chosen), and a bank's PDF statement cannot be mapped at all.

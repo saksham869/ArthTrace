@@ -3,6 +3,7 @@ files in that layout from then on, and every version is kept. The bank is Exampl
 test pack (testpack/bank_samples.py), as is every file here."""
 import json
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -139,3 +140,68 @@ def test_a_map_is_tried_on_a_file_before_a_ca_confirms_it_and_nothing_is_kept(cl
     wrong = check(bank_samples.EXAMPLE, dict(DRAFT, dates="D/M/Y"))
     assert wrong.status_code == 422 and "a map's dates are one of" in wrong.json()["detail"]
     assert client.get(f"/firms/{FIRM}/maps").json()["history"] == []  # trying a map records nothing
+
+
+def preview(client, name: str, blob: bytes, firm: str = FIRM):
+    return client.post(f"/firms/{firm}/maps/preview", files=[("file", (name, blob, "application/octet-stream"))])
+
+
+@pytest.mark.parametrize("name", ["example-bank.csv", "example-bank.xlsx"])
+def test_a_files_rows_are_shown_as_a_map_reads_them_to_write_a_map_from(client, name):
+    blob = bank_samples.EXAMPLE if name.endswith(".csv") else bank_samples.EXAMPLE_WORKBOOK
+    shown = preview(client, name, blob)
+    assert shown.status_code == 200, shown.text
+    body = shown.json()
+    assert (body["form"], body["sheet"]) == (("csv", "") if name.endswith(".csv") else ("xlsx", "Statement"))
+    assert (body["omitted"], body["gap_after"], body["max_preamble"]) == (0, None, 30)
+    assert body["total_rows"] == len(body["rows"])
+    numbers = [row["row"] for row in body["rows"]]
+    assert numbers[:6] == [1, 2, 3, 4, 5, 7]  # row 6 has no text, so it is not listed, and every row keeps its number
+    (header,) = [row for row in body["rows"] if row["cells"] == bank_samples.EXAMPLE_HEADER]
+    assert header["row"] == 7 and "cut" not in header
+    assert client.get(f"/firms/{FIRM}/maps").json()["history"] == []  # nothing is kept
+
+
+def test_a_long_file_shows_its_first_rows_and_its_last(client):
+    lines = "".join(f"2025-04-{1 + number % 28:02d},Line {number},{number}.00\n" for number in range(1, 150))
+    body = preview(client, "long.csv", ("Date,Narration,Amount,,,\n" + lines).encode()).json()
+    assert (body["total_rows"], body["omitted"], len(body["rows"]), body["gap_after"]) == (150, 70, 80, 60)
+    assert [row["row"] for row in body["rows"]][58:62] == [59, 60, 131, 132]
+    assert body["rows"][0]["cells"] == ["Date", "Narration", "Amount"]  # empty cells at a row's end are dropped
+    assert body["rows"][-1]["row"] == 150
+
+
+def test_a_cell_longer_than_the_preview_shows_marks_its_row_cut(client):
+    body = preview(client, "wide.csv", ("Date," + "x" * 1500 + "\n").encode()).json()
+    (row,) = body["rows"]
+    assert row["cut"] is True and len(row["cells"][1]) == 1000
+
+
+@pytest.mark.parametrize(
+    ("name", "blob", "said"),
+    [
+        ("ledger.pdf", ledger_samples.LEDGER, "ledger.pdf is a PDF; a map reads a CSV file or an Excel workbook"),
+        ("junk.csv", b"\xff\xfe\x00junk", "junk.csv: "),
+    ],
+)
+def test_a_file_a_map_cannot_read_is_refused_at_preview(client, name, blob, said):
+    refused = preview(client, name, blob)
+    assert refused.status_code == 422 and refused.json()["detail"].startswith(said), refused.json()
+
+
+def test_the_screens_learn_what_a_map_may_declare_and_which_workflows_read_maps(client):
+    listed = client.get(f"/firms/{FIRM}/maps").json()["formats"]
+    assert listed["format"] == "arthtrace.statement_map/v1" and listed["max_preamble"] == 30
+    assert listed["orders"] == ["oldest first", "newest first"]
+    assert "DD/MM/YYYY" in listed["dates"] and listed["numbers"] == ["1,23,456.78", "123,456.78", "123456.78"]
+    reads = {workflow["id"]: workflow["maps"] for workflow in client.get("/workflows").json()}
+    assert reads == {"itr3_fno": [], "fsi_dividends": [], "funds_ledger": [], "ledger_bank": ["bank.statement"]}
+
+
+def test_a_tried_map_gives_its_rows_and_the_opening_and_closing_balances(client):
+    files = [("file", ("example-bank.csv", bank_samples.EXAMPLE, "text/csv"))]
+    tried = client.post(f"/firms/{FIRM}/maps/check", files=files, data={"map": json.dumps(DRAFT)}).json()
+    first, last = tried["lines"][0], tried["lines"][-1]
+    opening = Decimal(first["balance"]) - Decimal(first["credit"]) + Decimal(first["debit"])
+    assert (tried["rows"], tried["currency"], tried["count"]) == ([8, 31], "INR", len(tried["lines"]))
+    assert (Decimal(tried["opening"]), tried["closing"]) == (opening, last["balance"])

@@ -215,6 +215,14 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .table td.label .mono { overflow-wrap: anywhere; }
 .table td.wrap-anywhere { overflow-wrap: anywhere; }
 .table td.actions { text-align: right; white-space: nowrap; }
+.table th.sticky-start, .table td.sticky-start { position: sticky; left: 0; z-index: 2; background: var(--surface); }
+.table th.sticky-start { z-index: 3; }
+.table tbody tr.pick:hover td.sticky-start { background: var(--surface-2); }
+.table tbody tr[aria-selected="true"] td.sticky-start { background: var(--accent-weak); }
+@media (hover: hover) {
+  .table tbody tr .reveal { opacity: 0; transition: opacity var(--ease); }
+  .table tbody tr:hover .reveal, .table tbody tr:focus-within .reveal { opacity: 1; }
+}
 
 /* Stepper. */
 .stepper { list-style: none; margin: 0 0 20px; padding: 0; display: flex; gap: 4px; flex-wrap: wrap; }

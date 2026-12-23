@@ -64,7 +64,7 @@ from pydantic import BaseModel, Field
 
 from arth_engine import registry
 from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, ConsentMissing, DuplicateDocument, UnknownLayout
-from arth_engine.kernel import balance, pdf
+from arth_engine.kernel import balance, pdf, templates
 from arth_engine.kernel import maps as statement_maps
 from arth_engine.kernel.ids import document_id
 from arth_engine.model import set_aside
@@ -177,6 +177,24 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+PREVIEW_HEAD = statement_maps.MAX_PREAMBLE + 30  # every row a header may be in, and the first lines under it
+PREVIEW_TAIL = 20  # the last rows, where a statement's summary usually starts
+PREVIEW_CELLS = 100  # cells shown of a row: a map's header has at most 100 columns
+PREVIEW_TEXT = 1000  # characters shown of a cell: a column title has at most 200
+
+
+def _preview_row(number: int, cells: tuple[str, ...]) -> dict:
+    """A row as the preview shows it: empty cells at its end dropped, as a map compares a header row, and
+    "cut" when a cell, or the row, is longer than the preview shows, so it cannot be a header."""
+    kept = list(cells)
+    while kept and not kept[-1].strip():
+        kept.pop()
+    row: dict = {"row": number, "cells": [cell[:PREVIEW_TEXT] for cell in kept[:PREVIEW_CELLS]]}
+    if len(kept) > PREVIEW_CELLS or any(len(cell) > PREVIEW_TEXT for cell in kept):
+        row["cut"] = True
+    return row
+
+
 def create_app(root: Path | None = None) -> FastAPI:
     store = Store(root or data_dir())
     app = FastAPI(title="ArthTrace service", version="0.1.0")
@@ -257,7 +275,15 @@ def create_app(root: Path | None = None) -> FastAPI:
 
     def firm_map_list(firm: str) -> dict:
         kinds = [{key: value for key, value in kind.items() if key != "spec"} for kind in map_kinds().values()]
-        return {"firm_ref": firm, "maps": store.active_maps(firm), "history": store.maps(firm), "kinds": kinds}
+        formats = {  # what a map may declare, as the engine reads it: the screens offer these and nothing else
+            "format": statement_maps.FORMAT,
+            "dates": list(statement_maps.DATE_FORMATS),
+            "numbers": list(statement_maps.NUMBER_STYLES),
+            "orders": list(statement_maps.ORDERS),
+            "max_preamble": statement_maps.MAX_PREAMBLE,
+        }
+        listed = {"maps": store.active_maps(firm), "history": store.maps(firm)}
+        return {"firm_ref": firm, **listed, "kinds": kinds, "formats": formats}
 
     def execute(case_id: str) -> dict:
         case = store.load_case(case_id)
@@ -760,6 +786,7 @@ def create_app(root: Path | None = None) -> FastAPI:
                 "reads": pack.reads,
                 "inputs": list(pack.inputs),
                 "references": [reader.kind for reader in pack.references],
+                "maps": [spec.kind for spec in pack.maps],  # the kinds of file a CA can map for this workflow
                 "ca_inputs": [
                     {"name": spec.name, "pattern": spec.pattern, "label": spec.label, "help": spec.help, "unit": spec.unit}
                     for spec in pack.ca_inputs
@@ -1152,7 +1179,39 @@ def create_app(root: Path | None = None) -> FastAPI:
              "currency": line.balance.currency}
             for line in lines[:50]
         ]  # fmt: skip
-        return dict(found, count=len(lines), balances_follow=not breaks, breaks=len(breaks), lines=shown)
+        checked = dict(found, count=len(lines), balances_follow=not breaks, breaks=len(breaks), lines=shown)
+        if lines:  # as arth map check says them: the balance before the oldest line, and after the newest
+            first, last = lines[0], lines[-1]
+            opening = first.balance.amount - first.credit.amount + first.debit.amount
+            numbers = [number for number, _ in table.rows]
+            checked.update(rows=[min(numbers), max(numbers)], opening=str(opening), closing=str(last.balance.amount),
+                           currency=last.balance.currency)  # fmt: skip
+        return checked
+
+    @app.post("/firms/{firm_ref}/maps/preview")
+    async def preview_map(firm_ref: str, file: UploadFile = File(...)) -> dict:
+        """A CSV file's or a workbook's rows as a map reads them, to write a map from: the rows a header may be
+        in and the first lines under it, then the last rows, where a statement's summary usually starts. A row
+        with no text is not listed, and every row keeps its number. Nothing is kept."""
+        firm_of(firm_ref)
+        name, blob = file.filename or "the file", await file.read()
+        if pdf.is_pdf(blob):
+            raise HTTPException(422, f"{name} is a PDF; a map reads a CSV file or an Excel workbook, not a PDF")
+        try:
+            found = templates.grid(blob)
+        except templates.Unreadable as exc:
+            raise HTTPException(422, f"{name}: {exc}") from exc
+        rows = found.rows
+        shown = rows if len(rows) <= PREVIEW_HEAD + PREVIEW_TAIL else rows[:PREVIEW_HEAD] + rows[-PREVIEW_TAIL:]
+        return {
+            "form": found.form,
+            "sheet": found.sheet,
+            "total_rows": len(rows),
+            "omitted": len(rows) - len(shown),  # the rows between the first and the last ones shown
+            "gap_after": shown[PREVIEW_HEAD - 1][0] if len(shown) < len(rows) else None,  # the row before them
+            "max_preamble": statement_maps.MAX_PREAMBLE,
+            "rows": [_preview_row(number, cells) for number, cells in shown],
+        }
 
     return app
 

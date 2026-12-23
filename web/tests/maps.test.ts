@@ -1,0 +1,315 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api, type MapPreview, type StoredMap } from "@/lib/api";
+import {
+  BANK_KIND,
+  buildMap,
+  canTeach,
+  columnName,
+  describeMap,
+  emptyDraft,
+  firstText,
+  headerProblem,
+  idOf,
+  mapIdFrom,
+  markersUnder,
+  newestVersion,
+  nextVersion,
+  samplesUnder,
+  stillNeeded,
+  titleKey,
+  titlesOf,
+  versionState,
+  type MapDraft,
+} from "@/lib/maps";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+const FORMAT = "arthtrace.statement_map/v1";
+const HEADER = ["Txn Date", "Value Date", "Description", "Ref No./Cheque No.", "Debit", "Credit", "Balance"];
+
+// Made-up rows in the layout of Example Bank, a bank invented for the test pack (testpack/bank_samples.py).
+const preview: MapPreview = {
+  form: "csv",
+  sheet: "",
+  total_rows: 9,
+  omitted: 0,
+  gap_after: null,
+  max_preamble: 30,
+  rows: [
+    { row: 1, cells: ["Example Bank (made up)"] },
+    { row: 2, cells: ["Account holder", "Sample Client (made up)"] },
+    { row: 4, cells: [...HEADER] },
+    { row: 5, cells: ["01/04/2025", "01/04/2025", "Opening credit", "", "", "5,000.00", "2,05,000.00 Cr"] },
+    { row: 6, cells: ["03/04/2025", "03/04/2025", "Card purchase", "", "2,350.40", "", "2,02,649.60 Cr"] },
+    { row: 7, cells: [...HEADER] },
+    { row: 8, cells: ["05/04/2025", "05/04/2025", "NEFT in", "N123", "", "1,000.00", "2,03,649.60 Cr"] },
+    { row: 10, cells: ["Statement Summary"] },
+    { row: 11, cells: ["Closing balance", "", "", "", "", "", "2,03,649.60 Cr"] },
+  ],
+};
+
+function filled(changes: Partial<MapDraft> = {}): MapDraft {
+  return {
+    ...emptyDraft(),
+    headerRow: 4,
+    columns: { date: "Txn Date", value_date: "Value Date", narration: "Description", reference: "", debit: "Debit", credit: "Credit", balance: "Balance" },
+    dates: "DD/MM/YYYY",
+    numbers: "1,23,456.78",
+    order: "oldest first",
+    end: "Statement Summary",
+    marks: true,
+    title: "Example Bank (made up): savings account download",
+    ...changes,
+  };
+}
+
+function stored(id: string, version: number, withdrawn = false): StoredMap {
+  const map = buildMap(filled({ id }), HEADER, version, FORMAT);
+  return { id, version, kind: BANK_KIND, title: map.title, sha256: "0".repeat(64), map, recorded_at: "2026-12-23T00:00:00+00:00", withdrawn_at: withdrawn ? "2026-12-24T00:00:00+00:00" : null };
+}
+
+describe("a header row as a map compares it", () => {
+  it("trims each title and drops the empty cells at the row's end", () => {
+    expect(titlesOf([" Txn Date ", "Debit", "", "  "])).toEqual(["Txn Date", "Debit"]);
+    expect(titleKey("Txn  Date")).toBe(titleKey("txndate"));
+  });
+
+  it("names a column as a person finds it", () => {
+    expect([0, 25, 26, 701, 702].map((index) => columnName(index, "xlsx"))).toEqual(["A", "Z", "AA", "ZZ", "AAA"]);
+    expect(columnName(0, "csv")).toBe("1");
+  });
+
+  it("accepts a row of distinct titles near the top", () => {
+    expect(headerProblem(preview, 2)).toBe("");
+  });
+
+  it("says why a row cannot be the header", () => {
+    const rows = (cells: string[], extra = {}): MapPreview => ({ ...preview, rows: [{ row: 3, cells, ...extra }] });
+    expect(headerProblem(rows(["Date", "", "Amount"]), 0)).toBe("Column 2 of row 3 has no title, and a map needs a title on every column up to the last.");
+    expect(headerProblem({ ...rows(["Date", "", "Amount"]), form: "xlsx" }, 0)).toContain("Column B of row 3");
+    expect(headerProblem(rows(["Amount", "Date", "amount "]), 0)).toBe("Row 3 has two columns titled Amount, which a map cannot tell apart.");
+    expect(headerProblem(rows(["Date", "x".repeat(201)]), 0)).toBe("A title in row 3 is longer than 200 characters.");
+    expect(headerProblem(rows(["Date", "x"], { cut: true }), 0)).toBe("Row 3 has a cell longer than a column title can be.");
+    expect(headerProblem({ ...preview, max_preamble: 2 }, 2)).toBe("Row 4 is not among the file's first 2 rows with text, where a map looks for its header.");
+    expect(headerProblem(preview, 99)).toBe("That row is not in the preview.");
+  });
+});
+
+describe("a map id", () => {
+  it("is made from the title in lower-case letters and digits joined by dashes", () => {
+    expect(mapIdFrom("Example Bank (made up): savings account download")).toBe("example-bank-made-up-savings-account-download");
+    expect(mapIdFrom("Société Générale – Compte")).toBe("societe-generale-compte");
+    expect(mapIdFrom("  --Sample Bank 2026")).toBe("sample-bank-2026");
+    expect(mapIdFrom("")).toBe("");
+  });
+
+  it("stays within the engine's 63 characters and never ends in a dash", () => {
+    const id = mapIdFrom(`${"a".repeat(62)} b`);
+    expect(id.length).toBeLessThanOrEqual(63);
+    expect(id.endsWith("-")).toBe(false);
+  });
+
+  it("can be written by the CA instead", () => {
+    expect(idOf(filled({ id: " example-savings " }))).toBe("example-savings");
+    expect(idOf(filled())).toBe("example-bank-made-up-savings-account-download");
+  });
+});
+
+describe("what the form still needs", () => {
+  it("asks for the header row first, then each part", () => {
+    expect(stillNeeded(emptyDraft())).toEqual(["the header row"]);
+    expect(stillNeeded({ ...emptyDraft(), headerRow: 4 })).toEqual([
+      "a column for Date",
+      "a column for Narration",
+      "a column for Balance",
+      "a column for Debit",
+      "a column for Credit",
+      "the date format",
+      "the number style",
+      "the order of the lines",
+      "a title for the map",
+    ]);
+  });
+
+  it("needs nothing more once each part is given, and value date and reference are optional", () => {
+    expect(stillNeeded(filled())).toEqual([]);
+    expect(stillNeeded(filled({ columns: { date: "Txn Date", narration: "Description", debit: "Debit", credit: "Credit", balance: "Balance" } }))).toEqual([]);
+  });
+
+  it("refuses one column chosen for two fields", () => {
+    const twice = filled({ columns: { date: "Txn Date", value_date: "Txn Date", narration: "Description", debit: "Debit", credit: "Credit", balance: "Balance" } });
+    expect(stillNeeded(twice)).toEqual(["one field for Txn Date: it is chosen for two"]);
+  });
+
+  it("asks which markers mean debit and credit for a side column", () => {
+    const one = filled({ amounts: "one", columns: { date: "Txn Date", narration: "Description", amount: "Debit", side: "Credit", balance: "Balance" } });
+    expect(stillNeeded(one)).toEqual(["which markers mean debit and which credit"]);
+    expect(stillNeeded({ ...one, sides: { DR: "debit", CR: "" } })).toEqual(["which markers mean debit and which credit"]);
+    expect(stillNeeded({ ...one, sides: { DR: "debit", CR: "credit" } })).toEqual([]);
+  });
+
+  it("checks the map id and the currency as the engine does", () => {
+    expect(stillNeeded(filled({ id: "Example Bank" }))).toEqual(["a map id of lower-case letters, digits, dots, dashes and underscores"]);
+    expect(stillNeeded(filled({ currency: "rupees" }))).toEqual(["the account's three-letter currency"]);
+    expect(stillNeeded(filled({ currency: "usd" }))).toEqual([]);
+  });
+});
+
+describe("the map the form builds", () => {
+  it("names only the fields given a column, with the end text and the Cr and Dr marks", () => {
+    expect(buildMap(filled(), HEADER, 1, FORMAT)).toEqual({
+      format: FORMAT,
+      id: "example-bank-made-up-savings-account-download",
+      version: 1,
+      kind: "bank.statement",
+      title: "Example Bank (made up): savings account download",
+      currency: "INR",
+      header: HEADER,
+      columns: { date: "Txn Date", value_date: "Value Date", narration: "Description", debit: "Debit", credit: "Credit", balance: "Balance" },
+      dates: "DD/MM/YYYY",
+      numbers: "1,23,456.78",
+      order: "oldest first",
+      end: ["Statement Summary"],
+      balance_marks: { Cr: "plus", Dr: "minus" },
+    });
+  });
+
+  it("leaves out the end and the marks when the file has none", () => {
+    const map = buildMap(filled({ end: "  ", marks: false }), HEADER, 2, FORMAT);
+    expect(map.version).toBe(2);
+    expect("end" in map || "balance_marks" in map || "sides" in map).toBe(false);
+  });
+
+  it("sends an amount and a side column with the markers the CA set, and no debit or credit column", () => {
+    const one = filled({
+      amounts: "one",
+      columns: { date: "Txn Date", narration: "Description", debit: "Debit", credit: "Credit", amount: "Debit", side: "Credit", balance: "Balance" },
+      sides: { DR: "debit", CR: "credit", REV: "" },
+    });
+    const map = buildMap(one, HEADER, 1, FORMAT);
+    expect(map.columns).toEqual({ date: "Txn Date", narration: "Description", balance: "Balance", amount: "Debit", side: "Credit" });
+    expect(map.sides).toEqual({ DR: "debit", CR: "credit" });
+  });
+});
+
+describe("values under a column", () => {
+  it("are the first lines' values, passing over a repeated header and stopping at the end text", () => {
+    expect(samplesUnder(preview, 2, 4)).toEqual(["2,350.40"]);
+    expect(samplesUnder(preview, 2, 6, "", 5)).toEqual(["2,05,000.00 Cr", "2,02,649.60 Cr", "2,03,649.60 Cr", "2,03,649.60 Cr"]);
+    expect(samplesUnder(preview, 2, 6, "statement summary", 5)).toEqual(["2,05,000.00 Cr", "2,02,649.60 Cr", "2,03,649.60 Cr"]);
+    expect(samplesUnder(preview, 2, -1)).toEqual([]);
+  });
+
+  it("give a side column's markers once each, with capitals aside, and say when there are too many", () => {
+    const sided = (values: string[]): MapPreview => ({
+      ...preview,
+      rows: [{ row: 1, cells: ["Date", "Amount", "Type"] }, ...values.map((value, at) => ({ row: at + 2, cells: ["01/04/2025", "1.00", value] }))],
+    });
+    expect(markersUnder(sided(["DR", "CR", "dr", " Cr ", ""]), 0, 2)).toEqual({ markers: ["DR", "CR"], more: false });
+    expect(markersUnder(sided(["A", "B", "C", "D", "E", "F", "G"]), 0, 2)).toEqual({ markers: ["A", "B", "C", "D", "E", "F"], more: true });
+  });
+
+  it("start a row with its first text, for the end of the table", () => {
+    expect(firstText({ row: 10, cells: ["", " Statement Summary ", "x"] })).toBe("Statement Summary");
+    expect(firstText({ row: 10, cells: [] })).toBe("");
+  });
+});
+
+describe("versions", () => {
+  it("are one more than the newest recorded, a withdrawn one included", () => {
+    const history = [stored("example-savings", 1), stored("other", 1), stored("example-savings", 2, true)];
+    expect(nextVersion(history, "example-savings")).toBe(3);
+    expect(newestVersion(history, "example-savings")?.version).toBe(2);
+    expect(nextVersion(history, "new-bank")).toBe(1);
+    expect(newestVersion(history, "new-bank")).toBeUndefined();
+  });
+});
+
+describe("when a refused upload can be mapped", () => {
+  const recon = { maps: ["bank.statement"] };
+  const unknown = "bank.csv is not a file ArthTrace reads for this case yet (a funds ledger and a bank statement), so nothing was added.";
+
+  it("offers it for a CSV file or a workbook no reader knows, in a workflow that reads maps", () => {
+    expect(canTeach(recon, "bank.csv", 422, unknown)).toBe(true);
+    expect(canTeach(recon, "Bank.XLSX", 422, unknown)).toBe(true);
+  });
+
+  it("does not for a PDF, another refusal, or a workflow that reads no maps", () => {
+    expect(canTeach(recon, "bank.pdf", 422, unknown)).toBe(false);
+    expect(canTeach(recon, "bank.csv", 409, "bank.csv is already in this case")).toBe(false);
+    expect(canTeach(recon, "bank.csv", 422, "bank.csv is a bank.statement file, which this workflow does not read")).toBe(false);
+    expect(canTeach({ maps: [] }, "bank.csv", 422, unknown)).toBe(false);
+    expect(canTeach({}, "bank.csv", 422, unknown)).toBe(false);
+  });
+});
+
+describe("the map calls", () => {
+  function capture() {
+    const seen: { url: string; init?: RequestInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        seen.push({ url, init });
+        return new Response(JSON.stringify({ fits: true }), { status: 200 });
+      }),
+    );
+    return seen;
+  }
+
+  it("send the file, and the map as JSON, to the firm's address", async () => {
+    const seen = capture();
+    const file = new File(["Txn Date,Debit\n"], "example-bank.csv", { type: "text/csv" });
+    const map = buildMap(filled(), HEADER, 1, FORMAT);
+    await api.checkMap(" FIRM DEMO ", file, map);
+    await api.previewMap("FIRM-DEMO", file);
+    expect(seen[0].url).toMatch(/\/firms\/FIRM%20DEMO\/maps\/check$/);
+    const body = seen[0].init?.body as FormData;
+    expect(JSON.parse(body.get("map") as string)).toEqual(map);
+    expect((body.get("file") as File).name).toBe("example-bank.csv");
+    expect(seen[1].url).toMatch(/\/firms\/FIRM-DEMO\/maps\/preview$/);
+    expect(seen[1].init?.method).toBe("POST");
+  });
+
+  it("record a map as JSON and withdraw one by its id", async () => {
+    const seen = capture();
+    const map = buildMap(filled(), HEADER, 1, FORMAT);
+    await api.recordMap("FIRM-DEMO", { map, confirmed_by: "CA-01", note: "" });
+    await api.withdrawMap("FIRM-DEMO", "example-bank.savings");
+    expect(seen[0].init?.method).toBe("POST");
+    expect(JSON.parse(seen[0].init?.body as string)).toEqual({ map, confirmed_by: "CA-01", note: "" });
+    expect(seen[1].url).toMatch(/\/firms\/FIRM-DEMO\/maps\/example-bank\.savings$/);
+    expect(seen[1].init?.method).toBe("DELETE");
+  });
+});
+
+describe("a firm's recorded maps", () => {
+  it("say which version is read, which was replaced and which withdrawn", () => {
+    const history = [stored("example-savings", 1), stored("example-savings", 2), stored("other", 1, true)];
+    expect(versionState(history, history[0])).toEqual({ state: "replaced", by: 2 });
+    expect(versionState(history, history[1])).toEqual({ state: "in use" });
+    expect(versionState(history, history[2])).toEqual({ state: "withdrawn", at: "2026-12-24T00:00:00+00:00" });
+  });
+
+  it("describe a map part by part in plain words", () => {
+    expect(describeMap(buildMap(filled(), HEADER, 1, FORMAT))).toEqual([
+      ["Date", "Txn Date"],
+      ["Narration", "Description"],
+      ["Balance", "Balance"],
+      ["Value date", "Value Date"],
+      ["Debit", "Debit"],
+      ["Credit", "Credit"],
+      ["Dates", "DD/MM/YYYY"],
+      ["Numbers", "1,23,456.78"],
+      ["Order", "oldest first"],
+      ["Table ends at", "a row starting Statement Summary"],
+      ["Balance marks", "Cr plus, Dr minus"],
+      ["Currency", "INR"],
+      ["Header", HEADER.join(" · ")],
+    ]);
+    const plain = describeMap(buildMap(filled({ end: "", marks: false }), HEADER, 1, FORMAT));
+    expect(plain.find(([part]) => part === "Table ends at")?.[1]).toBe("the file's end");
+    expect(plain.some(([part]) => part === "Balance marks")).toBe(false);
+  });
+});

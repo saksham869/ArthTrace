@@ -17,4 +17,5 @@ echo "  Dividends: choose Schedule FSI; upload testpack/out/pdf/statement.pdf (o
 echo "  and the rate file testpack/out/fsi/sbi-tt-rates.csv; for the foreign tax credit, give 31.2 and 25 on the run page"
 echo "  Funds ledger: choose Funds ledger; upload testpack/out/ledger/ledger.pdf (ledger-broken.pdf in a second case breaks)"
 echo "  Ledger against the bank: upload testpack/out/bank/ledger.pdf and bank.csv (bank-problems.csv in a second case)"
+echo "  A bank's own download: upload testpack/out/bank-mapped/ledger.pdf and example-bank.csv, then Teach ArthTrace this layout"
 npm start

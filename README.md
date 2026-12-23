@@ -171,7 +171,7 @@ python3 testpack/bank_samples.py
 cd engine && uv run arth run ../testpack/out/bank-mapped --pack ledger_bank --out ../runs/recon-mapped
 ```
 
-`testpack/out/bank-mapped` holds the sample ledger, the download of Example Bank (a bank made up for the test pack, layout and all) and its map. The run pairs it exactly as the template's statement pairs, and the working paper's Sources tab names the map. In the service, a CA records a map for the firm once (`POST /firms/{firm}/maps`), and the firm's uploads and runs read files in that layout from then on.
+`testpack/out/bank-mapped` holds the sample ledger, the download of Example Bank (a bank made up for the test pack, layout and all) and its map. The run pairs it exactly as the template's statement pairs, and the working paper's Sources tab names the map. In the service, a CA records a map for the firm once (`POST /firms/{firm}/maps`), and the firm's uploads and runs read files in that layout from then on. On screen, the map is made from the file a case refused: the uploader offers "Teach ArthTrace this layout", which shows the file's rows, asks for the header row, each column and each format, tries the map on the file as a run would, and records it once a CA confirms. The Maps page lists the firm's maps and every version.
 
 ## Your own files
 
