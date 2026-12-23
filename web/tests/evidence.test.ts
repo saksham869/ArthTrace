@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classify, level } from "@/lib/evidence";
+import { classify, dividendLines, level, OWN_ROW } from "@/lib/evidence";
 
 const value = { id: "r~x", field: "x", label: "x", amount: "1.00" };
 const rule = { id: "R", version: "0.1.0", params_sha256: "", ca_confirmed: false };
@@ -30,5 +30,25 @@ describe("evidence shapes", () => {
     expect(level("credit")).toBe("figure");
     expect(level("tax")).toBe("record");
     expect(level("unknown")).toBe("unknown");
+  });
+});
+
+describe("a dividend's lines in its file", () => {
+  const dividend = { file: "activity.csv", page: null, row: 7, cells: { Type: "Dividend", Amount: "40.00" } };
+  const tax = { file: "activity.csv", page: null, row: 8, cells: { Type: "Withholding Tax", Amount: "-10.00" } };
+
+  it("shows the row that gave the tax after the dividend's, where the tax is on a row of its own", () => {
+    const lines = dividendLines({ source: dividend, tax_source: tax }, "The dividend and its tax as the statement has them");
+    expect(lines.map((line) => [line.title, line.source.row])).toEqual([
+      ["The dividend as the statement has it", 7],
+      ["The tax withheld on it, on a row of its own", 8],
+    ]);
+    expect(OWN_ROW).toContain("pay date, ISIN and currency");
+  });
+
+  it("shows the dividend's row alone where the statement prints the tax beside it", () => {
+    expect(dividendLines({ source: dividend }, "The dividend and its tax as the statement has them")).toEqual([
+      { title: "The dividend and its tax as the statement has them", source: dividend },
+    ]);
   });
 });

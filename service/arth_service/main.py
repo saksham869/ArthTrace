@@ -622,6 +622,14 @@ def create_app(root: Path | None = None) -> FastAPI:
             "cells": row["cells"],
         }
 
+    def dividend_rows(run_id: str, dividend: dict) -> dict:
+        """A dividend's record and its row in the statement, and, where the statement lists the tax on a row of its
+        own, the row that gave its tax: the one of the same pay date, ISIN and currency."""
+        rows = {"record": dividend, "source": source_of(run_id, dividend["raw_row_id"])}
+        if dividend.get("tax_raw_row_id"):
+            rows["tax_source"] = source_of(run_id, dividend["tax_raw_row_id"])
+        return rows
+
     def trade_evidence(run_id: str, trade_ids: set[str]) -> list[dict]:
         trades = {trade["id"]: trade for trade in store.read_output(run_id, "trades.jsonl")}
         return [
@@ -676,7 +684,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             "rule": rules["FX-SBI-TT"],
             "awaiting_ca_confirmation": not rules["FX-SBI-TT"].get("ca_confirmed"),
             "conversion": conversion,
-            "dividend": {"record": dividend, "source": source_of(run_id, dividend["raw_row_id"])},
+            "dividend": dividend_rows(run_id, dividend),
             "rate": {"file": rate_names.get(rate["source"]["document_sha256"], ""), "row": rate["source"]["row"],
                      "date": rate["on"], "value": rate["value"]},
         }  # fmt: skip
@@ -723,7 +731,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             "rule": rules["FTC"],
             "awaiting_ca_confirmation": not rules["FTC"].get("ca_confirmed"),
             "conversion": conversion,
-            "dividend": {"record": dividend, "source": source_of(run_id, dividend["raw_row_id"])},
+            "dividend": dividend_rows(run_id, dividend),
             "rate": {"file": rate_names.get(rate["source"]["document_sha256"], ""), "row": rate["source"]["row"],
                      "date": rate["on"], "value": rate["value"]},
             "treaty": {key: line[key] for key in ("treaty_rate", "allowed", "creditable", "creditable_rupees")},

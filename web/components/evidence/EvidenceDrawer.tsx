@@ -120,6 +120,7 @@ export default function EvidenceDrawer({ start, onClose }: { start: { id: string
     >
       {current.level === "source" ? (
         <>
+          {current.note && <p className="small muted">{current.note}</p>}
           {current.lines.map((line) => (
             <SourceLine key={`${line.source.file}-${line.source.page}-${line.source.row}`} title={line.title} source={line.source} />
           ))}

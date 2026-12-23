@@ -2,6 +2,7 @@
 // the drawer shows each one with the view made for it; anything else shows as not understood, not guessed.
 import type {
   ConversionEvidence,
+  Source,
   CreditEvidence,
   DividendsEvidence,
   FigureEvidence,
@@ -48,4 +49,16 @@ export function level(kind: Evidence["kind"]): "figure" | "record" | "unknown" {
   if (kind === "figure" || kind === "dividends" || kind === "credit" || kind === "ledger" || kind === "recon") return "figure";
   if (kind === "unknown") return "unknown";
   return "record";
+}
+
+// A dividend's lines in its file, as the source panel shows them. Where the statement lists the tax on a row of
+// its own, the row that gave the tax follows the dividend's, with how the two were paired.
+export const OWN_ROW = "The statement lists the tax on a row of its own, paired with the dividend by its pay date, ISIN and currency.";
+
+export function dividendLines(dividend: { source: Source; tax_source?: Source }, title: string): { title: string; source: Source }[] {
+  if (!dividend.tax_source) return [{ title, source: dividend.source }];
+  return [
+    { title: "The dividend as the statement has it", source: dividend.source },
+    { title: "The tax withheld on it, on a row of its own", source: dividend.tax_source },
+  ];
 }

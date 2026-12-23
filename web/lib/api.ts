@@ -237,7 +237,8 @@ export type ConversionEvidence = {
   rule: Rule;
   awaiting_ca_confirmation: boolean;
   conversion: Conversion;
-  dividend: { record: Record<string, unknown>; source: Source };
+  // tax_source: the row that gave the tax, where the statement lists the tax on a row of its own
+  dividend: { record: Record<string, unknown>; source: Source; tax_source?: Source };
   rate: { file: string; row: number; date: string; value: string };
 };
 

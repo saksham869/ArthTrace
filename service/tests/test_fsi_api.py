@@ -192,7 +192,7 @@ def test_a_locked_or_scanned_pdf_is_refused_at_upload_with_the_reason(client, mo
     case_id = client.post("/cases", json=CASE).json()["id"]
     for name, blob, reason in (
         ("locked.pdf", pdf_samples.LOCKED, "password-protected"),
-        ("scan.pdf", pdf_samples.SCANNED, "a PDF of pictures with no text, and ArthTrace cannot read it on this computer"),
+        ("scan.pdf", pdf_samples.SCANNED, "a PDF of pictures with no text, and ArthTrace cannot read it on this"),
     ):
         refused = client.post(f"/cases/{case_id}/documents", files=[("files", (name, blob, "application/pdf"))])
         assert refused.status_code == 422 and reason in refused.json()["detail"]
@@ -261,3 +261,30 @@ def test_rejecting_a_duplicate_counts_both_copies_in_the_next_run(client):
     listed = client.get(f"/runs/{after['id']}/exceptions").json()["exceptions"]
     rejected = next(item for item in listed if item["id"] == september["id"])
     assert (rejected["status"], rejected["set_aside"]) == ("rejected", [])
+
+
+def test_a_tax_on_a_row_of_its_own_is_traced_to_that_row(client):
+    """The proof behind a tax the statement lists on a row of its own: the dividend's row, and the tax's."""
+    draft = {key: value for key, value in fsi_samples.ACTIVITY_MAP.items() if not key.startswith("confirmed")}
+    assert client.post("/firms/FIRM-DEMO/maps", json={"map": draft, "confirmed_by": "CA-01"}).status_code == 200
+    case_id = client.post("/cases", json=CASE).json()["id"]
+    assert client.post(f"/cases/{case_id}/consent", json=fsi_samples.CONSENT).status_code == 200
+    files = [("files", (fsi_samples.ACTIVITY_FILE, fsi_samples.ACTIVITY, "text/csv"))]
+    assert client.post(f"/cases/{case_id}/documents", files=files).status_code == 200
+    assert put_rates(client, case_id).status_code == 200
+    assert client.put(f"/cases/{case_id}/ca_inputs", json={"ca_inputs": fsi_samples.CA_INPUTS}).status_code == 200
+    run = client.post(f"/cases/{case_id}/runs").json()
+    us = next(figure for figure in run["figures"] if figure["field"] == "dividends.country.US")
+    listed = client.get(f"/values/{us['id']}/evidence").json()
+    rows = client.get(f"/values/{listed['next'][0]}/evidence").json()["dividend"]  # September's, the first paid
+    dividend, tax = rows["source"], rows["tax_source"]  # the tax: the row under it, of the same date, ISIN and currency
+    assert (dividend["file"], dividend["page"], dividend["row"]) == (fsi_samples.ACTIVITY_FILE, None, 7)
+    assert (tax["file"], tax["row"], tax["cells"]["Type"], tax["cells"]["Amount"]) == (
+        fsi_samples.ACTIVITY_FILE, 8, "Withholding Tax", "-10.00"
+    )
+    credit = client.get(f"/values/{run['id']}~foreign_tax.country.US/evidence").json()
+    withheld = client.get(f"/values/{credit['next'][1]}/evidence").json()  # November's tax
+    assert (withheld["dividend"]["source"]["row"], withheld["dividend"]["tax_source"]["row"]) == (10, 11)
+    gb = next(figure for figure in run["figures"] if figure["field"] == "dividends.country.GB")
+    march = client.get(f"/values/{client.get(f'/values/{gb['id']}/evidence').json()['next'][0]}/evidence").json()
+    assert "tax_source" not in march["dividend"]  # no tax row: none was withheld

@@ -20,6 +20,7 @@ import type {
 } from "@/lib/api";
 import { formatDate, formatInr, isNegative, isPositive, plainNumber, plural, roundDecimal, WAITING } from "@/lib/format";
 import { Amount, AwaitingBadge, Badge, Notice } from "../common/ui";
+import { dividendLines, OWN_ROW } from "@/lib/evidence";
 import { confirmedText } from "@/lib/rules";
 import { placeText } from "./Source";
 
@@ -261,8 +262,16 @@ export function DividendsView({ body, open }: { body: DividendsEvidence; open: O
   );
 }
 
-function sourceOf(body: ConversionEvidence, title: string) {
-  return { title, source: body.dividend.source };
+// The source panel for a dividend's conversion or tax: its row and, where the tax is on a row of its own, that row.
+function dividendSource(body: ConversionEvidence, title: string) {
+  const { source, tax_source } = body.dividend;
+  return {
+    level: "source" as const,
+    label: `${source.file}, ${placeText(source)}${tax_source ? ` and ${placeText(tax_source)}` : ""}`,
+    lines: dividendLines(body.dividend, title),
+    rate: body.rate,
+    note: tax_source ? OWN_ROW : undefined,
+  };
 }
 
 export function ConversionView({ body, open }: { body: ConversionEvidence; open: Open }) {
@@ -290,16 +299,9 @@ export function ConversionView({ body, open }: { body: ConversionEvidence; open:
         <button
           type="button"
           className="btn"
-          onClick={() =>
-            open({
-              level: "source",
-              label: `${body.dividend.source.file}, ${placeText(body.dividend.source)}`,
-              lines: [sourceOf(body, "The dividend as the statement has it")],
-              rate: body.rate,
-            })
-          }
+          onClick={() => open(dividendSource(body, "The dividend as the statement has it"))}
         >
-          Source line and rate row
+          {body.dividend.tax_source ? "Source lines and rate row" : "Source line and rate row"}
         </button>
       </div>
     </>
@@ -387,6 +389,12 @@ export function TaxView({ body, open }: { body: TaxEvidence; open: Open }) {
           {treaty.creditable} = {treaty.creditable_rupees} in rupees
         </div>
       )}
+      {body.dividend.tax_source && (
+        <p className="small muted">
+          Read from {placeText(body.dividend.tax_source)} of {body.dividend.tax_source.file || "the statement"}, a row of its own, paired with the dividend by
+          its pay date, ISIN and currency.
+        </p>
+      )}
       <dl className="meta-grid">
         <div>
           <dt>Specified date</dt>
@@ -402,16 +410,9 @@ export function TaxView({ body, open }: { body: TaxEvidence; open: Open }) {
         <button
           type="button"
           className="btn"
-          onClick={() =>
-            open({
-              level: "source",
-              label: `${body.dividend.source.file}, ${placeText(body.dividend.source)}`,
-              lines: [sourceOf(body, "The dividend and its tax as the statement has them")],
-              rate: body.rate,
-            })
-          }
+          onClick={() => open(dividendSource(body, "The dividend and its tax as the statement has them"))}
         >
-          Source line and rate row
+          {body.dividend.tax_source ? "Source lines and rate row" : "Source line and rate row"}
         </button>
       </div>
     </>

@@ -12,6 +12,8 @@ const KEY_CELLS = [
   "trade_date",
   "gross",
   "tax withheld",
+  "isin",
+  "type",
   "pay date",
   "currency",
   "closing balance",

@@ -41,7 +41,8 @@ def no_tesseract(monkeypatch):
 
 
 def new_case(client) -> str:
-    body = {"firm_ref": FIRM, "case_ref": "SYN-SCAN-001", "tax_year": "2025-26", "origin": "synthetic", "workflow": "ledger_bank"}
+    body = {"firm_ref": FIRM, "case_ref": "SYN-SCAN-001", "tax_year": "2025-26", "origin": "synthetic",
+            "workflow": "ledger_bank"}  # fmt: skip
     case_id = client.post("/cases", json=body).json()["id"]
     assert client.post(f"/cases/{case_id}/consent", json=bank_samples.CONSENT).status_code == 200
     return case_id
@@ -64,7 +65,7 @@ def test_a_scan_reads_through_the_reading_a_ca_corrected_and_its_run_raises_e19(
     record_pdf_map(client)
     case_id = new_case(client)
     assert upload(client, case_id, "ledger.pdf", ledger_samples.LEDGER).status_code == 200
-    kept = put_reading(client, case_id, bank_samples.reading_file(corrections=[])).json()  # made with arth ocr elsewhere
+    kept = put_reading(client, case_id, bank_samples.reading_file(corrections=[])).json()  # made with arth ocr
     assert (kept["document"], kept["words"], kept["names"], kept["pictures"]) == (SHA, 349, [], False)
     refused = upload(client, case_id, SCAN, bank_samples.EXAMPLE_SCAN)  # Tesseract read "No./" as "No/" in the header
     detail = refused.json()["detail"]
@@ -85,7 +86,8 @@ def test_a_scan_reads_through_the_reading_a_ca_corrected_and_its_run_raises_e19(
     run = client.post(f"/cases/{case_id}/runs").json()
     assert (run["counts"]["bank_lines"], run["counts"]["pairings"], run["counts"]["findings"]) == (24, 5, 1)
     (exception,) = client.get(f"/runs/{run['id']}/exceptions").json()["exceptions"]
-    assert (exception["code"], exception["detail"]["document"], len(exception["detail"]["corrections"])) == ("E19", SHA, 5)
+    detail = exception["detail"]
+    assert (exception["code"], detail["document"], len(detail["corrections"])) == ("E19", SHA, 5)
     assert client.get(f"/cases/{case_id}").json()["readings"][SHA]["in_case"] is True
 
 
@@ -111,7 +113,7 @@ def test_a_scans_page_is_drawn_to_check_its_reading_against(client, no_tesseract
     picture = client.get(f"/cases/{case_id}/readings/{SHA}/pages/2")
     assert picture.status_code == 200 and picture.headers["content-type"] == "image/png"
     assert picture.content[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", picture.content[16:24]) == (827, 1170)
-    sharp = client.get(f"/cases/{case_id}/readings/{SHA}/pages/2", params={"dpi": 200})  # for screens of two pixels a point
+    sharp = client.get(f"/cases/{case_id}/readings/{SHA}/pages/2", params={"dpi": 200})  # for sharper screens
     assert struct.unpack(">II", sharp.content[16:24])[0] in (1653, 1654)  # pdfium rounds the side its own way
     assert client.get(f"/cases/{case_id}/readings/{SHA}/pages/2", params={"dpi": 600}).status_code == 422
     assert client.get(f"/cases/{case_id}/readings/{SHA}/pages/3").status_code == 422
