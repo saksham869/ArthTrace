@@ -402,7 +402,7 @@ export type CaseRecord = {
 export type PreviewRow = { row: number; cells: string[]; cut?: boolean };
 
 export type MapPreview = {
-  form: "csv" | "xlsx";
+  form: "csv" | "xlsx" | "xls"; // a CSV file, an Excel workbook, or an Excel 97-2003 one
   sheet: string; // a workbook's sheet, "" for a CSV file
   total_rows: number;
   omitted: number; // rows between the first and the last ones shown

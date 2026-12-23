@@ -16,6 +16,7 @@ sys.path.insert(0, str(REPO / "testpack"))
 
 import bank_samples  # noqa: E402
 import ledger_samples  # noqa: E402
+import xls_writer
 
 from arth_service.main import create_app  # noqa: E402
 
@@ -141,9 +142,12 @@ def test_a_workbook_the_service_cannot_read_is_refused_at_upload_with_what_to_do
     book.create_sheet("Notes").append(["kept by the CA"])
     buffer = io.BytesIO()
     book.save(buffer)
+    no_workbook = xls_writer.workbook([["a"]]).replace("Workbook".encode("utf-16-le"), "Contents".encode("utf-16-le"))
     for blob, said in [
         (buffer.getvalue(), "2 sheets hold cells"),
-        (bytes.fromhex("d0cf11e0a1b11ae1") + bytes(512), "a workbook locked with a password"),
+        (no_workbook, "such as an .xlsx workbook locked with a password"),  # what a locked .xlsx is: an OLE file
+        (xls_writer.workbook([["a"]], password=True), "locked with a password: ArthTrace does not unlock workbooks"),
+        (bytes.fromhex("d0cf11e0a1b11ae1") + bytes(512), "the file is damaged, or is not an Excel 97-2003 workbook"),
     ]:
         refused = client.post(f"/cases/{case_id}/documents", files=[("files", ("bank.xlsx", blob, XLSX))])
         assert refused.status_code == 422 and said in refused.json()["detail"], refused.json()

@@ -13,11 +13,13 @@ ledger (ledger_samples.py) against the bank account its money moves through.
     WORKBOOK    BANK as an Excel workbook a CA might keep: date cells shown as 01-04-2025, amounts as
                 numbers with an empty cell for no debit or credit, and each balance a formula on the
                 one above (=H2+G3-F3) with the result Excel saves, binary rounding and all
+    WORKBOOK_XLS  BANK as an Excel 97-2003 workbook (.xls), as many banks still send one: the same values
     EXAMPLE     the same lines as the download of Example Bank, a bank made up for the test pack, in a
                 layout of its own: the bank's name, the account and the period above the header, dates
                 as 01/04/2025, amounts grouped 1,23,456.78, balances marked Cr, and a summary under the
                 lines. No adapter reads it; EXAMPLE_MAP does, a CA's map of the layout (kernel/maps.py)
     EXAMPLE_WORKBOOK  the same download as an Excel workbook: date cells and number cells, read by the same map
+    EXAMPLE_XLS  the same download as an Excel 97-2003 workbook (.xls), read by the same map
     CASE        a case.json for the ledger and BANK; MAPPED_CASE, for the ledger and EXAMPLE with its map
 
 The client, the broker, the employer, Example Bank and every amount are made up; no bank issued these
@@ -37,6 +39,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import ledger_samples
+import xls_writer
 import xlsx_writer
 
 OPENING = Decimal("120000.00")
@@ -108,6 +111,20 @@ def workbook(
     return xlsx_writer.workbook(rows)
 
 
+def statement_xls(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: Decimal = OPENING) -> bytes:
+    """The statement as an Excel 97-2003 workbook (.xls): dates as date cells and amounts as numbers, each
+    balance the CSV's value, as a workbook saved from the CSV holds it."""
+    rows: list[list[object]] = []
+    for number, cells in enumerate(csv.reader(io.StringIO(statement(lines, opening).decode("utf-8")))):
+        if number == 0:
+            rows.append(cells)
+            continue
+        day = date.fromisoformat(cells[0])
+        amounts = [float(cell) or None for cell in cells[5:7]]
+        rows.append([day, day, cells[2], cells[3] or None, cells[4], *amounts, float(cells[7])])
+    return xls_writer.workbook(rows, sheet="Statement")
+
+
 EXAMPLE_HEADER = ["Txn Date", "Value Date", "Description", "Ref No./Cheque No.", "Debit", "Credit", "Balance"]
 EXAMPLE_MAP = {
     "format": "arthtrace.statement_map/v1",
@@ -174,8 +191,9 @@ def example(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: 
     return out.getvalue().encode("utf-8")
 
 
-def example_workbook(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: Decimal = OPENING) -> bytes:
-    """The download as Excel keeps it: the dates as date cells and the amounts as numbers, the balances unmarked."""
+def _example_cells(lines: tuple[tuple[str, str, str, str, str], ...], opening: Decimal) -> list[list[object]]:
+    """The download's rows as a workbook holds them: the dates as date cells and the amounts as numbers, the
+    balances unmarked."""
     rows: list[list[object]] = []
     for row in _example_rows(lines, opening):
         if len(row) == len(EXAMPLE_HEADER) and row != EXAMPLE_HEADER:
@@ -183,7 +201,17 @@ def example_workbook(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, 
             numbers = [float(cell.replace(",", "").removesuffix(" Cr")) if cell else None for cell in row[4:]]
             row = [when, when, row[2], row[3] or None, *numbers]
         rows.append(row)
-    return xlsx_writer.workbook(rows, sheet="Statement")
+    return rows
+
+
+def example_workbook(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: Decimal = OPENING) -> bytes:
+    """The download as Excel keeps it, as an .xlsx workbook."""
+    return xlsx_writer.workbook(_example_cells(lines, opening), sheet="Statement")
+
+
+def example_xls(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: Decimal = OPENING) -> bytes:
+    """The same download as an Excel 97-2003 workbook (.xls), as many banks still send it."""
+    return xls_writer.workbook(_example_cells(lines, opening), sheet="Statement")
 
 
 def problems() -> tuple[tuple[str, str, str, str, str], ...]:
@@ -198,8 +226,10 @@ PROBLEMS = statement(problems())
 NAMED = statement(LINES, holder=HOLDER)
 OTHER = statement(LINES, holder=OTHER_HOLDER)
 WORKBOOK = workbook(LINES)
+WORKBOOK_XLS = statement_xls(LINES)
 EXAMPLE = example()
 EXAMPLE_WORKBOOK = example_workbook()
+EXAMPLE_XLS = example_xls()
 CONSENT = dict(ledger_samples.CASE["consent"], data_categories=["broker_statements", "bank_statements"])
 CASE = {
     "firm_ref": "FIRM-DEMO",
@@ -215,6 +245,7 @@ FILES = {
     "bank-named.csv": NAMED,
     "bank-other-holder.csv": OTHER,
     "bank.xlsx": WORKBOOK,
+    "bank.xls": WORKBOOK_XLS,
 }
 MAPPED_CASE = dict(
     CASE, case_ref="SYN-RECON-MAP", documents=["ledger.pdf", "example-bank.csv"], maps=["example-bank.map.json"]
@@ -223,6 +254,7 @@ MAPPED_FILES = {
     "ledger.pdf": ledger_samples.LEDGER,
     "example-bank.csv": EXAMPLE,
     "example-bank.xlsx": EXAMPLE_WORKBOOK,
+    "example-bank.xls": EXAMPLE_XLS,
     "example-bank.map.json": (json.dumps(EXAMPLE_MAP, indent=2) + "\n").encode("utf-8"),
 }
 

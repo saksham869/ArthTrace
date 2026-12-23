@@ -7,6 +7,7 @@ dependencies = [
     "openpyxl>=3.1",
     "pdfminer-six>=20260107",
     "pypdf>=7.4",
+    "xlrd>=2.0.2",
 ]
 
 [project.scripts]

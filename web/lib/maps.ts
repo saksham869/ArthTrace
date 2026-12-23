@@ -124,7 +124,7 @@ export function titleKey(text: string): string {
 }
 
 // How a person finds a column: Excel's letters in a workbook (A, B, … Z, AA), a number in a CSV file.
-export function columnName(index: number, form: "csv" | "xlsx"): string {
+export function columnName(index: number, form: MapPreview["form"]): string {
   if (form === "csv") return String(index + 1);
   let name = "";
   for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
@@ -301,11 +301,11 @@ export function nextVersion(history: StoredMap[], id: string): number {
   return (newestVersion(history, id)?.version ?? 0) + 1;
 }
 
-// The kind of map a refused upload could be taught as, or null: a CSV file or a workbook in a workflow that
+// The kind of map a refused upload could be taught as, or null: a CSV file or a workbook (.xlsx or .xls) in a workflow that
 // reads a kind this screen can build, refused because no reader knows its layout. The service's refusals carry
 // words only (API_GAPS.md, 5).
 export function teachableKind(workflow: Pick<Workflow, "maps">, filename: string, status: number, message: string): string | null {
-  if (status !== 422 || !/\.(csv|xlsx)$/i.test(filename) || !/is not a file ArthTrace reads/.test(message)) return null;
+  if (status !== 422 || !/\.(csv|xlsx|xls)$/i.test(filename) || !/is not a file ArthTrace reads/.test(message)) return null;
   return workflow.maps?.find((kind) => kind in KINDS) ?? null;
 }
 

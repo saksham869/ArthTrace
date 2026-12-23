@@ -18,7 +18,7 @@ bank's download of a savings account:
       "confirmed_by": "CA-01", "confirmed_on": "2026-12-23"
     }
 
-The file, a CSV file or an Excel workbook (kernel/templates.py), must print that header exactly, in
+The file, a CSV file or an Excel workbook, .xlsx or .xls (kernel/templates.py), must print that header exactly, in
 that order, spaces and capitals aside, within its first MAX_PREAMBLE rows; the rows above it, such
 as the bank's name, the account and the period, are not read. Every row under the header is a line,
 until a row whose first cell starts with an end marker; a row repeating the header, as on a new
@@ -199,7 +199,7 @@ def title_key(text: str) -> str:
 class Table:
     """Where a map finds its table in a file: the header row, then the lines under it."""
 
-    form: str  # templates.CSV or templates.XLSX
+    form: str  # templates.CSV, XLSX or XLS
     header_row: int
     titles: tuple[str, ...]  # the header as the file prints it
     rows: tuple[tuple[int, tuple[str, ...]], ...]  # every line between the header and the end, with its number
@@ -212,7 +212,7 @@ class Table:
         for number, cells in self.rows:
             beyond = next((index for index in range(width, len(cells)) if cells[index].strip()), None)
             if beyond is not None:
-                place = xlsx.column_name(beyond + 1) if self.form == templates.XLSX else str(beyond + 1)
+                place = xlsx.column_name(beyond + 1) if self.form in templates.WORKBOOKS else str(beyond + 1)
                 raise RowError(name, number, None, f"has a value in column {place}, past the header's last column")
             yield number, cells[:width] + ("",) * (width - len(cells))
 

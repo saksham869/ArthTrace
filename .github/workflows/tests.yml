@@ -60,11 +60,11 @@ jobs:
       - name: Install the versions in uv.lock
         working-directory: engine
         run: pip install uv && uv sync --locked
-      - name: Recalculate every working paper in LibreOffice and compare it with the engine's figures
+      - name: Recalculate every working paper in LibreOffice, compare it with the engine's figures, and read the workbooks LibreOffice saves
         working-directory: engine
         env:
           ARTH_REQUIRE_LIBREOFFICE: "1"
-        run: uv run --locked pytest -q -rs tests/test_workbook.py tests/test_fsi_dividends.py tests/test_funds_ledger.py tests/test_ledger_bank.py tests/test_ftc.py
+        run: uv run --locked pytest -q -rs tests/test_workbook.py tests/test_fsi_dividends.py tests/test_funds_ledger.py tests/test_ledger_bank.py tests/test_ftc.py tests/test_xls.py
 
   service:
     runs-on: ubuntu-latest

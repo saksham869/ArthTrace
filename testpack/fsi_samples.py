@@ -3,6 +3,7 @@ the service's tests. The companies, ISINs and SBI rates are not real.
 
     DIVIDENDS  ArthTrace's dividend schedule: two US dividends and one UK dividend in 2025-26
     WORKBOOK   the same schedule as an Excel workbook: pay dates as date cells, amounts as numbers
+    WORKBOOK_XLS  the same as an Excel 97-2003 workbook (.xls)
     RATES      SBI TT buying rates for the dates those dividends need, made up
     CA_INPUTS  what a CA gives for the foreign tax credit, made up: the rate of Indian tax and the US treaty rate
     CASE       a case.json for them, with synthetic consent and the CA's inputs
@@ -10,6 +11,7 @@ the service's tests. The companies, ISINs and SBI rates are not real.
                its own titles, a preamble above them, dates as 15-Sep-2025, and an end line. No adapter
                reads it; BROKER_MAP does, a CA's map of the layout (kernel/maps.py)
     BROKER_WORKBOOK  the same report as an Excel workbook: date cells and number cells, read by the same map
+    BROKER_XLS  the same report as an Excel 97-2003 workbook (.xls), read by the same map
     MAPPED_CASE  a case.json for BROKER with its map, the rates and the same CA inputs
 
     python3 testpack/fsi_samples.py   writes them to testpack/out/fsi, and the mapped case to
@@ -35,6 +37,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import xls_writer
 import xlsx_writer
 
 DIVIDENDS = (
@@ -43,15 +46,14 @@ DIVIDENDS = (
     b"2025-11-20,Example Software Inc,US0000000001,US,USD,123.45,30.86\n"
     b"2026-03-10,Sample Pharma plc,GB0000000002,GB,GBP,80.00,0.00\n"
 )
-WORKBOOK = xlsx_writer.workbook(
-    [
-        ["pay_date", "payer", "isin", "country", "currency", "gross", "tax_withheld"],
-        [date(2025, 9, 15), "Example Software Inc", "US0000000001", "US", "USD", 40.0, 10.0],
-        [date(2025, 11, 20), "Example Software Inc", "US0000000001", "US", "USD", 123.45, 30.86],
-        [date(2026, 3, 10), "Sample Pharma plc", "GB0000000002", "GB", "GBP", 80.0, 0.0],
-    ],
-    sheet="Dividends",
-)
+SCHEDULE_CELLS: list[list[object]] = [
+    ["pay_date", "payer", "isin", "country", "currency", "gross", "tax_withheld"],
+    [date(2025, 9, 15), "Example Software Inc", "US0000000001", "US", "USD", 40.0, 10.0],
+    [date(2025, 11, 20), "Example Software Inc", "US0000000001", "US", "USD", 123.45, 30.86],
+    [date(2026, 3, 10), "Sample Pharma plc", "GB0000000002", "GB", "GBP", 80.0, 0.0],
+]
+WORKBOOK = xlsx_writer.workbook(SCHEDULE_CELLS, sheet="Dividends")
+WORKBOOK_XLS = xls_writer.workbook(SCHEDULE_CELLS, sheet="Dividends")  # the same schedule as an Excel 97-2003 workbook
 RATES = (
     b"date,currency,rate\n"
     b"2025-08-29,USD,80.0000\n"
@@ -61,6 +63,7 @@ RATES = (
 )
 DIVIDENDS_FILE = "dividends.csv"
 WORKBOOK_FILE = "dividends.xlsx"
+WORKBOOK_XLS_FILE = "dividends.xls"
 RATES_FILE = "sbi-tt-rates.csv"
 RATES_KIND = "sbi.tt_buying_rates"
 CONSENT = {
@@ -107,6 +110,7 @@ BROKER_MAP = {
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 BROKER_FILE = "example-broker.csv"
 BROKER_WORKBOOK_FILE = "example-broker.xlsx"
+BROKER_XLS_FILE = "example-broker.xls"
 BROKER_MAP_FILE = "example-broker.map.json"
 
 
@@ -131,8 +135,8 @@ def broker(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
     return out.getvalue().encode("utf-8")
 
 
-def broker_workbook(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
-    """The report as an Excel workbook: pay dates as date cells and amounts as numbers."""
+def _broker_cells(lines: tuple[tuple[str, ...], ...]) -> list[list[object]]:
+    """The report's rows as a workbook holds them: pay dates as date cells and amounts as numbers."""
     rows: list[list[object]] = []
     for row in _broker_rows(lines):
         if len(row) == len(BROKER_HEADER) and row != BROKER_HEADER:
@@ -140,15 +144,27 @@ def broker_workbook(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
             when = date(int(year), MONTHS.index(month) + 1, int(day))
             row = [when, *row[1:5], *(float(value) for value in row[5:])]
         rows.append(row)
-    return xlsx_writer.workbook(rows, sheet="Dividends")
+    return rows
+
+
+def broker_workbook(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
+    """The report as an .xlsx workbook."""
+    return xlsx_writer.workbook(_broker_cells(lines), sheet="Dividends")
+
+
+def broker_xls(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
+    """The report as an Excel 97-2003 workbook (.xls)."""
+    return xls_writer.workbook(_broker_cells(lines), sheet="Dividends")
 
 
 BROKER = broker()
 BROKER_WORKBOOK = broker_workbook()
+BROKER_XLS = broker_xls()
 MAPPED_CASE = dict(CASE, case_ref="SYN-FSI-MAP", documents=[BROKER_FILE], maps=[BROKER_MAP_FILE])
 MAPPED_FILES = {
     BROKER_FILE: BROKER,
     BROKER_WORKBOOK_FILE: BROKER_WORKBOOK,
+    BROKER_XLS_FILE: BROKER_XLS,
     BROKER_MAP_FILE: (json.dumps(BROKER_MAP, indent=2) + "\n").encode("utf-8"),
     RATES_FILE: RATES,
 }
@@ -159,6 +175,7 @@ def write(folder: Path) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / DIVIDENDS_FILE).write_bytes(DIVIDENDS)
     (folder / WORKBOOK_FILE).write_bytes(WORKBOOK)
+    (folder / WORKBOOK_XLS_FILE).write_bytes(WORKBOOK_XLS)
     (folder / RATES_FILE).write_bytes(RATES)
     (folder / "case.json").write_text(json.dumps(CASE, indent=2) + "\n", encoding="utf-8")
     mapped = folder.with_name(folder.name + "-mapped")

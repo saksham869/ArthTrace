@@ -116,7 +116,7 @@ cd engine && uv run arth run ../testpack/out/bank --pack ledger_bank --out ../ru
 
 ## Excel workbooks
 
-ArthTrace's templates (the bank statement and the dividend schedule) can be kept in Excel and uploaded as `.xlsx`, with the same columns as the CSV. `kernel/xlsx.py` reads the workbook itself, without Excel and without running anything in it, and every cell becomes text the way Excel shows it in its formula bar:
+ArthTrace's templates (the bank statement and the dividend schedule) can be kept in Excel and uploaded as `.xlsx`, or as an Excel 97-2003 `.xls` file, with the same columns as the CSV; so can a bank's or a broker's own download a CA has mapped. `kernel/xlsx.py` reads an `.xlsx` workbook itself, without Excel and without running anything in it. `kernel/xls.py` has xlrd, an open-source reader of the older binary format, take an `.xls` file apart, then reads each cell by the same rules. Either way, every cell becomes text the way Excel shows it in its formula bar:
 
 | In the cell | Read as |
 |---|---|
@@ -127,13 +127,13 @@ ArthTrace's templates (the bank statement and the dividend schedule) can be kept
 
 Reading the workbook is more exact than exporting a CSV from it. Excel's own CSV export writes what each cell shows rather than what it holds: an amount as rounded on screen, a date in the computer's date order (04/01/2025 is 1 April or 4 January), a long number as 1.23E+15.
 
-A template workbook holds its rows on one sheet, with the header in row 1, so a line's place is its row, as in a CSV. Refused, each with what to do: a second sheet that holds cells (it could hold lines meant for the run), a hidden sheet, a formula with no saved result (a program wrote the file without calculating it: open it in Excel or LibreOffice and save it), a number that falls exactly halfway at the 15th digit, a date Excel's calendar does not have, a workbook locked with a password, and .xls, .xlsb and .ods files. So is any workbook over 20 MB, over 2,000,000 cells, or with a part that declares a document type, the way entity tricks hide in XML.
+A template workbook holds its rows on one sheet, with the header in row 1, so a line's place is its row, as in a CSV. Refused, each with what to do: a second sheet that holds cells (it could hold lines meant for the run), a hidden sheet, a formula with no saved result (a program wrote the file without calculating it: open it in Excel or LibreOffice and save it), a number that falls exactly halfway at the 15th digit, a date Excel's calendar does not have, a workbook locked with a password, `.xlsb` and `.ods` files, and a web page or an Excel 2003 XML file saved under a spreadsheet's name, as some banks send their "Excel" downloads. So is any workbook over 20 MB, over 2,000,000 cells, or with a part that declares a document type, the way entity tricks hide in XML.
 
 ```bash
 python3 testpack/bank_samples.py
 ```
 
-writes `bank.xlsx` next to `bank.csv` in `testpack/out/bank`: the same statement as a CA might keep it, with date cells, empty cells for no debit or credit, and each balance a formula on the one above. Put `bank.xlsx` in place of `bank.csv` in that folder's `case.json`, and `arth run` gives the same lines, pairings and figures. `fsi_samples.py` writes the dividend schedule as `dividends.xlsx` the same way.
+writes `bank.xlsx` next to `bank.csv` in `testpack/out/bank`: the same statement as a CA might keep it, with date cells, empty cells for no debit or credit, and each balance a formula on the one above. Put `bank.xlsx` in place of `bank.csv` in that folder's `case.json`, and `arth run` gives the same lines, pairings and figures; `bank.xls`, the same statement as an Excel 97-2003 workbook, does too. `fsi_samples.py` writes the dividend schedule as `dividends.xlsx` and `dividends.xls` the same way, and the mapped downloads come as `.xls` files as well.
 
 ## Statement maps
 

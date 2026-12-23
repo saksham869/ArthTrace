@@ -151,3 +151,7 @@ The Maps page (`/maps?firm=`) lists each map in use, part by part, with its hash
 ## Update 31
 
 The panel that teaches a layout builds dividend maps too. In a Schedule FSI case, a list of dividends no reader knows, such as a broker's report or the firm's own register as a CSV file or a workbook, is refused with "Teach ArthTrace this layout", and the panel asks for the dividend's fields: payment date, payer, ISIN, country, gross amount, tax withheld and, where the file prints it, currency. Where it prints none, the panel asks for the one currency every dividend is paid in, never rupees. A dividend map has no order and no balance marks, so the panel does not ask for them. "Try the map" shows each dividend and the gross and tax by currency (`totals` and `summary` from `POST /firms/{firm}/maps/check`, which now names the map's `kind`). `lib/maps.ts` holds what each kind of map names (`KINDS`), and the uploader offers the kind its workflow reads (`teachableKind`).
+
+## Update 32
+
+Excel 97-2003 workbooks (`.xls`), which many banks still send, upload like `.xlsx` ones: the bank statement and dividend templates, and a bank's or a broker's own download read through a map. The panel that teaches a layout previews an `.xls` file's rows, names it an Excel 97-2003 workbook with its sheet, and the uploader offers teaching for a refused `.xls` file as for any other. A web page or an Excel 2003 XML file saved under a spreadsheet's name is refused at upload and at preview, saying what it is and to save a copy as `.xlsx` or CSV. No screen changed otherwise.

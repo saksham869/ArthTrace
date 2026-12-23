@@ -48,7 +48,7 @@ def make_case(folder: Path, *banks: bytes, ledger: bytes | None = ledger_samples
         (folder / "ledger.pdf").write_bytes(ledger)
         names.append("ledger.pdf")
     for index, blob in enumerate(banks or (bank_samples.BANK,)):
-        names.append(f"bank-{index + 1}.{'xlsx' if blob[:2] == b'PK' else 'csv'}")
+        names.append(f"bank-{index + 1}.{'xlsx' if blob[:2] == b'PK' else 'xls' if xlsx.is_ole(blob) else 'csv'}")
         (folder / names[-1]).write_bytes(blob)
     (folder / "case.json").write_text(json.dumps(dict(bank_samples.CASE, documents=names)), encoding="utf-8")
     return folder
@@ -222,7 +222,21 @@ def test_the_template_in_a_workbook_is_recognised_by_its_columns_only():
     other = xlsx_writer.workbook([["date", "narration", "amount"], ["2025-04-01", "x", 1]])
     assert adapter.detect(other) is None
     assert adapter.explain(other).startswith(f"layout {XLSX_LAYOUT}; missing columns: value_date, reference")
-    assert "an Excel 97-2003 workbook (.xls)" in adapter.explain(bytes.fromhex("d0cf11e0a1b11ae1") + bytes(512))
+    assert "the file is damaged, or is not an Excel 97-2003 workbook" in adapter.explain(bytes.fromhex("d0cf11e0a1b11ae1") + bytes(512))
+
+
+def test_the_statement_kept_as_an_xls_workbook_pairs_like_the_csv(tmp_path):
+    xls = run_case(make_case(tmp_path / "xls", bank_samples.WORKBOOK_XLS))
+    assert bank_lines(xls) == bank_lines(run_case(make_case(tmp_path / "csv")))
+    assert [document.layout for document in xls.documents if document.name.startswith("bank")] == [
+        "arthtrace.bank_statement_xls/v1",
+    ]
+
+
+def test_a_banks_own_xls_download_reads_by_the_same_map(tmp_path):
+    template = run_case(make_case(tmp_path / "template"))
+    mapped = run_case(mapped_case(tmp_path / "mapped", bank_samples.EXAMPLE_XLS, name="example-bank.xls"))
+    assert without_rows(mapped) == without_rows(template) and mapped.findings == ()
 
 
 def test_a_workbook_libreoffice_saves_from_the_csv_reads_as_the_csv(tmp_path):

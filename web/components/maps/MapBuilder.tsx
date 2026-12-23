@@ -213,7 +213,7 @@ export default function MapBuilder({
               1. The row with the column titles
             </h3>
             <p>
-              {rows.form === "xlsx" ? `Excel workbook, sheet ${rows.sheet}` : "CSV file"} · {rows.total_rows} rows with text
+              {rows.form === "csv" ? "CSV file" : `${rows.form === "xls" ? "Excel 97-2003 workbook" : "Excel workbook"}, sheet ${rows.sheet}`} · {rows.total_rows} rows with text
               {rows.omitted > 0 ? ` · ${rows.omitted} rows after row ${rows.gap_after} not shown` : ""}
             </p>
           </div>

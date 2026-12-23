@@ -84,9 +84,9 @@ def test_a_template_on_a_hidden_sheet_is_refused():
 
 
 def test_a_file_in_neither_form_says_why():
-    with pytest.raises(templates.Unreadable, match=r"not a UTF-8 CSV file or an Excel workbook \(\.xlsx\)"):
+    with pytest.raises(templates.Unreadable, match=r"not a UTF-8 CSV file or an Excel workbook \(\.xlsx or \.xls\)"):
         templates.read(b"\xff\xfe\x00d")
-    with pytest.raises(templates.Unreadable, match=r"an Excel 97-2003 workbook \(\.xls\)"):
+    with pytest.raises(templates.Unreadable, match=r"the file is damaged, or is not an Excel 97-2003 workbook"):
         templates.read(bytes.fromhex("d0cf11e0a1b11ae1") + bytes(512))
     with pytest.raises(templates.Unreadable, match=r"line 2 is not valid CSV \(field larger than field limit"):
         templates.read(b"date,narration\n2025-04-01," + b"x" * 200_000 + b"\n")

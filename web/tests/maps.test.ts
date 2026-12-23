@@ -82,6 +82,7 @@ describe("a header row as a map compares it", () => {
   it("names a column as a person finds it", () => {
     expect([0, 25, 26, 701, 702].map((index) => columnName(index, "xlsx"))).toEqual(["A", "Z", "AA", "ZZ", "AAA"]);
     expect(columnName(0, "csv")).toBe("1");
+    expect(columnName(27, "xls")).toBe("AB");
   });
 
   it("accepts a row of distinct titles near the top", () => {
@@ -237,6 +238,7 @@ describe("when a refused upload can be mapped", () => {
   it("offers the workflow's kind for a CSV file or a workbook no reader knows", () => {
     expect(teachableKind(recon, "bank.csv", 422, unknown)).toBe("bank.statement");
     expect(teachableKind(recon, "Bank.XLSX", 422, unknown)).toBe("bank.statement");
+    expect(teachableKind(recon, "statement.xls", 422, unknown)).toBe("bank.statement");
     expect(teachableKind({ maps: ["foreign.dividends"] }, "report.csv", 422, unknown)).toBe("foreign.dividends");
   });
 

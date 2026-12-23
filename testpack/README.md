@@ -14,6 +14,8 @@
 
 `xlsx_writer.py` writes those workbooks part by part, with no spreadsheet library, so they are the same bytes on every machine. They are laid out the way Excel saves a workbook (text in a shared string table, dates as day numbers under a date format, each formula with its saved result) and stored in the zip uncompressed, so no zlib version can change a byte. `fsi_samples.py` uses it for `dividends.xlsx`, the dividend schedule as a workbook.
 
+`xls_writer.py` writes Excel 97-2003 workbooks (`.xls`) the same way, with no spreadsheet library: an OLE compound file holding one Workbook stream of the few BIFF8 records a reader needs, with no timestamps, so the bytes never change. `bank.xls`, `example-bank.xls`, `dividends.xls` and `example-broker.xls` hold the same cells as their `.xlsx` siblings, and a test checks that each reads cell for cell alike. The engine reads real `.xls` files through xlrd, and where LibreOffice is installed a test also reads an `.xls` file LibreOffice saves.
+
 | Case | What it is | Must raise |
 |---|---|---|
 | `out/clean` | Equity and F&O tradebooks for the year | Nothing |

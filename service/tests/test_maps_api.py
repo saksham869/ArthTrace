@@ -253,3 +253,23 @@ def test_a_dividend_map_is_tried_with_its_totals_by_currency(client):
     wrong = dict(DIVIDEND_DRAFT, order="oldest first")
     refused = client.post(f"/firms/{FIRM}/maps/check", files=files, data={"map": json.dumps(wrong)})
     assert refused.status_code == 422 and "a dividend map has none" in refused.json()["detail"]
+
+
+def test_a_banks_xls_download_is_previewed_mapped_and_run_like_its_csv(client):
+    shown = preview(client, "example-bank.xls", bank_samples.EXAMPLE_XLS).json()
+    assert (shown["form"], shown["sheet"]) == ("xls", "Statement")
+    (header,) = [row for row in shown["rows"] if row["cells"] == bank_samples.EXAMPLE_HEADER]
+    assert header["row"] == 7
+    assert record(client).status_code == 200
+    case_id = new_case(client)
+    assert upload(client, case_id, "ledger.pdf", ledger_samples.LEDGER).status_code == 200
+    assert upload(client, case_id, "example-bank.xls", bank_samples.EXAMPLE_XLS).status_code == 200
+    run = client.post(f"/cases/{case_id}/runs").json()
+    assert (run["counts"]["bank_lines"], run["counts"]["pairings"], run["counts"]["findings"]) == (24, 5, 0)
+
+
+def test_a_web_page_saved_as_a_spreadsheet_is_refused_at_preview_as_what_it_is(client):
+    page = b"<html><body><table><tr><td>Txn Date</td><td>Debit</td></tr></table></body></html>"
+    refused = preview(client, "statement.xls", page)
+    assert refused.status_code == 422
+    assert "is a web page (HTML) saved under a spreadsheet's name" in refused.json()["detail"]

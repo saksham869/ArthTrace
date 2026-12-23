@@ -22,8 +22,9 @@ A number format changes how Excel shows a number, not the number, so it is not a
 shown as 2,350.46 reads 2350.456, and the adapter decides what an extra digit means. A date format
 is what makes a number a date, so it is read, in both of Excel's date systems (1900 and 1904).
 
-Refused, with the reason: a file that is not an Excel workbook; an Excel 97-2003 file (.xls) or a
-workbook locked with a password, neither of which is a zip; a binary workbook (.xlsb); a formula
+Refused, with the reason: a file that is not an Excel workbook; an Excel 97-2003 file (.xls), which
+kernel/xls.py reads through the same rules (shape() and number_cell()), or a workbook locked with a
+password, neither of which is a zip; a binary workbook (.xlsb); a formula
 with no saved result (a program wrote the file without calculating it: open it in Excel or
 LibreOffice and save it); a date Excel's calendar does not have, such as 29 February 1900; a
 duration ([h]:mm); and a file this reader will not unpack: larger than MAX_BYTES, of more than
@@ -39,6 +40,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import io
+import math
 import posixpath
 import re
 import struct
@@ -390,7 +392,7 @@ class _Book:
                        for item in (styles if styles is not None else ()) if item.tag == tags.xf]  # fmt: skip
         except ValueError as exc:
             raise XlsxRefused("the workbook's styles cannot be read") from exc
-        return tuple(form(codes[number]) if number in codes else _BUILTIN.get(number, "") for number in numbers)
+        return tuple(shape(codes.get(number), number) for number in numbers)
 
     def _rows(self, part: str, sheet: str) -> tuple[Row, ...]:
         if not self.package.has(part):
@@ -641,6 +643,29 @@ def _iso(raw: str) -> str:
     if moment.tzinfo is not None or moment.microsecond:
         raise _Bad(f"{raw[:40]!r} has a time zone or a fraction of a second, which ArthTrace does not read")
     return moment.date().isoformat() if moment.time() == moment.min.time() else moment.isoformat()
+
+
+def shape(code: str | None, number: int) -> str:
+    """What a cell style's number format makes a number: its format code's form(), or, for a format the file
+    names by number alone, Excel's built-in one (DATE, TIME, DATETIME, ELAPSED, or "" for a number)."""
+    return form(code) if code is not None else _BUILTIN.get(number, "")
+
+
+def number_cell(value: float, kind: str, date1904: bool) -> str:
+    """A number stored in binary, as read() gives a number cell whose format has this shape ("" for a plain
+    number): to Excel's 15 significant digits, or as a date or time. The reader of Excel 97-2003 workbooks
+    (kernel/xls.py) reads every number through this, so both forms read a cell alike. Raises ValueError
+    with the reason."""
+    said = repr(value)
+    try:
+        if kind == ELAPSED:
+            raise _Bad("the cell is a duration ([h]:mm), which ArthTrace does not read")
+        if not math.isfinite(value):
+            raise _Bad(f"{said} is not a number")
+        exact = Decimal(value)  # the binary number exactly, as _exact() learns it for a long number in an .xlsx
+        return _when(exact, kind, date1904, said) if kind else _number(exact, said)
+    except _Bad as bad:
+        raise ValueError(str(bad)) from None
 
 
 def form(code: str) -> str:

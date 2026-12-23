@@ -79,6 +79,16 @@ def test_the_report_kept_as_a_workbook_gives_the_same_dividends(tmp_path):
     assert dividends(run_case(mapped)) == dividends(run_case(schedule))
 
 
+@pytest.mark.parametrize(
+    ("folder", "name"), [("fsi", fsi_samples.WORKBOOK_XLS_FILE), ("fsi-mapped", fsi_samples.BROKER_XLS_FILE)]
+)
+def test_the_schedule_and_the_report_as_xls_workbooks_give_the_same_dividends(tmp_path, folder, name):
+    schedule, _ = write_cases(tmp_path)
+    case = json.loads((tmp_path / folder / "case.json").read_text())
+    (tmp_path / folder / "case.json").write_text(json.dumps(dict(case, documents=[name])))
+    assert dividends(run_case(tmp_path / folder)) == dividends(run_case(schedule))
+
+
 def test_a_dividend_in_the_schedule_and_the_mapped_report_is_counted_once(tmp_path):
     schedule, mapped = write_cases(tmp_path)
     (mapped / fsi_samples.DIVIDENDS_FILE).write_bytes(fsi_samples.DIVIDENDS)

@@ -35,7 +35,8 @@ from ..model import BankLine
 KIND = "bank.statement"
 LAYOUT = "arthtrace.bank_statement_csv/v1"
 XLSX_LAYOUT = "arthtrace.bank_statement_xlsx/v1"
-LAYOUTS = {templates.CSV: LAYOUT, templates.XLSX: XLSX_LAYOUT}
+XLS_LAYOUT = "arthtrace.bank_statement_xls/v1"  # an Excel 97-2003 workbook, read cell for cell as an .xlsx one
+LAYOUTS = {templates.CSV: LAYOUT, templates.XLSX: XLSX_LAYOUT, templates.XLS: XLS_LAYOUT}
 COLUMNS = ("date", "value_date", "narration", "reference", "currency", "debit", "credit", "balance")
 HOLDER = ("account_holder", "account_number")  # optional; read only for the holder check, never kept
 ISSUER = "bank"  # the template does not name the bank, so its accounts compare only with each other
@@ -65,7 +66,7 @@ class BankStatementTemplate:
         try:
             template = templates.read(blob)
         except templates.Unreadable as exc:
-            return f"layout {LAYOUT} or {XLSX_LAYOUT}: {exc}"
+            return f"layout {LAYOUT}, {XLSX_LAYOUT} or {XLS_LAYOUT}: {exc}"
         return f"layout {LAYOUTS[template.form]}; {template.differs(COLUMNS, HOLDER) or 'it matches'}"
 
     def parse(self, blob: bytes, layout: str, document_sha256: str, name: str) -> list[RawRow]:

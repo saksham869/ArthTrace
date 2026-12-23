@@ -21,7 +21,8 @@ from . import fields
 KIND = "foreign.dividends"
 LAYOUT = "arthtrace.foreign_dividends/v1"
 XLSX_LAYOUT = "arthtrace.foreign_dividends_xlsx/v1"
-LAYOUTS = {templates.CSV: LAYOUT, templates.XLSX: XLSX_LAYOUT}
+XLS_LAYOUT = "arthtrace.foreign_dividends_xls/v1"  # an Excel 97-2003 workbook, read cell for cell as an .xlsx one
+LAYOUTS = {templates.CSV: LAYOUT, templates.XLSX: XLSX_LAYOUT, templates.XLS: XLS_LAYOUT}
 COLUMNS = fields.FIELDS  # the template's columns are the fields themselves
 NAMES = {field: field for field in fields.FIELDS}
 
@@ -40,7 +41,7 @@ class DividendSchedule:
         try:
             template = templates.read(blob)
         except templates.Unreadable as exc:
-            return f"layout {LAYOUT} or {XLSX_LAYOUT}: {exc}"
+            return f"layout {LAYOUT}, {XLSX_LAYOUT} or {XLS_LAYOUT}: {exc}"
         return f"layout {LAYOUTS[template.form]}; {template.differs(COLUMNS) or 'it matches'}"
 
     def parse(self, blob: bytes, layout: str, document_sha256: str, name: str) -> list[RawRow]:
