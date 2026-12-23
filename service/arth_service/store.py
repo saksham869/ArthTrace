@@ -7,6 +7,11 @@ manifest hash and never changes once written (Engine Spec: "a run never changes 
 A case belongs to one workflow (ITR-3 F&O unless it says otherwise). Its documents and its reference
 files, such as a rate file, sit side by side in its documents folder, so no two may share a name.
 
+A scanned PDF's OCR reading (kernel/scans.py) sits in the case's readings folder, named by the scan's
+SHA-256, with the scan beside it: a CA checks the reading against the scan's pages and corrects it, even
+before the scan is one of the case's files, as when a misread header keeps a map from reading it.
+Removing a file from the case removes its reading too.
+
 A firm's sign-offs on rule versions sit in firms/, one file per firm, named by a hash of the firm's
 reference. A withdrawn sign-off stays in the file with the time it was withdrawn, so the record of who
 confirmed what, and when, is never lost. The firm's maps of statement layouts sit beside them, every
@@ -151,8 +156,47 @@ class Store:
         if name not in {document["name"] for document in case["documents"]}:
             raise NotFound(f"no file named {name} in case {case_id}")
         (self.case_folder(case_id) / "documents" / name).unlink(missing_ok=True)
+        for document in case["documents"]:
+            if document["name"] == name:
+                self.remove_reading(case_id, document["sha256"])  # a scan's reading goes with it
         case["documents"] = [document for document in case["documents"] if document["name"] != name]
         self.save_case(case)
+
+    # Readings: a scanned PDF's OCR reading, by the scan's SHA-256, with the scan beside it for its pages
+
+    def _reading_path(self, case_id: str, sha: str, suffix: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            raise NotFound(f"case {case_id} keeps no reading of a file with that hash")
+        folder = self.case_folder(case_id) / "readings"
+        folder.mkdir(exist_ok=True)
+        return folder / f"{sha}{suffix}"
+
+    def reading(self, case_id: str, sha: str) -> dict | None:
+        """The reading of the scan with this SHA-256, as kept: the arthtrace.scan_reading/v1 JSON."""
+        path = self._reading_path(case_id, sha, ".json")
+        return _read(path) if path.is_file() else None
+
+    def readings(self, case_id: str) -> dict[str, dict]:
+        """Every reading the case keeps, by its scan's SHA-256."""
+        folder = self.case_folder(case_id) / "readings"
+        found = sorted(folder.glob("*.json")) if folder.is_dir() else []
+        return {path.stem: _read(path) for path in found if re.fullmatch(r"[0-9a-f]{64}", path.stem)}
+
+    def save_reading(self, case_id: str, sha: str, text: str) -> None:
+        """The reading's file, written as given: one word to a line (kernel/scans.dumps)."""
+        self._reading_path(case_id, sha, ".json").write_text(text, encoding="utf-8", newline="\n")
+
+    def save_scan(self, case_id: str, sha: str, blob: bytes) -> None:
+        self._reading_path(case_id, sha, ".pdf").write_bytes(blob)
+
+    def scan(self, case_id: str, sha: str) -> bytes | None:
+        """The scan a reading was made from, for its pages; None when the reading came without it."""
+        path = self._reading_path(case_id, sha, ".pdf")
+        return path.read_bytes() if path.is_file() else None
+
+    def remove_reading(self, case_id: str, sha: str) -> None:
+        for suffix in (".json", ".pdf"):
+            self._reading_path(case_id, sha, suffix).unlink(missing_ok=True)
 
     def set_reference(self, case_id: str, kind: str, raw_name: str, blob: bytes) -> dict:
         """The case's file for one kind of reference data, replacing any earlier one."""

@@ -395,6 +395,40 @@ export type CaseRecord = {
   decisions?: DecisionRecord[];
   runs?: string[]; // the case's run ids, first made first
   latest_run?: string | null; // the run the case's inputs gave last: an earlier run again when inputs return to it
+  readings?: Record<string, ReadingBrief>; // the readings the case keeps of scans, by the scan's SHA-256
+};
+
+// A scan, a PDF of pictures with no text, is read once by OCR and its reading kept with the case: what each
+// kept reading holds, as the case lists it. low_lines counts the lines with a word OCR was unsure of.
+export type ReadingBrief = { pages: number; words: number; corrections: number; low_lines: number; in_case: boolean };
+
+// A reading as a CA checks it against the scan (GET /cases/{id}/readings/{sha}): each page's lines, top to
+// bottom, of words left to right, corrections made. A box is in pixels at the reading's dots per inch, on a
+// page width by height; a corrected word keeps what OCR read, and dropped words are not listed.
+export type ReadingWord = {
+  place: number; // the word's place on its page, from 0: a correction names its words by these
+  text: string;
+  box: [number, number, number, number]; // left, top, right, bottom
+  confidence: number; // how sure OCR was, 0 to 100; a CA's correction is 100
+  corrected?: boolean;
+  read?: string; // what OCR read, where a CA corrected it
+};
+export type ReadingLine = { line: number; words: ReadingWord[] };
+export type ReadingPage = { page: number; width: number; height: number; lines: ReadingLine[] };
+// One correction: consecutive words of one page by their places, what they say ("" drops them) and the CA's reference.
+export type Correction = { page: number; words: number[]; text: string; by: string };
+export type Reading = {
+  format: string;
+  document: string;
+  sha256: string;
+  dpi: number;
+  engine: Record<string, string>;
+  words: number;
+  low: number; // a word read with less confidence than this is one OCR was unsure of
+  corrections: (Correction & { read: string })[];
+  pages: ReadingPage[];
+  names: string[]; // the case's files that are this scan
+  pictures: boolean; // whether the case keeps the scan, so its pages can be shown
 };
 
 // A file's rows as a map reads them (POST /firms/{firm}/maps/preview): the rows a header may be in and the
@@ -702,6 +736,21 @@ export const api = {
   },
   removeReference: (caseId: string, kind: string) =>
     call<CaseRecord>(`/cases/${path(caseId)}/references/${path(kind)}`, { method: "DELETE" }),
+  // A scan's reading, as the case keeps it, to check against the scan's pages.
+  getReading: (caseId: string, sha: string, signal?: AbortSignal) => call<Reading>(`/cases/${path(caseId)}/readings/${path(sha)}`, { signal }),
+  // All of the reading's corrections: the list given replaces the list kept. The words as OCR read them stay.
+  putCorrections: (caseId: string, sha: string, corrections: Correction[]) =>
+    call<Reading>(`/cases/${path(caseId)}/readings/${path(sha)}/corrections`, json("PUT", { corrections })),
+  // A page of the scan as a picture, drawn at dpi dots per inch.
+  readingPageUrl: (caseId: string, sha: string, page: number, dpi = 100) =>
+    `${API}/cases/${path(caseId)}/readings/${path(sha)}/pages/${page}?dpi=${dpi}`,
+  // A reading made with arth ocr on another computer, for a scan this one cannot read.
+  putReading: (caseId: string, file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return call<Reading>(`/cases/${path(caseId)}/readings`, { method: "PUT", body: form });
+  },
+  removeReading: (caseId: string, sha: string) => call<CaseRecord>(`/cases/${path(caseId)}/readings/${path(sha)}`, { method: "DELETE" }),
   putCaInputs: (caseId: string, inputs: Record<string, string>) =>
     call<CaseRecord>(`/cases/${path(caseId)}/ca_inputs`, json("PUT", { ca_inputs: inputs })),
   startRun: (caseId: string) => call<Run>(`/cases/${path(caseId)}/runs`, { method: "POST" }),
@@ -731,10 +780,16 @@ export const api = {
   firmMaps: (firm: string, signal?: AbortSignal) => call<FirmMaps>(`/firms/${path(firm.trim())}/maps`, { signal }),
   // The file's rows as a map reads them; the service keeps nothing.
   // A password-protected PDF's password goes with each read and is kept nowhere; header names a PDF's header line.
-  previewMap: (firm: string, file: File, options: { password?: string; header?: { page: number; line: number; below: boolean } } = {}) => {
+  // With a case, a scan reads through the reading the case keeps of it.
+  previewMap: (
+    firm: string,
+    file: File,
+    options: { password?: string; caseId?: string; header?: { page: number; line: number; below: boolean } } = {},
+  ) => {
     const form = new FormData();
     form.append("file", file, file.name);
     if (options.password) form.append("password", options.password);
+    if (options.caseId) form.append("case_id", options.caseId);
     if (options.header) {
       form.append("header_page", String(options.header.page));
       form.append("header_line", String(options.header.line));
@@ -743,11 +798,12 @@ export const api = {
     return call<MapPreview>(`/firms/${path(firm.trim())}/maps/preview`, { method: "POST", body: form });
   },
   // A map tried on the file before a CA confirms it; the service keeps neither.
-  checkMap: (firm: string, file: File, map: StatementMapJson, password = "") => {
+  checkMap: (firm: string, file: File, map: StatementMapJson, password = "", caseId = "") => {
     const form = new FormData();
     form.append("file", file, file.name);
     form.append("map", JSON.stringify(map));
     if (password) form.append("password", password);
+    if (caseId) form.append("case_id", caseId);
     return call<MapCheck>(`/firms/${path(firm.trim())}/maps/check`, { method: "POST", body: form });
   },
   // A CA of the firm confirms the map: the service records it with its day, and the firm's uploads and runs read

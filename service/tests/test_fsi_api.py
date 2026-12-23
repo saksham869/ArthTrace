@@ -18,6 +18,7 @@ import fsi_samples  # noqa: E402
 import make_pack  # noqa: E402
 import pdf_samples  # noqa: E402
 
+from arth_engine.kernel import scans  # noqa: E402
 from arth_service.main import create_app  # noqa: E402
 
 CASE = {
@@ -186,11 +187,12 @@ def test_a_pdf_statement_runs_like_the_schedule_and_its_evidence_names_page_and_
     assert (source["cells"]["Pay date"], source["cells"]["Gross"]) == ("20 Nov 2025", "123.45")
 
 
-def test_a_locked_or_scanned_pdf_is_refused_at_upload_with_the_reason(client):
+def test_a_locked_or_scanned_pdf_is_refused_at_upload_with_the_reason(client, monkeypatch):
+    monkeypatch.setattr(scans.shutil, "which", lambda name: None)  # a computer without Tesseract, whatever this one has
     case_id = client.post("/cases", json=CASE).json()["id"]
     for name, blob, reason in (
         ("locked.pdf", pdf_samples.LOCKED, "password-protected"),
-        ("scan.pdf", pdf_samples.SCANNED, "no text, only pictures"),
+        ("scan.pdf", pdf_samples.SCANNED, "a PDF of pictures with no text, and ArthTrace cannot read it on this computer"),
     ):
         refused = client.post(f"/cases/{case_id}/documents", files=[("files", (name, blob, "application/pdf"))])
         assert refused.status_code == 422 and reason in refused.json()["detail"]

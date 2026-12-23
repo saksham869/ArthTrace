@@ -218,7 +218,7 @@ cd engine && uv run arth run ../testpack/out/bank-scan --pack ledger_bank
 uv run arth map check ../testpack/out/bank-scan/example-bank-scan.pdf ../testpack/out/bank-scan/example-bank-pdf.map.json --reading ../testpack/out/bank-scan/example-bank-scan.reading.json
 ```
 
-The screens do not take a scan yet: a scanned PDF uploaded is refused, with how ArthTrace reads one.
+On the screens, a scan uploaded to a case is read by OCR there and then, on a computer with Tesseract, and the case keeps the reading and the scan whether or not the file is added. A scan that no reader or map takes is refused with a button to check its reading: each line of the scan is shown as scanned, with the words OCR read in it set under their boxes, the ones it was unsure of marked. The CA corrects a word, takes in the next word to join two that OCR split, or drops one, and saves with their CA reference; the service checks every correction, and the scan is sent again and read through the corrected reading. On a computer without Tesseract, the refusal offers to take a reading made with `arth ocr` elsewhere.
 
 ## Your own files
 

@@ -267,3 +267,34 @@ def test_tesseract_reads_the_scan_as_the_kept_reading_says(tmp_path, capsys):
     read = [word[0] for page in fresh["pages"] for word in page["words"]]
     same = sum((Counter(read) & Counter(kept)).values())  # the words both readings hold, as many times as both do
     assert same >= 0.98 * len(kept), (same, len(read), len(kept))
+
+
+def test_a_screen_shows_the_reading_line_by_line_and_what_ocr_read_where_a_ca_corrected_it():
+    shown = scans.summary(scans.parse(bank_samples.EXAMPLE_SCAN_READING, "test"))
+    assert (shown["words"], shown["low"], [len(page["lines"]) for page in shown["pages"]]) == (349, 80, [28, 22])
+    balance = next(word for line in shown["pages"][0]["lines"] for word in line["words"] if word["place"] == 105)
+    assert balance == {"place": 105, "text": "2,31,649.60", "box": balance["box"], "confidence": 100, "corrected": True,
+                       "read": "2,31 ,649.60"}  # fmt: skip
+    assert [(item["page"], item["words"], item["read"]) for item in shown["corrections"][:2]] == [
+        (1, [26], "No/"),
+        (1, [105, 106], "2,31 ,649.60"),
+    ]
+    assert json.loads(json.dumps(shown)) == shown  # whole numbers and text only, as a screen takes it
+
+
+@pytest.mark.skipif(importlib.util.find_spec("pypdfium2") is None and not REQUIRED, reason="pypdfium2 is not installed")
+def test_a_scans_page_is_drawn_as_a_grey_picture_to_check_the_reading_against():
+    import struct
+    import zlib
+
+    drawn = scans.picture(bank_samples.EXAMPLE_SCAN, 2)
+    width, height, depth, kind = struct.unpack(">IIBB", drawn[16:26])
+    assert drawn[:8] == b"\x89PNG\r\n\x1a\n" and (width, height, depth, kind) == (827, 1170, 8, 0)
+    data = drawn[drawn.index(b"IDAT") + 4 : drawn.index(b"IEND") - 8]
+    rows = zlib.decompress(data)
+    assert len(rows) == (width + 1) * height and rows[0] == 0  # each row unfiltered
+    assert min(rows[1 : width + 1]) > 200  # the top of the page is paper
+    with pytest.raises(scans.ScanRefused, match="the scan has no page 3"):
+        scans.picture(bank_samples.EXAMPLE_SCAN, 3)
+    with pytest.raises(scans.ScanRefused, match="too large to draw"):
+        scans.picture(bank_samples.EXAMPLE_SCAN, 1, dpi=5000)

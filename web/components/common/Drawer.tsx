@@ -13,6 +13,7 @@ export default function Drawer({
   children,
   footer,
   label,
+  wide = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -21,6 +22,7 @@ export default function Drawer({
   children: ReactNode;
   footer?: ReactNode;
   label: string;
+  wide?: boolean; // for a panel that shows a page of a document across its width
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -40,6 +42,7 @@ export default function Drawer({
     window.setTimeout(() => (panel.current?.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current)?.focus(), 0);
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        if (event.defaultPrevented) return; // something inside the panel took it, such as an editor closing
         event.preventDefault();
         close.current();
       } else if (event.key === "Tab") {
@@ -70,7 +73,7 @@ export default function Drawer({
   return (
     <>
       <div className="drawer-scrim" onClick={onClose} aria-hidden="true" />
-      <div className="drawer" role="dialog" aria-modal="true" aria-labelledby={headingId} aria-describedby={undefined} data-label={label} ref={panel} tabIndex={-1}>
+      <div className={wide ? "drawer wide" : "drawer"} role="dialog" aria-modal="true" aria-labelledby={headingId} aria-describedby={undefined} data-label={label} ref={panel} tabIndex={-1}>
         <div className="drawer-head">
           <div className="grow stack" style={{ gap: 4 }}>
             {subtitle}

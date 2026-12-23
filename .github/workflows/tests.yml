@@ -67,8 +67,8 @@ jobs:
         run: uv run --locked pytest -q -rs tests/test_workbook.py tests/test_fsi_dividends.py tests/test_funds_ledger.py tests/test_ledger_bank.py tests/test_ftc.py tests/test_xls.py
 
   ocr:
-    # Tesseract reading the test pack's scan as the kept reading says (kernel/scans.py). A run reads a scan through
-    # the reading its case keeps and never needs Tesseract, so only arth ocr's own test does.
+    # Tesseract reading the test pack's scan as the kept reading says (kernel/scans.py), with arth ocr and when the
+    # scan is uploaded to a case. A run reads a scan through the reading its case keeps and never needs Tesseract.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -90,6 +90,11 @@ jobs:
         env:
           ARTH_REQUIRE_OCR: "1"
         run: uv run --locked --extra ocr pytest -q -rs tests/test_scans.py
+      - name: Read a scan uploaded to a case, and every scan test of the service
+        working-directory: service
+        env:
+          ARTH_REQUIRE_OCR: "1"
+        run: uv sync --locked && uv run --locked pytest -q -rs tests/test_scans_api.py
 
   service:
     runs-on: ubuntu-latest

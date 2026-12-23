@@ -36,8 +36,10 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
+import zlib
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 from statistics import median
@@ -207,6 +209,76 @@ def text(reading: ScanReading) -> pdf.PdfText:
         width, height = round(page.width * scale, 2), round(page.height * scale, 2)
         pages.append(pdf.Page(page.number, width, height, tuple(built), 0))
     return pdf.PdfText(tuple(pages))
+
+
+def summary(reading: ScanReading) -> dict[str, Any]:
+    """The reading as a screen shows it to a CA checking it against the scan: each page's lines of words,
+    corrections made, each word with its place, text, box in pixels, confidence and whether a CA corrected it,
+    and what OCR read where a CA corrected it. Every correction is listed too, with the words it replaced."""
+    found = lines(reading)
+    read: dict[tuple[int, int], str] = {}
+    corrections = []
+    for correction in reading.corrections:
+        words = reading.pages[correction.page - 1].words
+        read[(correction.page, correction.words[0])] = " ".join(words[place][0] for place in correction.words)
+        corrections.append({"page": correction.page, "words": list(correction.words), "text": correction.text,
+                            "by": correction.by, "read": read[(correction.page, correction.words[0])]})  # fmt: skip
+    pages = []
+    for page in reading.pages:
+        shown = []
+        for number, words in enumerate(found[page.number], start=1):
+            listed = []
+            for place, text, left, top, right, bottom, sure, corrected in words:
+                word = {"place": place, "text": text, "box": [left, top, right, bottom], "confidence": sure}
+                if corrected:
+                    word.update(corrected=True, read=read[(page.number, place)])
+                listed.append(word)
+            shown.append({"line": number, "words": listed})
+        pages.append({"page": page.number, "width": page.width, "height": page.height, "lines": shown})
+    return {
+        "format": FORMAT,
+        "document": reading.document,
+        "sha256": reading.sha256,
+        "dpi": reading.dpi,
+        "engine": reading.engine,
+        "words": sum(len(page.words) for page in reading.pages),
+        "low": LOW,
+        "corrections": corrections,
+        "pages": pages,
+    }
+
+
+def picture(blob: bytes, page: int, dpi: int = 100) -> bytes:
+    """A scan's page as a grey PNG picture, for a screen to show beside its reading. Needs pypdfium2."""
+    try:
+        import pypdfium2
+    except ImportError:
+        raise ScanRefused("pypdfium2, which draws a scan's pages, is not installed: uv sync --extra ocr") from None
+    try:
+        document = pypdfium2.PdfDocument(blob)
+    except pypdfium2.PdfiumError as exc:
+        raise ScanRefused(f"the PDF's pages cannot be drawn ({exc})") from None
+    try:
+        if not 1 <= page <= len(document):
+            raise ScanRefused(f"the scan has no page {page}")
+        drawn = document[page - 1]
+        if max(drawn.get_size()) * dpi / 72 > MAX_SIDE:
+            raise ScanRefused(f"page {page} is too large to draw at {dpi} dots per inch")
+        bitmap = drawn.render(scale=dpi / 72, grayscale=True)
+        return _png(bytes(bitmap.buffer), bitmap.width, bitmap.height, bitmap.stride)
+    finally:
+        document.close()
+
+
+def _png(buffer: bytes, width: int, height: int, stride: int) -> bytes:
+    """A grey picture as a PNG file: each row with no filter, the rows compressed once."""
+    rows = b"".join(b"\x00" + buffer[row * stride : row * stride + width] for row in range(height))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)  # 8 bits a pixel, grey, no interlacing
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b"")
 
 
 def check(used: Sequence[ScanReading], records: Iterable[Any]) -> list[Finding]:

@@ -359,3 +359,51 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* A scan's reading, checked against the scan: each line of the page as scanned, the words OCR read in it set
+   under their boxes in the monospaced face, where a stray space or a missing dot shows. */
+.drawer.wide { width: min(1040px, 100vw); }
+.reading-lede { max-width: 78ch; }
+.reading-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--text-2); }
+.reading-key li { display: inline-flex; align-items: center; gap: 6px; }
+.reading-key li::before { content: ""; width: 22px; height: 12px; border-radius: 2px; }
+.reading-key li[data-state="unsure"]::before { background: var(--warn-weak); box-shadow: inset 0 -2px 0 var(--warn); }
+.reading-key li[data-state="corrected"]::before { background: var(--good-weak); box-shadow: inset 0 -2px 0 var(--good); }
+.reading-key li[data-state="pending"]::before { background: var(--good-weak); outline: 1px dashed var(--good); outline-offset: -1px; }
+.reading-lines { flex: none; overflow-x: auto; margin: 0 -2px; padding: 0 2px; } /* never a scroll area of its own inside the panel's */
+.reading-lines-inner { min-width: 620px; }
+.reading-line { padding: 10px 0 14px; border-top: 1px solid var(--border); scroll-margin: 16px; }
+.reading-line[data-flash="true"] { animation: reading-flash 1.6s ease-out; }
+@keyframes reading-flash { from { background: var(--accent-weak); } }
+.reading-line-head { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.reading-line-head > span:first-child { color: var(--text-2); font-weight: 500; }
+.scan-strip { --paper: #fff; position: relative; overflow: hidden; background: var(--paper); border-radius: 2px; box-shadow: 0 0 0 1px var(--border); }
+.scan-strip::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(to bottom, color-mix(in srgb, var(--paper) 88%, transparent), transparent 20%, transparent 80%, color-mix(in srgb, var(--paper) 88%, transparent)); }
+.scan-strip img { position: absolute; left: 0; width: 100%; height: auto; user-select: none; pointer-events: none; }
+[data-theme="dark"] .scan-strip img { filter: brightness(0.84); }
+[data-theme="dark"] .scan-strip { --paper: #d6d6d6; }
+.scan-box { position: absolute; border-radius: 2px; cursor: pointer; mix-blend-mode: multiply; }
+.scan-box[data-state="unsure"] { background: rgba(227, 163, 59, 0.2); box-shadow: 0 3px 0 -1px rgba(154, 91, 0, 0.9); }
+.scan-box[data-state="corrected"], .scan-box[data-state="pending"] { background: rgba(10, 125, 79, 0.14); box-shadow: 0 3px 0 -1px rgba(10, 125, 79, 0.85); }
+.scan-box[data-state="pending"] { outline: 1px dashed rgba(10, 125, 79, 0.9); outline-offset: 1px; }
+.scan-box[data-state="dropping"], .scan-box[data-state="restoring"] { background: rgba(14, 17, 22, 0.08); outline: 1px dashed rgba(14, 17, 22, 0.5); outline-offset: 1px; }
+.scan-box[data-hover="true"] { outline: 1px solid rgba(10, 86, 230, 0.6); outline-offset: 1px; }
+.scan-box[data-picked="true"] { background: rgba(10, 86, 230, 0.14); outline: 2px solid #0a56e6; outline-offset: 1px; }
+.reading-words { position: relative; margin-top: 6px; font: 12px/20px var(--mono); font-variant-numeric: tabular-nums; }
+.reading-word { position: absolute; height: 22px; padding: 0 3px; border: 1px solid transparent; border-radius: 3px; background: none; color: var(--text); font: inherit; line-height: 20px; white-space: pre; overflow: hidden; cursor: pointer; text-align: left; }
+.reading-word:hover { background: var(--surface-2); }
+.reading-word[data-state="unsure"] { color: var(--warn); text-decoration: underline dotted; text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.reading-word[data-state="corrected"] { color: var(--good); text-decoration: underline; text-underline-offset: 3px; }
+.reading-word[data-state="pending"] { color: var(--good); border-color: var(--good); border-style: dashed; background: var(--good-weak); }
+.reading-word[data-state="dropping"] { color: var(--text-3); text-decoration: line-through; border-color: var(--border-strong); border-style: dashed; }
+.reading-word[data-state="restoring"] { color: var(--text-2); border-color: var(--border-strong); border-style: dashed; }
+.reading-word[aria-pressed="true"] { background: var(--accent-weak); border-color: var(--accent); border-style: solid; color: var(--accent); }
+.reading-word:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 1; }
+.reading-editor { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border-strong); border-left: 3px solid var(--accent); border-radius: var(--radius); display: flex; flex-direction: column; gap: 8px; }
+.reading-read { white-space: pre-wrap; padding: 1px 4px; border-radius: 3px; background: var(--surface-2); }
+.reading-editor input.reading-input { font-family: var(--mono); font-size: 13px; width: 260px; max-width: 100%; }
+.reading-foot { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; }
+.reading-foot .field input { width: 220px; max-width: 100%; }
+.link-button { all: unset; cursor: pointer; color: var(--accent); }
+.link-button:disabled { cursor: default; color: var(--text-2); }
+.link-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }

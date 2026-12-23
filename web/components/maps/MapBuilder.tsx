@@ -68,6 +68,7 @@ export default function MapBuilder({
   firm,
   kind,
   file,
+  caseId = "",
   onClose,
   onRecorded,
 }: {
@@ -75,6 +76,7 @@ export default function MapBuilder({
   firm: string;
   kind: string; // the kind of document the map reads, such as bank.statement
   file: File | null;
+  caseId?: string; // the case the file is for: a scan reads through the reading the case keeps of it
   onClose: () => void;
   onRecorded: (map: StoredMap, password: string) => void; // a PDF's password, for the one upload that follows, or ""
 }) {
@@ -121,7 +123,7 @@ export default function MapBuilder({
     setRecordError("");
     setTable(null);
     setSkipText("");
-    api.previewMap(firm, file, { password: secretFor.current?.file === file ? secretFor.current.password : "" }).then(
+    api.previewMap(firm, file, { password: secretFor.current?.file === file ? secretFor.current.password : "", caseId }).then(
       (value) => live() && setPreview({ state: "ok", value }),
       (problem) => live() && setPreview({ state: "failed", message: problemText(problem, "The file could not be shown.") }),
     );
@@ -129,7 +131,7 @@ export default function MapBuilder({
       (value) => live() && setListed({ state: "ok", value }),
       (problem) => live() && setListed({ state: "failed", message: problemText(problem, "The firm's maps could not be loaded.") }),
     );
-  }, [open, file, firm, kind, attempt]);
+  }, [open, file, firm, kind, attempt, caseId]);
 
   // A PDF's lines split under the header the CA picked, as a run splits them; asked again when the header changes.
   const pdfForm = preview.state === "ok" && preview.value.form === "pdf";
@@ -139,11 +141,11 @@ export default function MapBuilder({
     const mine = ++latestTable.current;
     setTable({ state: "loading" });
     const password = secretFor.current?.file === file ? secretFor.current.password : "";
-    api.previewMap(firm, file, { password, header: { page: headerPage, line: headerRow, below: headerBelow } }).then(
+    api.previewMap(firm, file, { password, caseId, header: { page: headerPage, line: headerRow, below: headerBelow } }).then(
       (value) => mine === latestTable.current && setTable({ state: "ok", value }),
       (problem) => mine === latestTable.current && setTable({ state: "failed", message: problemText(problem, "The lines under the header could not be read.") }),
     );
-  }, [open, file, firm, pdfForm, headerRow, headerPage, headerBelow]);
+  }, [open, file, firm, caseId, pdfForm, headerRow, headerPage, headerBelow]);
 
   const title = "Teach ArthTrace this layout";
   const subtitle = <span className="tiny faint">{file?.name}</span>;
@@ -283,7 +285,7 @@ export default function MapBuilder({
     setTryError("");
     setRecordError("");
     try {
-      setTried({ key: JSON.stringify(map), result: await api.checkMap(firm, file, map, secret()) });
+      setTried({ key: JSON.stringify(map), result: await api.checkMap(firm, file, map, secret(), caseId) });
     } catch (problem) {
       setTried(null);
       setTryError(problemText(problem, "The map could not be tried."));

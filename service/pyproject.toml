@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "ArthTrace service: a small API around the engine, for the demo screens."
 requires-python = ">=3.12"
 dependencies = [
-    "arth-engine",
+    "arth-engine[ocr]",  # pypdfium2 draws a scan's pages; reading one at upload needs Tesseract too
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "python-multipart>=0.0.9",

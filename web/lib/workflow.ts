@@ -136,6 +136,7 @@ export const CODES: Record<string, string> = {
   E16: "A line could be matched in more than one way",
   E17: "The files name different holders",
   E18: "The files may name one holder, which a CA confirms",
+  E19: "Figures read from a scan by OCR, for a CA to check",
 };
 
 export const DECISIONS = {

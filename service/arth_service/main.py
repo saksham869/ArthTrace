@@ -6,7 +6,15 @@
     POST /cases/{id}/documents       upload files; a file the case's workflow cannot read is refused here.
                                      A password-protected PDF comes with its password: the service keeps
                                      an unlocked copy and the locked file's hash, never the password
-    DELETE /cases/{id}/documents/{n} take a file out of the case
+                                     A scanned PDF is read once by OCR here, and the case keeps the reading
+    DELETE /cases/{id}/documents/{n} take a file out of the case, and a scan's reading with it
+    GET  /cases/{id}/readings/{sha}  a scan's reading as a CA checks it: its lines of words, corrections made
+    PUT  /cases/{id}/readings/{sha}/corrections
+                                     the CA's corrections to the words OCR misread; a run reads them from then on
+    GET  /cases/{id}/readings/{sha}/pages/{n}
+                                     a scan's page as a picture, to check the reading against
+    PUT  /cases/{id}/readings        a reading made with arth ocr elsewhere, for a scan this computer cannot read
+    DELETE /cases/{id}/readings/{sha} forget a reading of a scan that is not one of the case's files
     PUT  /cases/{id}/references/{k}  upload the case's reference file of kind k, such as SBI's rates
     DELETE /cases/{id}/references/{k} take it out again
     PUT  /cases/{id}/ca_inputs       the CA's inputs the workflow takes, such as the rate of Indian tax
@@ -52,19 +60,20 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from arth_engine import registry
 from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, ConsentMissing, DuplicateDocument, UnknownLayout
-from arth_engine.kernel import pdf, templates
+from arth_engine.kernel import pdf, scans, templates
 from arth_engine.kernel import maps as statement_maps
 from arth_engine.kernel.ids import document_id
 from arth_engine.model import set_aside
@@ -148,6 +157,10 @@ class NewConsent(BaseModel):
     withdrawn_at: str | None = None
 
 
+class NewCorrections(BaseModel):
+    corrections: list[dict] = Field(default_factory=list)  # each {"page", "words", "text", "by"} (kernel/scans.py)
+
+
 class NewCaInputs(BaseModel):
     ca_inputs: dict[str, str] = Field(description='each name and its value as a string: {"indian_tax_rate": "31.2"}')
 
@@ -213,6 +226,76 @@ def create_app(root: Path | None = None) -> FastAPI:
         if isinstance(exc, (Conflict, ConsentMissing, DuplicateDocument)):
             return HTTPException(409, str(exc))
         return HTTPException(422, str(exc))
+
+    def is_scan(blob: bytes) -> bool:
+        """A PDF with no text on any page: a scan, which reads only through its reading (kernel/scans.py)."""
+        if not pdf.is_pdf(blob):
+            return False
+        try:
+            pdf.read(blob)
+        except pdf.Scanned:
+            return True
+        except pdf.PdfRefused:
+            return False
+        return False
+
+    def kept_reading(case_id: str, sha: str, where: str) -> scans.ScanReading | None:
+        raw = store.reading(case_id, sha)
+        return None if raw is None else scans.parse(raw, where)
+
+    def scan_text(case_id: str, name: str, blob: bytes) -> tuple[str, pdf.PdfText]:
+        """A scan's text from the reading the case keeps, made now by OCR when it has none: the reading is kept,
+        with the scan, whether or not the file is then added, so a CA can check and correct it."""
+        sha = document_id(blob)
+        if store.reading(case_id, sha) is None:
+            try:
+                raw = scans.read(blob)
+            except scans.ScanRefused as exc:
+                raise HTTPException(
+                    422,
+                    f"{name} is a scan, a PDF of pictures with no text, and ArthTrace cannot read it on this computer: "
+                    f"{exc}. A reading made with arth ocr elsewhere can be uploaded for it; nothing was added",
+                ) from exc
+            store.save_reading(case_id, sha, scans.dumps(raw))
+        if store.scan(case_id, sha) is None:
+            store.save_scan(case_id, sha, blob)
+        reading = kept_reading(case_id, sha, f"case {case_id}, the reading of {name}")
+        assert reading is not None
+        return sha, scans.text(reading)
+
+    def scan_texts(case_id: str | None, blob: bytes) -> dict[str, pdf.PdfText]:
+        """The scan's text for the map screens, from the reading its case keeps; none for any other file."""
+        if not case_id or not is_scan(blob):
+            return {}
+        try:
+            reading = kept_reading(case_id, document_id(blob), f"case {case_id}, a reading")
+        except NotFound as exc:
+            raise fail(exc) from exc
+        return {} if reading is None else {reading.document: scans.text(reading)}
+
+    def case_view(case: dict) -> dict:
+        """The case as the screens show it, with what each kept reading of a scan holds."""
+        brief = {}
+        for sha, raw in store.readings(case["id"]).items():
+            reading = scans.parse(raw, f"case {case['id']}, a reading")
+            low = sum(1 for page in scans.lines(reading).values() for words in page
+                      if any(word[6] < scans.LOW and not word[7] for word in words))  # fmt: skip
+            brief[sha] = {
+                "pages": len(reading.pages),
+                "words": sum(len(page.words) for page in reading.pages),
+                "corrections": len(reading.corrections),
+                "low_lines": low,
+                "in_case": any(document["sha256"] == sha for document in case["documents"]),
+            }
+        return dict(case, readings=brief)
+
+    def reading_view(case_id: str, sha: str) -> dict:
+        case = store.load_case(case_id)
+        reading = kept_reading(case_id, sha, f"case {case_id}, a reading")
+        if reading is None:
+            raise NotFound(f"case {case_id} keeps no reading of a file with that hash")
+        names = [document["name"] for document in case["documents"] if document["sha256"] == sha]
+        return dict(scans.summary(reading), names=names, pictures=store.scan(case_id, sha) is not None)
 
     def pack_of(case: dict) -> WorkflowPack:
         workflow = case.get("workflow", ITR3_FNO.id)
@@ -307,6 +390,10 @@ def create_app(root: Path | None = None) -> FastAPI:
             rule_confirmations=parse_rule_confirmations(store.active_confirmations(case["firm_ref"]), where),
             maps=firm_maps(case["firm_ref"]),  # the run records each one that reads a file
         )
+        kept = store.readings(case_id)  # each scan in the case reads through its reading
+        readings = tuple(scans.parse(kept[document["sha256"]], f"{where}: the reading of {document['name']}")
+                         for document in case["documents"] if document["sha256"] in kept)  # fmt: skip
+        engine_case = replace(engine_case, readings=readings)
         folder = store.case_folder(case_id) / "documents"
         result = run(engine_case, pack, Ports(reader=DirectoryReader(folder), clock=SystemClock(), events=EventList()))
         run_id = result.manifest_sha256[:16]
@@ -810,7 +897,7 @@ def create_app(root: Path | None = None) -> FastAPI:
     @app.get("/cases/{case_id}")
     def get_case(case_id: str) -> dict:
         try:
-            return store.load_case(case_id)
+            return case_view(store.load_case(case_id))
         except NotFound as exc:
             raise fail(exc) from exc
 
@@ -850,20 +937,30 @@ def create_app(root: Path | None = None) -> FastAPI:
                 unlocked[Path(name).name] = {"sha256": document_id(blob), "size": len(blob)}
                 blob = copy
             items.append((name, blob))
-        for name, blob in items:  # the same detection the run uses, so a bad file never enters the case
-            try:
-                adapter, _ = registry.detect(blob, name, adapters)
-            except UnknownLayout as exc:  # each reader's reason, such as a password on a PDF
-                why = "; ".join(exc.reasons)
-                raise HTTPException(
-                    422,
-                    f"{name} is not a file ArthTrace reads for this case yet ({pack.reads}), so nothing was added. "
-                    f"What each reader found: {why}",
-                ) from exc
-            except AmbiguousLayout as exc:
-                raise HTTPException(422, str(exc)) from exc
-            if adapter.kind not in pack.inputs:
-                raise HTTPException(422, f"{name} is a {adapter.kind} file, which this workflow does not read")
+        texts: dict[str, pdf.PdfText] = {}
+        scanned: set[str] = set()
+        for name, blob in items:  # a scan is read once by OCR, and the case keeps the reading
+            if is_scan(blob):
+                sha, text = scan_text(case_id, name, blob)
+                texts[sha] = text
+                scanned.add(name)
+        with pdf.scans(texts):
+            for name, blob in items:  # the same detection the run uses, so a bad file never enters the case
+                try:
+                    adapter, _ = registry.detect(blob, name, adapters)
+                except UnknownLayout as exc:  # each reader's reason, such as a password on a PDF
+                    why = "; ".join(exc.reasons)
+                    scan = (" It is a scan, read by OCR: check its reading against the scan and correct what it "
+                            "misread, then upload it again." if name in scanned else "")  # fmt: skip
+                    raise HTTPException(
+                        422,
+                        f"{name} is not a file ArthTrace reads for this case yet ({pack.reads}), so nothing was added."
+                        f"{scan} What each reader found: {why}",
+                    ) from exc
+                except AmbiguousLayout as exc:
+                    raise HTTPException(422, str(exc)) from exc
+                if adapter.kind not in pack.inputs:
+                    raise HTTPException(422, f"{name} is a {adapter.kind} file, which this workflow does not read")
         try:
             return {"case_id": case_id, "added": store.add_documents(case_id, items, unlocked)}
         except (NotFound, Conflict) as exc:
@@ -873,8 +970,80 @@ def create_app(root: Path | None = None) -> FastAPI:
     def remove_document(case_id: str, name: str) -> dict:
         try:
             store.remove_document(case_id, name)
-            return store.load_case(case_id)
+            return case_view(store.load_case(case_id))
         except NotFound as exc:
+            raise fail(exc) from exc
+
+    @app.get("/cases/{case_id}/readings/{sha}")
+    def get_reading(case_id: str, sha: str) -> dict:
+        """A scan's reading as a CA checks it against the scan: each page's lines of words, with each word's box,
+        how sure OCR was of it and, where a CA corrected it, what OCR read; and every correction."""
+        try:
+            return reading_view(case_id, sha)
+        except NotFound as exc:
+            raise fail(exc) from exc
+
+    @app.put("/cases/{case_id}/readings/{sha}/corrections")
+    def put_corrections(case_id: str, sha: str, body: NewCorrections) -> dict:
+        """The CA's corrections to a reading, all of them: each names the page, the words in a row by their places
+        (from 0), what they say ("" drops them) and the CA's reference. The words as read stay in the reading,
+        and the case's next run reads the corrected words, as a new run."""
+        try:
+            raw = store.reading(case_id, sha)
+            if raw is None:
+                raise NotFound(f"case {case_id} keeps no reading of a file with that hash")
+            changed = dict(raw, corrections=body.corrections)
+            scans.parse(changed, "the corrections")
+            store.save_reading(case_id, sha, scans.dumps(changed))
+            return reading_view(case_id, sha)
+        except (ArthError, NotFound) as exc:
+            raise fail(exc) from exc
+
+    @app.get("/cases/{case_id}/readings/{sha}/pages/{page}")
+    def reading_page(case_id: str, sha: str, page: int, dpi: int = Query(100, ge=50, le=200)) -> Response:
+        """A page of the scan as a grey picture drawn at dpi dots per inch, to check its reading against. The
+        reading's word boxes are in pixels at the reading's dots per inch; the picture's size says how to scale them."""
+        try:
+            blob = store.scan(case_id, sha)
+        except NotFound as exc:
+            raise fail(exc) from exc
+        if blob is None:
+            raise HTTPException(404, "the case keeps this reading without its scan: upload the scan to see its pages")
+        try:
+            picture = scans.picture(blob, page, dpi)
+        except scans.ScanRefused as exc:
+            raise HTTPException(422, str(exc)) from exc
+        return Response(picture, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+    @app.put("/cases/{case_id}/readings")
+    async def put_reading(case_id: str, file: UploadFile = File(...)) -> dict:
+        """A scan's reading made with arth ocr on another computer, for a scan this one cannot read: kept as
+        given, and the scan reads through it when it is uploaded."""
+        name, blob = file.filename or "the reading", await file.read()
+        try:
+            store.load_case(case_id)
+            raw = json.loads(blob.decode("utf-8"))
+            reading = scans.parse(raw, name)
+            store.save_reading(case_id, reading.document, scans.dumps(raw))
+            return reading_view(case_id, reading.document)
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise HTTPException(422, f"{name} is not a reading: not JSON text ({exc})") from exc
+        except (ArthError, NotFound) as exc:
+            raise fail(exc) from exc
+
+    @app.delete("/cases/{case_id}/readings/{sha}")
+    def remove_reading(case_id: str, sha: str) -> dict:
+        """Forgets a reading, and the scan kept with it, of a file that is not one of the case's files: a file in
+        the case keeps its reading until the file is removed."""
+        try:
+            case = store.load_case(case_id)
+            if any(document["sha256"] == sha for document in case["documents"]):
+                raise Conflict("the scan is one of the case's files: remove the file, and its reading goes with it")
+            if store.reading(case_id, sha) is None:
+                raise NotFound(f"case {case_id} keeps no reading of a file with that hash")
+            store.remove_reading(case_id, sha)
+            return case_view(store.load_case(case_id))
+        except (NotFound, Conflict) as exc:
             raise fail(exc) from exc
 
     @app.put("/cases/{case_id}/references/{kind}")
@@ -902,7 +1071,7 @@ def create_app(root: Path | None = None) -> FastAPI:
     def remove_reference(case_id: str, kind: str) -> dict:
         try:
             store.remove_reference(case_id, kind)
-            return store.load_case(case_id)
+            return case_view(store.load_case(case_id))
         except NotFound as exc:
             raise fail(exc) from exc
 
@@ -915,7 +1084,7 @@ def create_app(root: Path | None = None) -> FastAPI:
             where = f"case {case_id}"
             case["ca_inputs"] = dict(check_ca_inputs(pack_of(case), parse_ca_inputs(body.ca_inputs, where), where))
             store.save_case(case)
-            return case
+            return case_view(case)
         except (ArthError, NotFound) as exc:
             raise fail(exc) from exc
 
@@ -1153,6 +1322,7 @@ def create_app(root: Path | None = None) -> FastAPI:
         file: UploadFile = File(...),
         definition: str = Form(..., alias="map"),
         password: str | None = Form(None),
+        case_id: str | None = Form(None),
     ) -> dict:
         """Tries a map on a file as a run reads it, before anyone confirms it: each record it reads and what
         its kind says of them all (a bank statement's opening and closing balances and whether every balance
@@ -1174,6 +1344,10 @@ def create_app(root: Path | None = None) -> FastAPI:
         adapter = spec.adapter(tried)
         name, blob = file.filename or "file", await file.read()
         blob = opened(name, blob, password)
+        with pdf.scans(scan_texts(case_id, blob)):  # a scan reads through its case's reading
+            return tried_map(tried, spec, adapter, name, blob)
+
+    def tried_map(tried: StatementMap, spec, adapter, name: str, blob: bytes) -> dict:
         if adapter.detect(blob) is None:
             return {"kind": tried.kind, "fits": False, "said": adapter.explain(blob)}
         table = statement_maps.locate(blob, tried)
@@ -1206,6 +1380,7 @@ def create_app(root: Path | None = None) -> FastAPI:
         header_page: int | None = Form(None),
         header_line: int | None = Form(None),
         header_below: bool = Form(False),
+        case_id: str | None = Form(None),
     ) -> dict:
         """A file's rows as a map reads them, to write a map from: the rows a header may be in and the first
         lines under it, then the last rows, where a statement's summary usually starts. A row with no text is
@@ -1216,7 +1391,9 @@ def create_app(root: Path | None = None) -> FastAPI:
         firm_of(firm_ref)
         name, blob = file.filename or "the file", await file.read()
         if pdf.is_pdf(blob):
-            return pdf_preview(name, opened(name, blob, password), header_page, header_line, header_below)
+            blob = opened(name, blob, password)
+            with pdf.scans(scan_texts(case_id, blob)):  # a scan reads through its case's reading
+                return pdf_preview(name, blob, header_page, header_line, header_below)
         try:
             found = templates.grid(blob)
         except templates.Unreadable as exc:
