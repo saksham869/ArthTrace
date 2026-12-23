@@ -81,6 +81,29 @@ jobs:
         working-directory: service
         run: pytest -q
 
+  windows:
+    # The engine's and the service's tests on Windows, where most CA firms work: the same files must give the
+    # same run ID on every machine, and the golden tests pin it. It reports without failing the run until it
+    # has passed once.
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the versions in uv.lock
+        working-directory: engine
+        run: pip install uv && uv sync --locked
+      - name: Test the engine on the test pack only (never client files)
+        working-directory: engine
+        run: uv run --locked pytest -q
+      - name: Test the service on the test pack only
+        if: always()
+        working-directory: service
+        run: uv sync --locked && uv run --locked pytest -q
+
   web:
     runs-on: ubuntu-latest
     timeout-minutes: 15

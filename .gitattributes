@@ -1,0 +1,9 @@
+# Every text file keeps LF line endings on every machine, Windows included, so a checkout anywhere has the
+# same bytes and the same files give the same run ID. Git tells text from binary itself; these are binary.
+* text=auto eol=lf
+*.pdf binary
+*.xlsx binary
+*.xls binary
+*.zip binary
+*.png binary
+*.woff2 binary
