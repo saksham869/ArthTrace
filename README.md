@@ -9,7 +9,7 @@ This repository holds the engine first. The service, screens and API connect to 
 | Path | What it is |
 |---|---|
 | `engine/` | `arth_engine`: a pure Python library (no network, no database, no clock in its results) and the `arth` command. The kernel (runner, manifest, evidence, decisions) never imports a pack; `arth_engine/packs/` holds each workflow's adapters, reference data, checks, rules and working paper: ITR-3 for an F&O trader; Schedule FSI for dividends from abroad (`arth run CASE --pack fsi_dividends`, tested on made-up files only so far), where a dividend given in two files is counted once (exception E4), with the credit for tax withheld abroad; the funds ledger (`arth run CASE --pack funds_ledger`), a broker's record of a client's money, built on the layout of a real Groww statement; and the funds ledger against the bank (`--pack ledger_bank`), the first workflow that pairs two sources, with the kernel's matcher. The kernel reads PDF statements by page and line (`kernel/pdf.py`), including headers printed over two lines and values that wrap onto the next line, and Excel workbooks by sheet and row as Excel shows each cell (`kernel/xlsx.py`); ArthTrace's own templates read the same from a CSV file or a workbook (`kernel/templates.py`), and a bank's own download in a layout a CA has mapped (`kernel/maps.py`) |
-| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a schedule as a CSV file and as an Excel workbook, SBI rates and PDF statements. `ledger_samples.py` writes made-up funds ledgers in Groww's layout, and `bank_samples.py` a made-up bank statement for the same year, as a CSV file and as an Excel workbook (`xlsx_writer.py` writes workbooks byte by byte, the way Excel saves one) |
+| `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a schedule as a CSV file and as an Excel workbook, SBI rates and PDF statements. `ledger_samples.py` writes made-up funds ledgers in Groww's layout, and `bank_samples.py` a made-up bank statement for the same year, as a CSV file and as Excel workbooks, and a made-up bank's own download and PDF statement (`xlsx_writer.py` and `xls_writer.py` write workbooks byte by byte, the way Excel saves them, and `pdf_writer.py` PDFs) |
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
 | `web/` | The web app: a case from consent to the evidence pack, on the service API (see `web/README.md`; a two-minute walkthrough in `web/DEMO.md`) |
 | `demo.sh` | Starts the service and the screens for the demo |
@@ -105,7 +105,7 @@ The layout was taken from a real statement its owner shared, read outside the re
 
 ## The ledger against the bank
 
-`arth run CASE --pack ledger_bank` reads a funds ledger and the bank statements of the accounts its money moves through, today in ArthTrace's bank statement template (`date,value_date,narration,reference,currency,debit,credit,balance`, oldest first), as a CSV file or an Excel workbook, or a bank's own download in a layout the firm has mapped (below). Both statements' running balances are checked line by line (E3). Then each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount, within three days. The kernel's matcher (`kernel/match.py`) does the pairing in the new matching stage, and never guesses: a deposit or withdrawal with no bank line raises E15, and one that could pair more than one way raises E16 for the CA. Bank lines that pair with nothing, such as salary and rent, raise nothing and are listed. The working paper shows every pairing with both lines, each at its place in its own statement.
+`arth run CASE --pack ledger_bank` reads a funds ledger and the bank statements of the accounts its money moves through, today in ArthTrace's bank statement template (`date,value_date,narration,reference,currency,debit,credit,balance`, oldest first), as a CSV file or an Excel workbook, or a bank's own download or PDF statement in a layout the firm has mapped (below). Both statements' running balances are checked line by line (E3). Then each deposit pairs with a bank debit and each withdrawal with a bank credit, of the same amount, within three days. The kernel's matcher (`kernel/match.py`) does the pairing in the new matching stage, and never guesses: a deposit or withdrawal with no bank line raises E15, and one that could pair more than one way raises E16 for the CA. Bank lines that pair with nothing, such as salary and rent, raise nothing and are listed. The working paper shows every pairing with both lines, each at its place in its own statement.
 
 ```bash
 python3 testpack/bank_samples.py
@@ -137,7 +137,7 @@ writes `bank.xlsx` next to `bank.csv` in `testpack/out/bank`: the same statement
 
 ## Statement maps
 
-A bank's own download, or a list of dividends such as a broker's report or a firm's own register, in a layout no adapter reads, can be read once a CA of the firm maps it: a JSON file that names the header row the bank prints, the column holding each field, and how the bank writes dates and numbers (`kernel/maps.py`). Nothing is guessed. The file must print that header exactly, spaces and capitals aside, and a row that does not fit is refused at its row, naming the bank's own column. A map never changes: a changed map is a new version. Each run records every map that read one of its files, with its hash and the CA who confirmed it, so a new version gives a new run and earlier runs stay as they were.
+A bank's own download or PDF statement, or a list of dividends such as a broker's report or a firm's own register, in a layout no adapter reads, can be read once a CA of the firm maps it: a JSON file that names the header row the bank prints, the column holding each field, and how the bank writes dates and numbers (`kernel/maps.py`). Nothing is guessed. The file must print that header exactly, spaces and capitals aside, and a row that does not fit is refused at its row, naming the bank's own column. A map never changes: a changed map is a new version. Each run records every map that read one of its files, with its hash and the CA who confirmed it, so a new version gives a new run and earlier runs stay as they were.
 
 ```json
 {
@@ -155,7 +155,7 @@ A bank's own download, or a list of dividends such as a broker's report or a fir
 
 | Part | What it says |
 |---|---|
-| `header` | The column titles the bank prints, in order, within the file's first 30 rows. The rows above it, such as the bank's name, the account and the period, are not read |
+| `header` | The column titles the bank prints, in order, within the file's first 30 rows. The rows above it, such as the bank's name, the account and the period, are not read. In a PDF, the header may take two lines and be printed on any page: a page that prints it again starts its lines under it, and a page that does not goes on under the columns before, so no line is left unread |
 | `columns` | The column for each field: `date`, `narration` and `balance` always; `value_date` and `reference` where printed; `debit` and `credit`, or `amount` and a `side` column whose markers `sides` gives, such as `{"DR": "debit", "CR": "credit"}`. A dividend list's map names `pay_date`, `payer`, `isin`, `country`, `gross` and `tax_withheld`, and `currency` where the file prints it |
 | `dates` | One of DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, DD/MM/YY, DD-MM-YY, DD-MMM-YYYY, DD-MMM-YY, DD MMM YYYY, YYYY-MM-DD and MM/DD/YYYY. YY is read as 20YY, and a workbook's date cells read as dates whatever the format |
 | `numbers` | 1,23,456.78, 123,456.78 or 123456.78. Commas must sit where that grouping puts them, so 1,234,567.00 is refused under 1,23,456.78. A number without commas reads in every style |
@@ -163,7 +163,10 @@ A bank's own download, or a list of dividends such as a broker's report or a fir
 | `currency` | A bank statement's: the account's currency. A dividend list's: the one currency every dividend is paid in, given only when the file prints no currency column |
 | `end` | The texts that start the rows after the lines, such as Statement Summary; without one, every row under the header must be a line |
 | `balance_marks` | The letters printed after a balance, and their sign |
-| `confirmed_by`, `confirmed_on` | The CA's reference, never a name, and the day. Outside the hash, which covers how the map reads |
+| `form` | `pdf` for a PDF's map. A map without one reads a CSV file or an Excel workbook, so a download's map never reads a PDF printing the same titles, nor a PDF's map a download |
+| `skip` | The texts that start the lines to pass over, such as a page footer, Opening Balance or Balance carried forward. A tried map lists each line it passed over; any other line that does not fit is refused at its place |
+| `wraps` | A PDF map's columns whose values may wrap onto the lines below, such as a long description. A line with text in those columns alone joins the row above it, and the field reads as one line. Only text may wrap: a statement's narration and reference, a dividend's payer |
+| `confirmed_by`, `confirmed_on` | The CA's reference, never a name, and the day. Outside the hash, which covers how the map reads. `form`, `skip` and `wraps` enter the hash only when a map gives them, so the maps written before them keep their hashes |
 
 Try a map on a file before anyone confirms it: `uv run arth map check example-bank.csv example-bank.map.json` prints the lines it reads and whether their balances follow (for a dividend list, the gross and tax by currency), or why it does not fit, or the first row it refuses. A case lists its maps in `case.json`, as `"maps": ["example-bank.map.json"]`, beside the files.
 
@@ -180,6 +183,14 @@ cd engine && uv run arth run ../testpack/out/fsi-mapped --pack fsi_dividends --o
 `testpack/out/fsi-mapped` holds the report of Example Broker (a broker made up for the test pack, layout and all), its map and SBI's rates. The run gives the dividend schedule's figures exactly: US ₹13,261.18, GB ₹8,420.00 and a credit of ₹3,315.09. A dividend map reads one dividend per row, with its tax beside it: a report that lists the tax on a row of its own, as some brokers' do, is not one a map reads yet.
 
 `testpack/out/bank-mapped` holds the sample ledger, the download of Example Bank (a bank made up for the test pack, layout and all) and its map. The run pairs it exactly as the template's statement pairs, and the working paper's Sources tab names the map. In the service, a CA records a map for the firm once (`POST /firms/{firm}/maps`), and the firm's uploads and runs read files in that layout from then on. On screen, the map is made from the file a case refused: the uploader offers "Teach ArthTrace this layout", which shows the file's rows, asks for the header row, each column and each format, tries the map on the file as a run would, and records it once a CA confirms. The Maps page lists the firm's maps and every version.
+
+A bank's PDF statement reads the same way. `testpack/out/bank-mapped` also holds `example-bank.pdf`, Example Bank's statement on two PDF pages, and its map, `example-bank-pdf.map.json`:
+
+```bash
+cd engine && uv run arth map check ../testpack/out/bank-mapped/example-bank.pdf ../testpack/out/bank-mapped/example-bank-pdf.map.json
+```
+
+Each line is named by its page and its line on the page: the header at page 1, line 6, 24 lines from page 1, line 9 to page 2, and the four lines the map passed over (the opening balance, the balance carried forward and brought forward, and a page footer). Run with that map, the PDF gives the CSV's lines and pairings exactly. Text drawn at an angle, such as a watermark, is not read, and a scanned PDF, which has no text, is refused: ArthTrace does no OCR. A PDF's layout cannot be taught on screen yet: its map is written as JSON and tried with `arth map check` or the service's check.
 
 ## Your own files
 

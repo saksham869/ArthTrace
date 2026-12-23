@@ -105,7 +105,8 @@ FSI_DIVIDENDS = WorkflowPack(
         "ArthTrace's dividend schedule (pay_date, payer, isin, country, currency, gross, tax_withheld) as a CSV "
         "file or an Excel workbook, "
         "or a dividend statement PDF in the sample Example Global Brokerage layout (made up, for tests and demos), "
-        "or a list of dividends in a layout the firm has mapped, such as a broker's report or the firm's own register"
+        "or a list of dividends in a layout the firm has mapped, such as a broker's report (in PDF too) or the firm's "
+        "own register"
     ),
     maps=(MapKind(dividend_map.KIND, dividend_map.FIELDS, dividend_map.check, dividend_map.MappedDividends,
                   dividend_map.summary),),

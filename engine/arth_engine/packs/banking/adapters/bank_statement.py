@@ -139,7 +139,7 @@ def line(row: RawRow, name: str, sequence: int, cells: dict[str, str], columns: 
     template's names here, a bank's own titles for a mapped statement (bank_map.py)."""
 
     def refuse(column: str, message: str) -> RowError:
-        return RowError(name, row.source.row, columns.get(column, column), message)
+        return RowError(name, row.source.row, columns.get(column, column), message, page=row.source.page)
 
     def day(column: str, *, optional: bool = False) -> str:
         text = cells[column]
@@ -172,7 +172,7 @@ def line(row: RawRow, name: str, sequence: int, cells: dict[str, str], columns: 
     if not cells["narration"]:
         raise refuse("narration", "is empty")
     return BankLine(
-        id=record_id("bankline", row.source.document_sha256, None, row.source.row),
+        id=record_id("bankline", row.source.document_sha256, row.source.page, row.source.row),
         raw_row_id=row.id,
         sequence=sequence,
         posted=day("date"),

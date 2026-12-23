@@ -4,7 +4,7 @@ read() turns a PDF into its pages, each page's lines from top to bottom numbered
 line's characters with their x positions. A value's source in a PDF is its page and line, as
 SourceLocation keeps it. Adapters find their own layout in this text; table() reads the usual
 case, a table under a header that may repeat on every page and may take two lines, whose values
-may wrap onto the lines below them.
+may wrap onto the lines below them. A statement map (kernel/maps.py) reads a PDF through table() too.
 
 Refused, with the reason: a file that is not a PDF; a PDF that needs a password to open; a PDF with
 no text on any page (a scan: ArthTrace does no OCR); more than MAX_PAGES pages; and a file the PDF
@@ -23,12 +23,11 @@ from __future__ import annotations
 import bisect
 import hashlib
 import io
-import re
 import threading
 from collections import OrderedDict
 from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 
 from ..errors import ArthError
 
@@ -41,6 +40,12 @@ SCANNED = "the PDF has no text, only pictures (a scan?); ArthTrace does not read
 
 class PdfRefused(ArthError):
     """A PDF that ArthTrace cannot read, and why."""
+
+
+class Finds(Protocol):
+    """What table() matches a line's text with: a compiled pattern, or anything with a search method."""
+
+    def search(self, text: str, /) -> object: ...
 
 
 @dataclass(frozen=True)
@@ -179,21 +184,25 @@ class Table:
     rows: tuple[TableRow, ...]
     columns: Columns | None  # from the last header found; None if the header never appears
     after: tuple[Line, ...]  # the line that ended the table, and every line after it
+    headers: tuple[tuple[int, int], ...] = ()  # the page and line of each header found
+    skipped: tuple[Line, ...] = ()  # the table's lines that matched skip, and were passed over
 
 
 def table(
     text: PdfText,
     titles: Sequence[str],
     *,
-    end: re.Pattern[str] | None = None,
-    skip: re.Pattern[str] | None = None,
+    end: Finds | None = None,
+    skip: Finds | None = None,
     key: str | None = None,
     wraps: Collection[str] = (),
+    carry: bool = False,
 ) -> Table:
     """The rows of a table whose header has these titles, on one line or two. On each page, rows
     start under the header and run to the page's end; lines matching skip (page footers) are passed
     over, and the first line matching end, if one is given, closes the table. A page without the
-    header adds no rows.
+    header adds no rows, unless carry is set: then such a page, once the table has begun, goes on
+    under the columns found before it, so none of its lines is passed over unread.
 
     A value too long for its column can wrap onto the lines below it. key names the column every row
     fills on its first line, and wraps the columns whose values may wrap. A line with nothing under
@@ -204,9 +213,11 @@ def table(
         raise ValueError(f"the key column {key!r} is not one of the titles")
     rows: list[TableRow] = []
     columns: Columns | None = None
+    headers: list[tuple[int, int]] = []
+    skipped: list[Line] = []
     for page in text.pages:
-        here: Columns | None = None
         lines = page.lines
+        here = columns if carry and columns is not None and not _prints(lines, titles) else None
         header_below = False  # the second line of a two-line header, already read
         for index, line in enumerate(lines):
             if header_below:
@@ -218,18 +229,31 @@ def table(
                 header_below = found is not None
             if found is not None:
                 here = columns = found
+                headers.append((page.number, line.number))
                 continue
-            if here is None or (skip is not None and skip.search(line.text)):
+            if here is None:
+                continue
+            if skip is not None and skip.search(line.text):
+                skipped.append(line)
                 continue
             if end is not None and end.search(line.text):
                 later = tuple(other for other_page in text.pages[page.number :] for other in other_page.lines)
-                return Table(tuple(rows), columns, lines[index:] + later)
+                return Table(tuple(rows), columns, lines[index:] + later, tuple(headers), tuple(skipped))
             cells = tuple(zip(titles, here.split(line)))
             if rows and key is not None and _continues(cells, key, wraps):
                 rows[-1] = _wrapped(rows[-1], cells)
                 continue
             rows.append(TableRow(page.number, line.number, cells))
-    return Table(tuple(rows), columns, ())
+    return Table(tuple(rows), columns, (), tuple(headers), tuple(skipped))
+
+
+def _prints(lines: tuple[Line, ...], titles: Sequence[str]) -> bool:
+    """True for a page that prints the header, on one line or two."""
+    return any(
+        Columns.find(line, titles) is not None
+        or (index + 1 < len(lines) and Columns.find(line, titles, lines[index + 1]) is not None)
+        for index, line in enumerate(lines)
+    )
 
 
 def _continues(cells: tuple[tuple[str, str], ...], key: str, wraps: Collection[str]) -> bool:

@@ -155,3 +155,7 @@ The panel that teaches a layout builds dividend maps too. In a Schedule FSI case
 ## Update 32
 
 Excel 97-2003 workbooks (`.xls`), which many banks still send, upload like `.xlsx` ones: the bank statement and dividend templates, and a bank's or a broker's own download read through a map. The panel that teaches a layout previews an `.xls` file's rows, names it an Excel 97-2003 workbook with its sheet, and the uploader offers teaching for a refused `.xls` file as for any other. A web page or an Excel 2003 XML file saved under a spreadsheet's name is refused at upload and at preview, saying what it is and to save a copy as `.xlsx` or CSV. No screen changed otherwise.
+
+## Update 33
+
+A bank's PDF statement, or a broker's dividend report in PDF, reads through a map that says `"form": "pdf"`, once a CA records it for the firm through the service (`POST /firms/{firm}/maps`): from then on a case takes the PDF at upload, and its run cites each line by its page and its line on the page. No screen changed. The map check (`POST /firms/{firm}/maps/check`) now says which form it read and names a PDF's pages: `header_page` and `end_page`, `pages` beside `rows` for the first and last lines, and `skipped`, each line the map's skip texts passed over, with its page and text. Every tried line carries its `page`, null for a CSV file or a workbook. The preview still refuses a PDF, saying its map is written as JSON for now: teaching a PDF's layout on screen is not built yet.

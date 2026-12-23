@@ -13,6 +13,7 @@ from arth_engine.kernel import pdf
 
 import ledger_samples  # testpack is on the path (conftest.py)
 import pdf_samples
+import pdf_writer
 
 COLUMNS = ("Pay date", "Security", "ISIN", "Country", "Currency", "Gross", "Tax withheld")
 END = re.compile(r"^Total\b")
@@ -24,7 +25,8 @@ WRAPS = ("Bill Cheque No.", "Voucher No.")
 
 def _page(*lines: tuple[float, tuple[tuple[float, str], ...]]) -> bytes:
     """A one-page PDF with each (x, text) piece drawn at 9 points on its line's baseline."""
-    return pdf_samples.build([b"".join(pdf_samples._text("F1", 9, x, y, text) for y, pieces in lines for x, text in pieces)])
+    page = b"".join(pdf_writer.text("F1", 9, x, y, text) for y, pieces in lines for x, text in pieces)
+    return pdf_writer.build([page])
 
 
 @pytest.fixture(autouse=True)
@@ -92,12 +94,12 @@ def test_the_same_bytes_give_the_same_text():
 
 def test_a_character_drawn_twice_on_itself_is_kept_once():
     fake_bold = b"BT /F1 12 Tf 1 0 0 1 50 700 Tm (Bold) Tj ET\nBT /F1 12 Tf 1 0 0 1 50.4 700 Tm (Bold) Tj ET\n"
-    assert [line.text for line in pdf.read(pdf_samples.build([fake_bold])).lines()] == ["Bold"]
+    assert [line.text for line in pdf.read(pdf_writer.build([fake_bold])).lines()] == ["Bold"]
 
 
 def test_double_letters_stay_even_in_a_small_font():
     small = b"BT /F1 6 Tf 1 0 0 1 50 700 Tm (Shell plc, Rolls and Phillips) Tj ET\n"
-    assert [line.text for line in pdf.read(pdf_samples.build([small])).lines()] == ["Shell plc, Rolls and Phillips"]
+    assert [line.text for line in pdf.read(pdf_writer.build([small])).lines()] == ["Shell plc, Rolls and Phillips"]
 
 
 def test_a_text_is_kept_by_the_file_hash_and_read_once():
@@ -109,7 +111,7 @@ def test_a_text_is_kept_by_the_file_hash_and_read_once():
 
 def test_text_drawn_in_pieces_gets_its_spaces_from_the_gaps():
     pieces = b"BT /F1 10 Tf 1 0 0 1 50 700 Tm (Gross) Tj ET\nBT /F1 10 Tf 1 0 0 1 82 700 Tm (amount) Tj ET\n"
-    assert [line.text for line in pdf.read(pdf_samples.build([pieces])).lines()] == ["Gross amount"]
+    assert [line.text for line in pdf.read(pdf_writer.build([pieces])).lines()] == ["Gross amount"]
 
 
 @pytest.mark.parametrize(
@@ -133,7 +135,7 @@ def test_a_pdf_longer_than_the_limit_is_refused(monkeypatch):
 
 
 def test_the_sample_pdfs_are_the_same_on_every_write():
-    assert pdf_samples.build(pdf_samples.statement_pages(pdf_samples.ROWS, pdf_samples.totals(pdf_samples.ROWS))) == (
+    assert pdf_writer.build(pdf_samples.statement_pages(pdf_samples.ROWS, pdf_samples.totals(pdf_samples.ROWS))) == (
         pdf_samples.STATEMENT
     )
     assert pdf_samples.STATEMENT.startswith(b"%PDF-1.4") and pdf_samples.LOCKED != pdf_samples.STATEMENT

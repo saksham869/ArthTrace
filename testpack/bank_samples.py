@@ -20,6 +20,12 @@ ledger (ledger_samples.py) against the bank account its money moves through.
                 lines. No adapter reads it; EXAMPLE_MAP does, a CA's map of the layout (kernel/maps.py)
     EXAMPLE_WORKBOOK  the same download as an Excel workbook: date cells and number cells, read by the same map
     EXAMPLE_XLS  the same download as an Excel 97-2003 workbook (.xls), read by the same map
+    EXAMPLE_PDF  Example Bank's statement of the same lines as a PDF of two pages: the bank's name, the
+                account and the period above a header printed over two lines and again on page 2, an
+                opening balance, a balance carried forward and brought forward, page footers, long
+                descriptions wrapped onto the line below, and a summary after the lines. EXAMPLE_PDF_MAP
+                reads it ("form": "pdf"), passing over the opening balance, the balances carried and
+                brought forward and the footers, and joining each wrapped description
     CASE        a case.json for the ledger and BANK; MAPPED_CASE, for the ledger and EXAMPLE with its map
 
 The client, the broker, the employer, Example Bank and every amount are made up; no bank issued these
@@ -39,6 +45,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import ledger_samples
+import pdf_writer
 import xls_writer
 import xlsx_writer
 
@@ -209,6 +216,94 @@ def example_workbook(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, 
     return xlsx_writer.workbook(_example_cells(lines, opening), sheet="Statement")
 
 
+EXAMPLE_PDF_MAP = dict(
+    EXAMPLE_MAP,
+    id="example-bank-savings-pdf",
+    title="Example Bank (made up): savings account statement, PDF",
+    form="pdf",
+    skip=["Opening Balance", "Balance carried forward", "Balance brought forward", "Made-up statement"],
+    wraps=["Description"],
+)
+PDF_FOOTER = "Made-up statement for ArthTrace tests. Not issued by any real company."
+# Where each column's title and values sit: ("left", x) or ("right", right edge), in points.
+PDF_COLUMNS = (("left", 40), ("left", 92), ("left", 150), ("left", 300), ("right", 420), ("right", 485), ("right", 560))
+PDF_WRAP = 136  # the Description column's width: a longer description wraps onto the lines below
+
+
+def _pdf_cells(y: float, cells: tuple[str, ...], font: str = "F1") -> bytes:
+    out = b""
+    for cell, (align, x) in zip(cells, PDF_COLUMNS, strict=True):
+        if cell:
+            out += pdf_writer.text(font, 8, x, y, cell, align)
+    return out
+
+
+def _pdf_header(y: float) -> bytes:
+    """The header, Ref No./Cheque No. printed over two lines, and a rule under it."""
+    titles = ("Txn Date", "Value Date", "Description", "Ref No./", "Debit", "Credit", "Balance")
+    return _pdf_cells(y, titles, "F2") + pdf_writer.text("F2", 8, 300, y - 9, "Cheque No.") + pdf_writer.rule(y - 15)
+
+
+def _pdf_line(y: float, row: list[str]) -> tuple[bytes, float]:
+    """One line of the statement, its description wrapped, and the height it takes."""
+    pieces = pdf_writer.wrap(row[2], PDF_WRAP)
+    out = _pdf_cells(y, (row[0], row[1], pieces[0], *row[3:]))
+    for below, piece in enumerate(pieces[1:], start=1):
+        out += pdf_writer.text("F1", 8, 150, y - 10 * below, piece)
+    return out, 12 + 10 * (len(pieces) - 1)
+
+
+def _pdf_footer(page: int) -> bytes:
+    return pdf_writer.text("F1", 7, 40, 40, PDF_FOOTER) + pdf_writer.text("F1", 7, 500, 40, f"Page {page} of 2")
+
+
+def example_pdf(
+    lines: tuple[tuple[str, str, str, str, str], ...] = LINES,
+    opening: Decimal = OPENING,
+    *,
+    repeat_header: bool = True,
+    first_page: int = 14,
+) -> bytes:
+    """Example Bank's statement as a PDF: the first first_page lines on page 1, the rest on page 2, which
+    prints the header again unless repeat_header is False."""
+    rows = [row for row in _example_rows(lines, opening) if len(row) == len(EXAMPLE_HEADER) and row != EXAMPLE_HEADER]
+    text = pdf_writer.text
+    first = (
+        text("F2", 14, 40, 800, "Example Bank (made up)")
+        + text("F1", 10, 40, 784, "Statement of account")
+        + text("F1", 8, 40, 768, f"Account holder: {HOLDER[0]}")
+        + text("F1", 8, 40, 757, f"Account number: {HOLDER[1]}")
+        + text("F1", 8, 40, 746, "Period: 01/04/2025 to 31/03/2026")
+        + _pdf_header(720)
+        + _pdf_cells(694, ("", "", "Opening Balance", "", "", "", f"{indian(opening)} Cr"))
+    )
+    y = 682.0
+    for row in rows[:first_page]:
+        drawn, height = _pdf_line(y, row)
+        first += drawn
+        y -= height
+    first += _pdf_cells(y, ("", "", "Balance carried forward", "", "", "", rows[first_page - 1][6])) + _pdf_footer(1)
+    second = (
+        text("F2", 11, 40, 800, "Example Bank (made up)")
+        + text("F1", 8, 40, 786, "Statement of account, continued")
+        + text("F1", 8, 40, 775, f"Account number: {HOLDER[1]}")
+    )
+    y = 750.0
+    if repeat_header:
+        second += _pdf_header(y)
+        y -= 26
+    second += _pdf_cells(y, ("", "", "Balance brought forward", "", "", "", rows[first_page - 1][6]))
+    y -= 12
+    for row in rows[first_page:]:
+        drawn, height = _pdf_line(y, row)
+        second += drawn
+        y -= height
+    second += pdf_writer.rule(y + 4) + text("F2", 9, 40, y - 14, "Statement Summary")
+    second += _pdf_cells(y - 28, ("Opening balance", "", "", "", "", "", f"{indian(opening)} Cr"))
+    second += _pdf_cells(y - 40, ("Closing balance", "", "", "", "", "", rows[-1][6])) + _pdf_footer(2)
+    return pdf_writer.build([first, second])
+
+
 def example_xls(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: Decimal = OPENING) -> bytes:
     """The same download as an Excel 97-2003 workbook (.xls), as many banks still send it."""
     return xls_writer.workbook(_example_cells(lines, opening), sheet="Statement")
@@ -230,6 +325,7 @@ WORKBOOK_XLS = statement_xls(LINES)
 EXAMPLE = example()
 EXAMPLE_WORKBOOK = example_workbook()
 EXAMPLE_XLS = example_xls()
+EXAMPLE_PDF = example_pdf()
 CONSENT = dict(ledger_samples.CASE["consent"], data_categories=["broker_statements", "bank_statements"])
 CASE = {
     "firm_ref": "FIRM-DEMO",
@@ -256,6 +352,8 @@ MAPPED_FILES = {
     "example-bank.xlsx": EXAMPLE_WORKBOOK,
     "example-bank.xls": EXAMPLE_XLS,
     "example-bank.map.json": (json.dumps(EXAMPLE_MAP, indent=2) + "\n").encode("utf-8"),
+    "example-bank.pdf": EXAMPLE_PDF,
+    "example-bank-pdf.map.json": (json.dumps(EXAMPLE_PDF_MAP, indent=2) + "\n").encode("utf-8"),
 }
 
 

@@ -12,6 +12,8 @@ the service's tests. The companies, ISINs and SBI rates are not real.
                reads it; BROKER_MAP does, a CA's map of the layout (kernel/maps.py)
     BROKER_WORKBOOK  the same report as an Excel workbook: date cells and number cells, read by the same map
     BROKER_XLS  the same report as an Excel 97-2003 workbook (.xls), read by the same map
+    BROKER_PDF  the same report as a PDF, each security's name wrapped onto the line below, read by
+               BROKER_PDF_MAP ("form": "pdf")
     MAPPED_CASE  a case.json for BROKER with its map, the rates and the same CA inputs
 
     python3 testpack/fsi_samples.py   writes them to testpack/out/fsi, and the mapped case to
@@ -37,6 +39,7 @@ import sys
 from datetime import date
 from pathlib import Path
 
+import pdf_writer
 import xls_writer
 import xlsx_writer
 
@@ -111,6 +114,15 @@ MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 BROKER_FILE = "example-broker.csv"
 BROKER_WORKBOOK_FILE = "example-broker.xlsx"
 BROKER_XLS_FILE = "example-broker.xls"
+BROKER_PDF_FILE = "example-broker.pdf"
+BROKER_PDF_MAP_FILE = "example-broker-pdf.map.json"
+BROKER_PDF_MAP = dict(
+    BROKER_MAP, id="example-broker-dividends-pdf", title="Example Broker (made up): dividend report, PDF", form="pdf",
+    wraps=["Security"],
+)  # fmt: skip
+# Where each column's title and values sit: ("left", x) or ("right", right edge), in points.
+BROKER_PDF_COLUMNS = (("left", 40), ("left", 104), ("left", 176), ("left", 244), ("left", 286), ("right", 400),
+                      ("right", 470), ("right", 545))  # fmt: skip
 BROKER_MAP_FILE = "example-broker.map.json"
 
 
@@ -147,6 +159,36 @@ def _broker_cells(lines: tuple[tuple[str, ...], ...]) -> list[list[object]]:
     return rows
 
 
+def broker_pdf(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
+    """The broker's report as a PDF of one page, each security's name wrapped onto the line below."""
+
+    def cells(y: float, values: tuple[str, ...], font: str = "F1") -> bytes:
+        return b"".join(
+            pdf_writer.text(font, 8, x, y, value, align)
+            for value, (align, x) in zip(values, BROKER_PDF_COLUMNS, strict=True)
+            if value
+        )
+
+    page = (
+        pdf_writer.text("F2", 14, 40, 800, "Example Broker (made up)")
+        + pdf_writer.text("F1", 10, 40, 784, "Dividend report")
+        + pdf_writer.text("F1", 8, 40, 768, "Account holder: Sample Client (made up)")
+        + pdf_writer.text("F1", 8, 40, 757, "Period: 01/04/2025 to 31/03/2026")
+        + cells(730, tuple(BROKER_HEADER), "F2")
+        + pdf_writer.rule(724)
+    )
+    y = 712.0
+    for line in lines:
+        pieces = pdf_writer.wrap(line[1], 60)
+        page += cells(y, (line[0], pieces[0], *line[2:]))
+        for below, piece in enumerate(pieces[1:], start=1):
+            page += pdf_writer.text("F1", 8, 104, y - 10 * below, piece)
+        y -= 12 + 10 * (len(pieces) - 1)
+    page += pdf_writer.text("F2", 9, 40, y - 10, "End of report")
+    page += pdf_writer.text("F1", 7, 40, 40, "Made-up report for ArthTrace tests. Not issued by any real company.")
+    return pdf_writer.build([page])
+
+
 def broker_workbook(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
     """The report as an .xlsx workbook."""
     return xlsx_writer.workbook(_broker_cells(lines), sheet="Dividends")
@@ -160,11 +202,14 @@ def broker_xls(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
 BROKER = broker()
 BROKER_WORKBOOK = broker_workbook()
 BROKER_XLS = broker_xls()
+BROKER_PDF = broker_pdf()
 MAPPED_CASE = dict(CASE, case_ref="SYN-FSI-MAP", documents=[BROKER_FILE], maps=[BROKER_MAP_FILE])
 MAPPED_FILES = {
     BROKER_FILE: BROKER,
     BROKER_WORKBOOK_FILE: BROKER_WORKBOOK,
     BROKER_XLS_FILE: BROKER_XLS,
+    BROKER_PDF_FILE: BROKER_PDF,
+    BROKER_PDF_MAP_FILE: (json.dumps(BROKER_PDF_MAP, indent=2) + "\n").encode("utf-8"),
     BROKER_MAP_FILE: (json.dumps(BROKER_MAP, indent=2) + "\n").encode("utf-8"),
     RATES_FILE: RATES,
 }

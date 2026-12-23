@@ -22,6 +22,7 @@ from arth_engine.runner import run
 
 import fsi_samples  # testpack is on the path (conftest.py)
 import pdf_samples
+import pdf_writer
 
 
 def make_case(folder: Path, statement: bytes = pdf_samples.STATEMENT, name: str = "statement.pdf") -> Path:
@@ -41,7 +42,8 @@ def statement_with(*changes: tuple[int, int, str]) -> bytes:
     rows = [list(row) for row in pdf_samples.ROWS]
     for row, column, text in changes:
         rows[row][column] = text
-    return pdf_samples.build(pdf_samples.statement_pages([tuple(row) for row in rows], pdf_samples.totals(pdf_samples.ROWS)))
+    pages = pdf_samples.statement_pages([tuple(row) for row in rows], pdf_samples.totals(pdf_samples.ROWS))
+    return pdf_writer.build(pages)
 
 
 def test_the_statement_gives_the_same_figures_as_the_schedule(tmp_path):

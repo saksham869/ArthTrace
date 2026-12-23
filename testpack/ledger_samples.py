@@ -1,5 +1,5 @@
 """A made-up funds ledger, in the layout of Groww's "Statement of accounts of funds" PDF, for the funds
-ledger workflow. Written byte by byte with pdf_samples.build, so every machine gets the same files.
+ledger workflow. Written byte by byte with pdf_writer.build, so every machine gets the same files.
 
 A funds ledger is a broker's account of a client's money: deposits, withdrawals and the settlement
 bills for trades, each with the balance after it. The layout here follows a real statement its owner
@@ -31,7 +31,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-import pdf_samples
+import pdf_writer
 
 SIZE = (1648, 1190)  # points: the real statement's landscape page
 WRAP = 109.5  # a value wider than this, in points at 8 points, wraps onto the next line
@@ -146,19 +146,19 @@ def amount(value: Decimal) -> str:
 def wrap(text: str) -> tuple[str, str]:
     """A value as printed: what fits on its line, and the rest. A value breaks after a hyphen when it
     has one, and between any two characters otherwise."""
-    if pdf_samples._width(text, 8) <= WRAP:
+    if pdf_writer.width(text, 8) <= WRAP:
         return text, ""
     pieces = re.findall(r"[^-]*-|[^-]+$", text) if "-" in text else list(text)
     first = ""
     for piece in pieces:
-        if pdf_samples._width(first + piece, 8) > WRAP:
+        if pdf_writer.width(first + piece, 8) > WRAP:
             break
         first += piece
     return first, text[len(first) :]
 
 
 def _centred(size: float, middle: float, y: float, text: str, font: str = "F1") -> bytes:
-    return pdf_samples._text(font, size, middle - pdf_samples._width(text, size) / 2, y, text) if text else b""
+    return pdf_writer.text(font, size, middle - pdf_writer.width(text, size) / 2, y, text) if text else b""
 
 
 def _watermark() -> bytes:
@@ -205,12 +205,12 @@ def pages(rows: list[tuple[Entry, Decimal]], *, first_page: int | None = None, r
     wrapped values continue at the top of page 2, under the header printed again (unless
     repeat_header is False)."""
     start, end = (value.strftime("%d/%m/%Y") for value in PERIOD)
-    page = _watermark() + pdf_samples._text(
+    page = _watermark() + pdf_writer.text(
         "F2", 16, 38, 930, f"Statement of accounts of funds for the period dated from {start} to {end}"
     )
     for i, labels in enumerate(CLIENT):
         places = zip((48, 205.6, 520.8, 678.4), labels)
-        page += b"".join(pdf_samples._text("F1", 12, x, 870 - 36 * i, text) for x, text in places)
+        page += b"".join(pdf_writer.text("F1", 12, x, 870 - 36 * i, text) for x, text in places)
     page += _header(TOP)
     out, y = [], FIRST
     for index, (entry, balance) in enumerate(rows):
@@ -227,7 +227,7 @@ def pages(rows: list[tuple[Entry, Decimal]], *, first_page: int | None = None, r
 
 
 def build(rows: list[tuple[Entry, Decimal]], *, first_page: int | None = None) -> bytes:
-    return pdf_samples.build(pages(rows, first_page=first_page), size=SIZE)
+    return pdf_writer.build(pages(rows, first_page=first_page), size=SIZE)
 
 
 def broken() -> list[tuple[Entry, Decimal]]:

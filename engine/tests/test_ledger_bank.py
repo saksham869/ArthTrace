@@ -63,8 +63,11 @@ def money(text: str) -> Decimal:
 
 
 def bank_lines(result) -> list[tuple]:
-    """Every bank line's values and row, whichever file form it came from."""
-    lines = sorted((record for record in result.records if isinstance(record, BankLine)), key=lambda line: line.source.row)
+    """Every bank line's values and row, whichever file form it came from, in the file's order."""
+    lines = sorted(
+        (record for record in result.records if isinstance(record, BankLine)),
+        key=lambda line: (line.source.page or 0, line.source.row),
+    )
     return [(line.source.row, line.posted, line.value_date, line.narration, line.reference, line.debit, line.credit,
              line.balance) for line in lines]  # fmt: skip
 
@@ -237,6 +240,18 @@ def test_a_banks_own_xls_download_reads_by_the_same_map(tmp_path):
     template = run_case(make_case(tmp_path / "template"))
     mapped = run_case(mapped_case(tmp_path / "mapped", bank_samples.EXAMPLE_XLS, name="example-bank.xls"))
     assert without_rows(mapped) == without_rows(template) and mapped.findings == ()
+
+
+def test_a_banks_pdf_statement_read_by_its_map_pairs_like_the_template(tmp_path):
+    template = run_case(make_case(tmp_path / "template"))
+    both = (bank_samples.EXAMPLE_MAP, bank_samples.EXAMPLE_PDF_MAP)  # the same titles: only the PDF map reads a PDF
+    mapped = run_case(mapped_case(tmp_path / "mapped", bank_samples.EXAMPLE_PDF, *both, name="example-bank.pdf"))
+    assert without_rows(mapped) == without_rows(template)
+    assert mapped.computed.totals == template.computed.totals and mapped.findings == ()
+    layouts = {document.name: document.layout for document in mapped.documents}
+    assert layouts["example-bank.pdf"] == "map:example-bank-savings-pdf/v1"
+    assert [entry["id"] for entry in mapped.manifest["maps"]] == ["example-bank-savings-pdf"]
+    assert {line.source.page for line in mapped.records if isinstance(line, BankLine)} == {1, 2}
 
 
 def test_a_workbook_libreoffice_saves_from_the_csv_reads_as_the_csv(tmp_path):

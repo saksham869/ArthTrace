@@ -27,6 +27,7 @@ from arth_engine.runner import run
 
 import ledger_samples  # testpack is on the path (conftest.py)
 import pdf_samples
+import pdf_writer
 
 
 @pytest.fixture(autouse=True)
@@ -166,7 +167,7 @@ def test_a_value_that_does_not_read_as_its_column_is_refused_at_its_line(tmp_pat
     content = ledger_samples.pages(ledger_samples.printed())
     assert content[0].count(change[0]) >= 1
     content[0] = content[0].replace(change[0], change[1], 1)
-    blob = pdf_samples.build(content, size=ledger_samples.SIZE)
+    blob = pdf_writer.build(content, size=ledger_samples.SIZE)
     with pytest.raises(RowError, match=said) as refused:
         run_case(make_case(tmp_path / "case", blob))
     assert (refused.value.page, refused.value.row, refused.value.column) == where
@@ -174,15 +175,15 @@ def test_a_value_that_does_not_read_as_its_column_is_refused_at_its_line(tmp_pat
 
 def test_a_line_in_the_table_that_is_not_an_entry_is_refused_rather_than_joined_to_one(tmp_path):
     content = ledger_samples.pages(ledger_samples.printed())
-    content[0] += pdf_samples._text("F1", 8, 1280, 150, "99.00")  # under Credit(Rs.), with no date
-    blob = pdf_samples.build(content, size=ledger_samples.SIZE)
+    content[0] += pdf_writer.text("F1", 8, 1280, 150, "99.00")  # under Credit(Rs.), with no date
+    blob = pdf_writer.build(content, size=ledger_samples.SIZE)
     with pytest.raises(RowError, match="neither an entry nor the wrapped end of one") as refused:
         run_case(make_case(tmp_path / "case", blob))
     assert (refused.value.page, refused.value.row, refused.value.column) == (1, 32, "Transaction Date")
 
 
 def test_an_entry_on_a_page_without_the_header_is_refused_not_lost(tmp_path):
-    blob = pdf_samples.build(
+    blob = pdf_writer.build(
         ledger_samples.pages(ledger_samples.printed(), first_page=7, repeat_header=False), size=ledger_samples.SIZE
     )
     with pytest.raises(RowError, match="where the table's header is not") as refused:

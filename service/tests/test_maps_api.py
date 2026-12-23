@@ -131,8 +131,8 @@ def test_a_map_is_tried_on_a_file_before_a_ca_confirms_it_and_nothing_is_kept(cl
     shape = (tried["fits"], tried["header_row"], tried["end_row"], tried["count"], tried["balances_follow"])
     assert shape == (True, 7, 33, 24, True)
     assert tried["lines"][1] == {
-        "row": 9, "posted": "2025-04-03", "narration": "Card purchase, Sample Grocers (made up)", "reference": "",
-        "debit": "2350.40", "credit": "0.00", "balance": "202649.60", "currency": "INR",
+        "page": None, "row": 9, "posted": "2025-04-03", "narration": "Card purchase, Sample Grocers (made up)",
+        "reference": "", "debit": "2350.40", "credit": "0.00", "balance": "202649.60", "currency": "INR",
     }  # fmt: skip
     other = check(bank_samples.BANK).json()
     assert other["fits"] is False and "its header row (Txn Date, Value Date" in other["said"]
@@ -181,7 +181,7 @@ def test_a_cell_longer_than_the_preview_shows_marks_its_row_cut(client):
 @pytest.mark.parametrize(
     ("name", "blob", "said"),
     [
-        ("ledger.pdf", ledger_samples.LEDGER, "ledger.pdf is a PDF; a map reads a CSV file or an Excel workbook"),
+        ("ledger.pdf", ledger_samples.LEDGER, "ledger.pdf is a PDF: its lines are not previewed here yet"),
         ("junk.csv", b"\xff\xfe\x00junk", "junk.csv: "),
     ],
 )
@@ -264,6 +264,26 @@ def test_a_banks_xls_download_is_previewed_mapped_and_run_like_its_csv(client):
     case_id = new_case(client)
     assert upload(client, case_id, "ledger.pdf", ledger_samples.LEDGER).status_code == 200
     assert upload(client, case_id, "example-bank.xls", bank_samples.EXAMPLE_XLS).status_code == 200
+    run = client.post(f"/cases/{case_id}/runs").json()
+    assert (run["counts"]["bank_lines"], run["counts"]["pairings"], run["counts"]["findings"]) == (24, 5, 0)
+
+
+PDF_DRAFT = {key: value for key, value in bank_samples.EXAMPLE_PDF_MAP.items() if not key.startswith("confirmed")}
+
+
+def test_a_banks_pdf_statement_is_tried_and_run_through_its_map_like_its_csv(client):
+    files = [("file", ("example-bank.pdf", bank_samples.EXAMPLE_PDF, "application/pdf"))]
+    tried = client.post(f"/firms/{FIRM}/maps/check", files=files, data={"map": json.dumps(PDF_DRAFT)}).json()
+    where = (tried["form"], tried["header_page"], tried["header_row"], tried["end_page"], tried["end_row"])
+    assert where == ("pdf", 1, 6, 2, 19)
+    assert (tried["count"], tried["pages"], tried["rows"][0], tried["balances_follow"]) == (24, [1, 2], 9, True)
+    assert [(item["page"], item["row"]) for item in tried["skipped"]] == [(1, 8), (1, 27), (1, 28), (2, 6)]
+    assert (tried["lines"][0]["page"], tried["lines"][0]["row"]) == (1, 9)
+    pdf_parts = {key: PDF_DRAFT[key] for key in ("id", "title", "form", "skip", "wraps")}
+    assert record(client, **pdf_parts).status_code == 200
+    case_id = new_case(client)
+    assert upload(client, case_id, "ledger.pdf", ledger_samples.LEDGER).status_code == 200
+    assert upload(client, case_id, "example-bank.pdf", bank_samples.EXAMPLE_PDF).status_code == 200
     run = client.post(f"/cases/{case_id}/runs").json()
     assert (run["counts"]["bank_lines"], run["counts"]["pairings"], run["counts"]["findings"]) == (24, 5, 0)
 

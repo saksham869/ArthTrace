@@ -175,8 +175,8 @@ def test_what_a_tried_map_read_is_summed_by_currency():
     ]}  # fmt: skip
     assert summary.said == "GBP: gross 80.00, tax withheld 0.00; USD: gross 163.45, tax withheld 40.86"
     assert summary.lines[0] == {
-        "row": 7, "pay_date": "2025-09-15", "payer": "Example Software Inc", "isin": "US0000000001", "country": "US",
-        "currency": "USD", "gross": "40.00", "tax_withheld": "10.00",
+        "page": None, "row": 7, "pay_date": "2025-09-15", "payer": "Example Software Inc", "isin": "US0000000001",
+        "country": "US", "currency": "USD", "gross": "40.00", "tax_withheld": "10.00",
     }  # fmt: skip
 
 

@@ -1168,14 +1168,25 @@ def create_app(root: Path | None = None) -> FastAPI:
         if adapter.detect(blob) is None:
             return {"kind": tried.kind, "fits": False, "said": adapter.explain(blob)}
         table = statement_maps.locate(blob, tried)
-        found = {"kind": tried.kind, "fits": True, "header_row": table.header_row, "end_row": table.end_row}
+        found = {
+            "kind": tried.kind,
+            "fits": True,
+            "form": table.form,
+            "header_row": table.header_row,
+            "header_page": table.header_page,  # a PDF's; None for a CSV file or a workbook
+            "end_row": table.end_row,
+            "end_page": table.end_page,
+            "skipped": [{"page": page, "row": row, "text": text} for page, row, text in table.skipped[:50]],
+        }
         try:
             records = adapter.map(adapter.parse(blob, tried.layout, document_id(blob), name), tried.layout, name)
         except ArthError as exc:
             return dict(found, refused=str(exc))
         summary = spec.summary(records)  # as arth map check says it, such as a statement's balances
-        numbers = [number for number, _ in table.rows]
-        checked = dict(found, count=len(records), rows=[min(numbers), max(numbers)], lines=list(summary.lines[:50]))
+        (first_page, first, _), (last_page, last, _) = table.rows[0], table.rows[-1]
+        checked = dict(
+            found, count=len(records), rows=[first, last], pages=[first_page, last_page], lines=list(summary.lines[:50])
+        )
         return dict(checked, **summary.facts, summary=summary.said)
 
     @app.post("/firms/{firm_ref}/maps/preview")
@@ -1186,7 +1197,8 @@ def create_app(root: Path | None = None) -> FastAPI:
         firm_of(firm_ref)
         name, blob = file.filename or "the file", await file.read()
         if pdf.is_pdf(blob):
-            raise HTTPException(422, f"{name} is a PDF; a map reads a CSV file or an Excel workbook, not a PDF")
+            said = "its lines are not previewed here yet, so a PDF's map is written as JSON and tried with the check"
+            raise HTTPException(422, f"{name} is a PDF: {said}")
         try:
             found = templates.grid(blob)
         except templates.Unreadable as exc:

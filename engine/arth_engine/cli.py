@@ -400,9 +400,16 @@ def _command_map(args: argparse.Namespace) -> int:
         return 1
     table = maps.locate(blob, statement_map)
     records = adapter.map(adapter.parse(blob, statement_map.layout, document_id(blob), name), statement_map.layout, name)
-    ends = f"; the table ends at row {table.end_row}" if table.end_row else ""
-    span = f"rows {table.rows[0][0]} to {table.rows[-1][0]}"
-    print(f"{name}: header at row {table.header_row}; {len(records)} lines, {span}{ends}")
+    (first_page, first, _), (last_page, last, _) = table.rows[0], table.rows[-1]
+    ends = f"; the table ends at {maps.place(table.end_page, table.end_row)}" if table.end_row else ""
+    span = f"rows {first} to {last}"
+    if first_page is not None:  # a PDF's lines are numbered on each page
+        span = f"from {maps.place(first_page, first)} to {maps.place(last_page, last)}"
+    print(f"{name}: header at {maps.place(table.header_page, table.header_row)}; {len(records)} lines, {span}{ends}")
+    if table.skipped:  # passed over by the map's skip texts, such as a page footer
+        shown = "; ".join(f"{maps.place(page, row)} ({text[:40]})" for page, row, text in table.skipped[:4])
+        more = f", and {len(table.skipped) - 4} more" if len(table.skipped) > 4 else ""
+        print(f"  Passed over by the map's skip texts: {shown}{more}")
     summary = spec.summary(records)  # what the kind says about them, such as a statement's balances
     for text in summary.text[:3] + (summary.text[-3:] if len(summary.text) > 6 else summary.text[3:]):
         print(f"  {text}")
@@ -434,7 +441,7 @@ def main(argv: list[str] | None = None) -> int:
     map_parser = commands.add_parser("map", help="try a CA's map of a layout on a file")
     map_commands = map_parser.add_subparsers(dest="map_command", required=True)
     check_parser = map_commands.add_parser("check", help="the lines a map reads from a file, or why it does not fit")
-    check_parser.add_argument("file", type=Path, help="the statement, a CSV file or an Excel workbook")
+    check_parser.add_argument("file", type=Path, help="the statement: a CSV file, an Excel workbook or a PDF")
     check_parser.add_argument("map", type=Path, help="the map, a JSON file")
 
     args = parser.parse_args(argv)

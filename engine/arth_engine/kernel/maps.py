@@ -18,12 +18,23 @@ bank's download of a savings account:
       "confirmed_by": "CA-01", "confirmed_on": "2026-12-23"
     }
 
-The file, a CSV file or an Excel workbook, .xlsx or .xls (kernel/templates.py), must print that header exactly, in
-that order, spaces and capitals aside, within its first MAX_PREAMBLE rows; the rows above it, such
-as the bank's name, the account and the period, are not read. Every row under the header is a line,
-until a row whose first cell starts with an end marker; a row repeating the header, as on a new
-page, is passed over. A row that does not fit is refused at its row, naming the file's own column,
-never skipped.
+A map that names no form reads a CSV file or an Excel workbook, .xlsx or .xls (kernel/templates.py).
+The file must print that header exactly, in that order, spaces and capitals aside, within its first
+MAX_PREAMBLE rows; the rows above it, such as the bank's name, the account and the period, are not
+read. Every row under the header is a line, until a row whose first cell starts with an end marker;
+a row repeating the header, as on a new page, is passed over, as is a row whose first cell starts
+with one of the map's skip texts, such as Opening Balance, and a tried map lists each row it passed
+over. A row that does not fit is refused at its row, naming the file's own column, never skipped.
+
+A PDF map says "form": "pdf" and reads a statement's PDF through kernel/pdf.py, each line cited by its
+page and line on the page. The header may take two lines and may be printed on any page; on a page
+that prints it again, the lines above it, such as the bank's name, are not read, and a page that does
+not print it goes on under the columns found before, so no line is left unread. A value may wrap
+onto the lines below it only in the columns the map's wraps names, such as a long description: a
+line with text in those columns alone joins the row above it, and the field reads the pieces as one
+line, joined by a space. Page footers, an opening balance or a balance carried forward are passed
+over by the map's skip texts, or refused at their line. Text drawn at an angle, such as a
+watermark, is not read, and a scanned PDF, with no text, is refused: ArthTrace does no OCR.
 
 Dates are written in the one format the map declares. A date cell in a workbook reads as YYYY-MM-DD
 and is accepted too, since it cannot mean two days; a two-digit year is read as 20YY. Numbers are
@@ -39,6 +50,9 @@ The kind of document says which parts a map of it gives (workflow.MapKind): a ba
 gives the account's currency and the order its lines follow; a dividend list's gives no order, and
 its currency only when the file prints none. The format leaves those parts optional, and each
 kind's check refuses a map that leaves out what it needs or gives what it does not read.
+
+form, skip and wraps came after the format's first maps, so they enter a map's definition, and its
+hash, only when the map gives them: every map written before them keeps its hash.
 """
 from __future__ import annotations
 
@@ -52,7 +66,7 @@ from typing import Any
 
 from ..errors import CaseFileError, RowError
 from ..model import StatementMap
-from . import templates, xlsx
+from . import pdf, templates, xlsx
 from .canonical import digest
 
 FORMAT = "arthtrace.statement_map/v1"
@@ -61,6 +75,8 @@ ORDERS = ("oldest first", "newest first")
 _DEFINITION = ("format", "id", "version", "kind", "title", "currency", "header", "columns", "dates", "numbers", "order",
                "end", "balance_marks", "sides")  # fmt: skip
 _OPTIONAL = {"end": [], "balance_marks": {}, "sides": {}, "order": "", "currency": ""}  # absent reads, and hashes, as empty
+_ADDED = ("form", "skip", "wraps")  # in a definition, and its hash, only when given (see the docstring)
+PDF = "pdf"  # the one form a map names: a map that names none reads a CSV file or an Excel workbook
 _ENVELOPE = ("confirmed_by", "confirmed_on", "note")
 _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
 _KIND = re.compile(r"[a-z][a-z0-9_.]{0,62}")
@@ -103,9 +119,10 @@ def parse(raw: Any, where: str) -> StatementMap:
 
     if not isinstance(raw, dict):
         raise refuse("a map is a JSON object")
-    unknown = sorted(set(raw) - set(_DEFINITION) - set(_ENVELOPE))
+    unknown = sorted(set(raw) - set(_DEFINITION) - set(_ADDED) - set(_ENVELOPE))
     if unknown:
-        raise refuse(f"{', '.join(unknown)} is not part of a map; its parts are {', '.join(_DEFINITION + _ENVELOPE)}")
+        parts = ", ".join(_DEFINITION + _ADDED + _ENVELOPE)
+        raise refuse(f"{', '.join(unknown)} is not part of a map; its parts are {parts}")
     missing = [key for key in _DEFINITION + _ENVELOPE[:2] if key not in raw and key not in _OPTIONAL]
     if missing:
         raise refuse(f"the map has no {', '.join(missing)}")
@@ -151,9 +168,30 @@ def parse(raw: Any, where: str) -> StatementMap:
     if not isinstance(order, str) or (order and order not in ORDERS):
         raise refuse(f"order is {order!r}: the statement lists its lines {' or '.join(ORDERS)}")
     end = raw.get("end", [])
-    texts = isinstance(end, list) and all(isinstance(item, str) and item.strip() and len(item) <= 200 for item in end)
-    if not texts or len(end) > 20:
+    if not _texts(end):
         raise refuse("end lists the texts that start the rows after the table, such as Statement Summary, at most 20")
+    form = raw.get("form", "")
+    if form not in ("", PDF):
+        raise refuse(f'form is {form!r}: a PDF map says "form": "pdf", and a map that names no form reads a CSV '
+                     "file or an Excel workbook")  # fmt: skip
+    skip = raw.get("skip", [])
+    if not _texts(skip):
+        raise refuse("skip lists the texts that start the lines to pass over, such as a page footer or Balance carried "
+                     "forward, at most 20")  # fmt: skip
+    wraps = raw.get("wraps", [])
+    if not isinstance(wraps, list) or not all(isinstance(title, str) for title in wraps):
+        raise refuse("wraps lists the header titles of the columns whose values may wrap onto the lines below them")
+    wraps = [title.strip() for title in wraps]
+    if wraps and form != PDF:
+        raise refuse('wraps is for a PDF map ("form": "pdf"): a CSV file\'s or a workbook\'s cell holds its whole '
+                     "value")  # fmt: skip
+    outside = [title for title in wraps if title not in header]
+    if outside:
+        raise refuse(f"wraps names {', '.join(outside)}, which is not in the header")
+    if len(set(wraps)) < len(wraps):
+        raise refuse("wraps names a column twice")
+    if len(wraps) >= len(header):
+        raise refuse("wraps names every column: a row's first line fills at least one column whose values do not wrap")
     marks = raw.get("balance_marks", {})
     if not isinstance(marks, dict) or len(marks) > 4 or not all(
         isinstance(mark, str) and _MARK.fullmatch(mark) and sign in ("plus", "minus") for mark, sign in marks.items()
@@ -182,12 +220,23 @@ def parse(raw: Any, where: str) -> StatementMap:
         end=[item.strip() for item in end],
         sides={marker.strip(): side.strip() for marker, side in sides.items()},
     )
+    added = {"form": form, "skip": [item.strip() for item in skip], "wraps": wraps}
+    definition.update({key: value for key, value in added.items() if value})
     return StatementMap(raw["id"], raw["version"], raw["kind"], definition, digest(definition), by, on, note.strip())
 
 
 def _text(value: Any, pattern: re.Pattern[str], refuse, said: str) -> None:
     if not isinstance(value, str) or not pattern.fullmatch(value):
         raise refuse(said)
+
+
+def _texts(value: Any) -> bool:
+    """True for at most 20 texts of at most 200 characters, none of them blank: a map's end or skip."""
+    return (
+        isinstance(value, list)
+        and len(value) <= 20
+        and all(isinstance(item, str) and item.strip() and len(item) <= 200 for item in value)
+    )
 
 
 def title_key(text: str) -> str:
@@ -197,28 +246,54 @@ def title_key(text: str) -> str:
 
 @dataclass(frozen=True)
 class Table:
-    """Where a map finds its table in a file: the header row, then the lines under it."""
+    """Where a map finds its table in a file: the header, then the lines under it."""
 
-    form: str  # templates.CSV, XLSX or XLS
-    header_row: int
-    titles: tuple[str, ...]  # the header as the file prints it
-    rows: tuple[tuple[int, tuple[str, ...]], ...]  # every line between the header and the end, with its number
+    form: str  # templates.CSV, XLSX or XLS, or PDF
+    header_row: int  # the header's row; in a PDF, its line on the first page that prints it
+    titles: tuple[str, ...]  # the header as the file prints it; a PDF's, as the map gives it
+    rows: tuple[tuple[int | None, int, tuple[str, ...]], ...]  # each line's page (a PDF's), row or line, and cells
     end_row: int | None  # the row that starts what follows the table, if an end marker found one
+    header_page: int | None = None  # in a PDF, the first page that prints the header
+    end_page: int | None = None  # in a PDF, the page of the end_row
+    skipped: tuple[tuple[int | None, int, str], ...] = ()  # each line passed over by a skip text: page, row, text
 
-    def records(self, name: str) -> Iterator[tuple[int, tuple[str, ...]]]:
-        """Each line's number and its cells, one under each title. A value past the header's last column is
-        refused at its row; empty cells past it, as a CSV's trailing commas make, are not values."""
+    def records(self, name: str) -> Iterator[tuple[int | None, int, tuple[str, ...]]]:
+        """Each line's page (a PDF's; None otherwise), its row or line, and its cells, one under each title. A
+        value past the header's last column is refused at its row; empty cells past it, as a CSV's trailing
+        commas make, are not values."""
         width = len(self.titles)
-        for number, cells in self.rows:
+        for page, number, cells in self.rows:
             beyond = next((index for index in range(width, len(cells)) if cells[index].strip()), None)
             if beyond is not None:
                 place = xlsx.column_name(beyond + 1) if self.form in templates.WORKBOOKS else str(beyond + 1)
                 raise RowError(name, number, None, f"has a value in column {place}, past the header's last column")
-            yield number, cells[:width] + ("",) * (width - len(cells))
+            yield page, number, cells[:width] + ("",) * (width - len(cells))
+
+
+def place(page: int | None, row: int) -> str:
+    """Where a line is, as a message says it: row 7, or page 2, line 14."""
+    return f"row {row}" if page is None else f"page {page}, line {row}"
+
+
+def at(page: int | None, row: int) -> str:
+    """A line's place at the start of a tried map's text line: "row 8   ", or "page 1 line 12 " in a PDF."""
+    return f"row {row:<4}" if page is None else f"page {page} line {row:<3}"
+
+
+def one_line(text: str) -> str:
+    """A text field as a map reads it: a value printed over several lines, as a PDF wraps a long description,
+    reads as one line, its pieces joined by a space."""
+    return " ".join(piece.strip() for piece in text.split("\n") if piece.strip())
 
 
 def locate(blob: bytes, statement_map: StatementMap) -> Table:
     """The map's table in a file; raises NotThisLayout with the reason the map does not fit it."""
+    if statement_map.definition.get("form") == PDF:
+        return _locate_pdf(blob, statement_map)
+    if pdf.is_pdf(blob):
+        raise NotThisLayout(
+            'it is a PDF, and the map reads a CSV file or an Excel workbook: a PDF map says "form": "pdf"'
+        )
     try:
         found = templates.grid(blob)
     except templates.Unreadable as exc:
@@ -229,18 +304,67 @@ def locate(blob: bytes, statement_map: StatementMap) -> Table:
     if at is None:
         raise NotThisLayout(f"its header row ({', '.join(header)}) is not in the file's first {MAX_PREAMBLE} rows")
     header_row, cells = found.rows[at]
-    ends = [title_key(marker) for marker in statement_map.definition["end"]]
-    lines: list[tuple[int, tuple[str, ...]]] = []
+    ends, skips = _Starts(statement_map.definition["end"]), _Starts(statement_map.definition.get("skip", []))
+    lines: list[tuple[int | None, int, tuple[str, ...]]] = []
+    skipped: list[tuple[int | None, int, str]] = []
     end_row = None
     for number, row in found.rows[at + 1 :]:
         if _keys(row) == wanted:
             continue  # the header printed again, as at the top of a new page
-        first = next((title_key(cell) for cell in row if cell.strip()), "")
-        if any(first.startswith(marker) for marker in ends):
+        first = next((cell.strip() for cell in row if cell.strip()), "")
+        if skips.search(first):
+            skipped.append((None, number, first))
+            continue
+        if ends.search(first):
             end_row = number
             break
-        lines.append((number, row))
-    return Table(found.form, header_row, tuple(cell.strip() for cell in cells[: len(header)]), tuple(lines), end_row)
+        lines.append((None, number, row))
+    titles = tuple(cell.strip() for cell in cells[: len(header)])
+    return Table(found.form, header_row, titles, tuple(lines), end_row, skipped=tuple(skipped))
+
+
+def _locate_pdf(blob: bytes, statement_map: StatementMap) -> Table:
+    if not pdf.is_pdf(blob):
+        raise NotThisLayout("the map reads a PDF, and the file is not one")
+    try:
+        text = pdf.read(blob)
+    except pdf.PdfRefused as exc:
+        raise NotThisLayout(str(exc)) from exc
+    definition = statement_map.definition
+    header, wraps = definition["header"], definition.get("wraps", [])
+    found = pdf.table(
+        text,
+        header,
+        end=_Starts(definition["end"]),
+        skip=_Starts(definition.get("skip", [])),
+        key=next((title for title in header if title not in wraps), None) if wraps else None,
+        wraps=wraps,
+        carry=True,
+    )
+    if not found.headers:
+        raise NotThisLayout(f"its header ({', '.join(header)}) is not printed on any page of the file")
+    (header_page, header_line), ending = found.headers[0], found.after[:1]
+    return Table(
+        PDF,
+        header_line,
+        tuple(header),
+        tuple((row.page, row.line, tuple(value for _, value in row.cells)) for row in found.rows),
+        ending[0].number if ending else None,
+        header_page=header_page,
+        end_page=ending[0].page if ending else None,
+        skipped=tuple((line.page, line.number, line.text) for line in found.skipped),
+    )
+
+
+class _Starts:
+    """Finds a text that starts, spaces and capitals aside, with one of the map's texts: an end or a skip."""
+
+    def __init__(self, texts: list[str]):
+        self.keys = tuple(title_key(text) for text in texts)
+
+    def search(self, text: str) -> bool:
+        key = title_key(text)
+        return any(key.startswith(start) for start in self.keys)
 
 
 def _keys(cells: tuple[str, ...]) -> tuple[str, ...]:
