@@ -112,6 +112,47 @@ class StatementMap:
 
 
 @dataclass(frozen=True)
+class ScanPage:
+    """One page of a scan as OCR read it: its size in pixels and its words, in the order read."""
+
+    number: int  # from 1
+    width: int  # pixels, at the reading's dots per inch
+    height: int
+    words: tuple[tuple[str, int, int, int, int, int], ...]  # text, left, top, right, bottom, confidence (0 to 100)
+
+
+@dataclass(frozen=True)
+class ScanCorrection:
+    """A CA's correction to words OCR misread: the words on one page, in a row, read as this text ("" drops them)."""
+
+    page: int
+    words: tuple[int, ...]  # the words' places on the page, from 0, one after another
+    text: str
+    by: str  # a reference for the CA, never a name
+
+
+@dataclass(frozen=True)
+class ScanReading:
+    """A scanned PDF's words as OCR read them once, kept with the case (kernel/scans.py): a run reads the scan
+    through its reading, never through the picture, so the same case gives the same run on any computer."""
+
+    document: str  # the scan's SHA-256
+    sha256: str  # of the reading's canonical JSON, corrections and all
+    dpi: int  # the dots per inch the pages were read at
+    engine: dict[str, Any] = field(compare=False)  # what read it, such as {"ocr": "tesseract 5.3.4"}
+    pages: tuple[ScanPage, ...] = field(compare=False, default=())
+    corrections: tuple[ScanCorrection, ...] = field(compare=False, default=())
+
+    def manifest_entry(self) -> dict[str, Any]:
+        return {
+            "document": self.document,
+            "sha256": self.sha256,
+            "engine": self.engine,
+            "corrections": [{"page": item.page, "by": item.by} for item in self.corrections],  # never the text
+        }
+
+
+@dataclass(frozen=True)
 class CaseInput:
     firm_ref: str
     case_ref: str  # the client reference, never a name or PAN
@@ -123,6 +164,7 @@ class CaseInput:
     ca_inputs: tuple[tuple[str, str], ...] = ()  # (name, value), sorted: figures only the CA can give, such as a tax rate
     rule_confirmations: tuple[RuleConfirmation, ...] = ()  # the CA's sign-offs on rule versions
     maps: tuple[StatementMap, ...] = ()  # the firm's maps of layouts no adapter reads; a run records those it used
+    readings: tuple[ScanReading, ...] = ()  # OCR readings of the case's scanned PDFs, one for each scan
 
 
 @dataclass(frozen=True)
@@ -219,6 +261,7 @@ class RunResult:
     matched: Any = None  # the pack's match result (stage 5), for its exports; None if it matches nothing
     holders: dict[str, Any] | None = None  # the holder check, as the manifest keeps it: places, never values
     maps: tuple[StatementMap, ...] = ()  # the maps that read the run's files
+    readings: tuple[ScanReading, ...] = ()  # the readings the run read its scans through
 
     @property
     def excluded_record_ids(self) -> frozenset[str]:

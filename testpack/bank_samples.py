@@ -30,13 +30,20 @@ ledger (ledger_samples.py) against the bank account its money moves through.
                 descriptions wrapped onto the line below, and a summary after the lines. EXAMPLE_PDF_MAP
                 reads it ("form": "pdf"), passing over the opening balance, the balances carried and
                 brought forward and the footers, and joining each wrapped description
-    CASE        a case.json for the ledger and BANK; MAPPED_CASE, for the ledger and EXAMPLE with its map
+    EXAMPLE_SCAN  the same statement scanned: each page a black-and-white picture at 300 dots per inch, with
+                no text (fixtures/example-bank-scan.pdf, made by make_scan.py). EXAMPLE_SCAN_OCR is its reading
+                as Tesseract read it (kernel/scans.py): a 1 read as part of a word apart, three balances read as
+                two words each ("2,31" and ",649.60") and "No./" read as "No/" in both headers. EXAMPLE_SCAN_READING
+                adds a CA's five corrections, SCAN_CORRECTIONS; EXAMPLE_PDF_MAP then reads the scan as it
+                reads the PDF with text
+    CASE        a case.json for the ledger and BANK; MAPPED_CASE, for the ledger and EXAMPLE with its map;
+                SCAN_CASE, for the ledger and EXAMPLE_SCAN with its reading and EXAMPLE_PDF_MAP
 
 The client, the broker, the employer, Example Bank and every amount are made up; no bank issued these
 files, and Example Bank's layout copies no real bank's.
 
-    python3 testpack/bank_samples.py    writes them, with the sample ledger, to testpack/out/bank, and the
-                                        mapped case to testpack/out/bank-mapped
+    python3 testpack/bank_samples.py    writes them, with the sample ledger, to testpack/out/bank, the mapped
+                                        case to testpack/out/bank-mapped and the scanned one to bank-scan
 """
 from __future__ import annotations
 
@@ -361,6 +368,28 @@ def problems() -> tuple[tuple[str, str, str, str, str], ...]:
     return tuple(lines)
 
 
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+EXAMPLE_SCAN = (FIXTURES / "example-bank-scan.pdf").read_bytes()
+SCAN_READING_TEXT = (FIXTURES / "example-bank-scan.reading.json").read_text(encoding="utf-8")
+EXAMPLE_SCAN_OCR = json.loads(SCAN_READING_TEXT)  # as Tesseract read it, misreadings and all
+SCAN_CORRECTIONS = [  # a CA's, after checking the reading against the scan
+    {"page": 1, "words": [26], "text": "No./", "by": "CA-01"},
+    {"page": 1, "words": [105, 106], "text": "2,31,649.60", "by": "CA-01"},
+    {"page": 1, "words": [140, 141], "text": "3,81,808.85", "by": "CA-01"},
+    {"page": 1, "words": [163, 164], "text": "4,51,808.85", "by": "CA-01"},
+    {"page": 2, "words": [17], "text": "No./", "by": "CA-01"},
+]
+EXAMPLE_SCAN_READING = dict(EXAMPLE_SCAN_OCR, corrections=SCAN_CORRECTIONS)
+
+
+def reading_file(corrections: list[dict] = SCAN_CORRECTIONS) -> bytes:
+    """The scan's reading as a case keeps it, one word to a line, with the CA's corrections at its end."""
+    listed = ",\n".join("  " + json.dumps(item, separators=(", ", ": ")) for item in corrections)
+    tail = f' "corrections": [\n{listed}\n ]\n}}\n' if corrections else ' "corrections": []\n}\n'
+    assert SCAN_READING_TEXT.endswith(' "corrections": []\n}\n')
+    return (SCAN_READING_TEXT.removesuffix(' "corrections": []\n}\n') + tail).encode("utf-8")
+
+
 BANK = statement(LINES)
 PROBLEMS = statement(problems())
 NAMED = statement(LINES, holder=HOLDER)
@@ -407,10 +436,26 @@ MAPPED_FILES = {
 }
 
 
+SCAN_CASE = dict(
+    CASE,
+    case_ref="SYN-RECON-SCAN",
+    documents=["ledger.pdf", "example-bank-scan.pdf"],
+    maps=["example-bank-pdf.map.json"],
+    readings=["example-bank-scan.reading.json"],
+)
+SCAN_FILES = {
+    "ledger.pdf": ledger_samples.LEDGER,
+    "example-bank-scan.pdf": EXAMPLE_SCAN,
+    "example-bank-scan.reading.json": reading_file(),
+    "example-bank-pdf.map.json": MAPPED_FILES["example-bank-pdf.map.json"],
+}
+
+
 def write(folder: Path) -> Path:
-    """The template case in folder, and the mapped case beside it, in folder-mapped."""
-    mapped = folder.with_name(folder.name + "-mapped")
-    for where, files, case in ((folder, FILES, CASE), (mapped, MAPPED_FILES, MAPPED_CASE)):
+    """The template case in folder, the mapped case beside it in folder-mapped, and the scanned one in folder-scan."""
+    mapped, scanned = folder.with_name(folder.name + "-mapped"), folder.with_name(folder.name + "-scan")
+    cases = ((folder, FILES, CASE), (mapped, MAPPED_FILES, MAPPED_CASE), (scanned, SCAN_FILES, SCAN_CASE))
+    for where, files, case in cases:
         where.mkdir(parents=True, exist_ok=True)
         for name, blob in files.items():
             (where / name).write_bytes(blob)

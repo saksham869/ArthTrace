@@ -36,7 +36,7 @@ onto the lines below it only in the columns the map's wraps names, such as a lon
 line with text in those columns alone joins the row above it, and the field reads the pieces as one
 line, joined by a space. Page footers, an opening balance or a balance carried forward are passed
 over by the map's skip texts, or refused at their line. Text drawn at an angle, such as a
-watermark, is not read, and a scanned PDF, with no text, is refused: ArthTrace does no OCR.
+watermark, is not read, and a scanned PDF, with no text, reads through its reading (kernel/scans.py).
 
 Dates are written in the one format the map declares. A date cell in a workbook reads as YYYY-MM-DD
 and is accepted too, since it cannot mean two days; a two-digit year is read as 20YY. Numbers are

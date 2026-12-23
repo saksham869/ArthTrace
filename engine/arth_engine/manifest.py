@@ -18,6 +18,9 @@ new sign-off gives a new run. Format 0.6 adds the holder check (kernel/holders.p
 its holder, by page and line and never by value, the holders the files make, and how each pair compares.
 Format 0.7 adds the maps (kernel/maps.py): each map a CA wrote for a layout no adapter reads that read one
 of the run's files, with its definition, its hash and who confirmed it; a new version gives a new run.
+A run that reads a scan through its reading (kernel/scans.py) adds a readings section: each reading's
+scan, hash and engine, and the page and CA of each correction, never its text. A run that reads no scan
+has no such section, so its manifest is as before.
 """
 from __future__ import annotations
 
@@ -25,7 +28,7 @@ from typing import Any
 
 from .errors import InvariantBroken
 from .kernel.canonical import digest
-from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, StatementMap
+from .model import CaseInput, Document, Finding, RawRow, ReferenceFile, ScanReading, StatementMap
 from .version import engine_identity
 from .workflow import Computation, Matching, WorkflowPack
 
@@ -63,6 +66,7 @@ def build(
     matching: Matching | None = None,
     holders: dict[str, Any] | None = None,
     maps: tuple[StatementMap, ...] = (),
+    readings: tuple[ScanReading, ...] = (),
 ) -> tuple[dict[str, Any], str]:
     if holders is None:
         raise InvariantBroken("a manifest records the holder check; the run gave none")
@@ -86,6 +90,9 @@ def build(
         ),
         "working_paper": [],  # every schedule field, from week 3
     }
+    if readings:  # only a run that read a scan has this section
+        entries = (reading.manifest_entry() for reading in readings)
+        body["readings"] = sorted(entries, key=lambda entry: entry["document"])
     return body, digest(body)
 
 

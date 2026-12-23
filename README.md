@@ -18,7 +18,7 @@ This repository holds the engine first. The service, screens and API connect to 
 
 1. Real client files never enter this repository, its issues or CI logs. Keep them outside the repo folder, for example in `~/arth-private/`, on an encrypted disk.
 2. Numbers are exact decimals, and nothing is calculated with a float. A CSV or PDF number is read from its text, and anything but a plain decimal is refused. An Excel workbook keeps numbers in binary, so a workbook's number is read as Excel shows it: exactly as typed when it has up to 15 significant digits (Excel's precision), and rounded to 15 when binary arithmetic left more (0.1 + 0.2 is stored as 0.30000000000000004 and read as 0.3).
-3. Unknown file layouts are refused, never guessed. A layout a CA of the firm has mapped is read by that map, exactly, and each run records the version of the map that read each file. Scanned PDFs with no text are refused too. A password-protected PDF is read only from a copy unlocked with its password, and the password is never kept. A workbook locked with a password, or saved in an older format (.xls), is refused with how to save a copy ArthTrace reads.
+3. Unknown file layouts are refused, never guessed. A layout a CA of the firm has mapped is read by that map, exactly, and each run records the version of the map that read each file. A scanned PDF, with no text, is read only through a reading that OCR made once and the case keeps, and its figures raise an exception for a CA to check. A password-protected PDF is read only from a copy unlocked with its password, and the password is never kept. A workbook locked with a password, or saved in an older format (.xls), is refused with how to save a copy ArthTrace reads.
 4. The same files, rules and engine always give the same manifest hash.
 5. The NSE rows in `testpack/market/` belong to NSE and are here only as test input. Raw NSE downloads stay outside the repo.
 6. The CA decides. Every exception stays visible, and a CA's decision is an input that starts a new run: rejecting an exception reverses what the engine did with it, such as a duplicate it set aside. Figures from a rule say "awaiting CA confirmation" until a CA of the firm signs off that rule version.
@@ -58,7 +58,7 @@ Without uv: run `python3.12 -m venv .venv`, activate it, run `pip install -e . p
 - **Positions still open** at the end raise E13 (Info). A sale with no purchase in the files, such as shares bought in an earlier year, is listed with its cost unknown, never guessed.
 - `runs/.../pnl.json` holds every closed quantity with the two trades it pairs, so each figure walks back to its rows.
 - **`runs/.../working_paper.xlsx`**, the CA's working paper. Tabs: Cover, BP, CG, OS, Exceptions, Matches, Closing trades, Contracts, Trades, Contract notes, Ledger, AIS and Sources. Every BP and CG figure is a live formula (SUM, SUMIFS, IF and ROUND only) over the record tabs; every match names its two trades, and every trade names its file and row. Values from rules no CA has confirmed are labelled "awaiting CA confirmation".
-- **Every push is tested on Linux and on Windows.** GitHub runs the engine, the formula check in LibreOffice, the service and the web on Linux, and the engine's and the service's tests again on Windows, where most CA firms work: the same files must give the same run ID on every machine, and the golden tests pin it. The Windows job passed on its first run and is required like the others. `.gitattributes` keeps every text file's line endings as LF on every checkout, and the engine writes its outputs as bytes, never in a machine's own line endings.
+- **Every push is tested on Linux and on Windows.** GitHub runs the engine, the formula check in LibreOffice, Tesseract reading the test pack's scan, the service and the web on Linux, and the engine's and the service's tests again on Windows, where most CA firms work: the same files must give the same run ID on every machine, and the golden tests pin it. The Windows job passed on its first run and is required like the others. `.gitattributes` keeps every text file's line endings as LF on every checkout, and the engine writes its outputs as bytes, never in a machine's own line endings.
 - **The formula check.** After writing the workbook, `arth run` has LibreOffice recalculate a copy and requires every schedule figure to equal the engine's value to the paisa; a mismatch fails the run. Without LibreOffice the check is skipped and says so. On a Mac: `brew install --cask libreoffice`.
 
 The test pack's `expected.json` carries the P&L and turnover worked out by `make_pack.py` from its own round trips, never by the engine, and the tests require the engine to match them to the paisa.
@@ -194,9 +194,31 @@ A bank's PDF statement reads the same way. `testpack/out/bank-mapped` also holds
 cd engine && uv run arth map check ../testpack/out/bank-mapped/example-bank.pdf ../testpack/out/bank-mapped/example-bank-pdf.map.json
 ```
 
-Each line is named by its page and its line on the page: the header at page 1, line 6, 24 lines from page 1, line 9 to page 2, and the four lines the map passed over (the opening balance, the balance carried forward and brought forward, and a page footer). Run with that map, the PDF gives the CSV's lines and pairings exactly. Text drawn at an angle, such as a watermark, is not read, and a scanned PDF, which has no text, is refused: ArthTrace does no OCR.
+Each line is named by its page and its line on the page: the header at page 1, line 6, 24 lines from page 1, line 9 to page 2, and the four lines the map passed over (the opening balance, the balance carried forward and brought forward, and a page footer). Run with that map, the PDF gives the CSV's lines and pairings exactly. Text drawn at an angle, such as a watermark, is not read, and a scanned PDF, which has no text, reads through its reading (below).
 
 A PDF's layout is taught on screen as a download's is. The panel shows the PDF's lines by page; the CA clicks the header line, ticks when its titles take the line below too, and the service then splits every line under it into its columns, as a run splits them. "Pass over" on a line, such as an opening balance or a page footer, adds its first text to the lines the map passes over, and the CA ticks the text columns whose values wrap onto the line below. Banks usually send statements locked with a password: the panel asks for it, holds it in memory for that file and sends it with each read, and the service unlocks the file in memory and keeps the password nowhere. Once a CA confirms the map, the file is sent again with that password, once.
+
+## Scanned PDFs
+
+A scan has no text, only pictures of its pages. ArthTrace reads one once with OCR and keeps the reading with the case, and runs read the scan through that reading, never through the pictures (`kernel/scans.py`). OCR can read one picture a little differently on two computers, so the reading, not the OCR, is the run's input, and the same case gives the same run ID everywhere.
+
+```bash
+cd engine && uv sync --extra ocr
+uv run arth ocr ../testpack/out/bank-scan/example-bank-scan.pdf --out /tmp/example-bank-scan.reading.json
+```
+
+`arth ocr` draws each page at 300 dots per inch (pypdfium2, in the `ocr` extra) and has Tesseract read it word by word: each word's text, its box on the page, and how sure Tesseract was of it, from 0 to 100. It needs Tesseract with its English data: `brew install tesseract` on a Mac, `apt install tesseract-ocr` on Linux, or the Windows installer the Tesseract project lists. The page pictures go to a private temporary folder and are deleted after. A case lists its readings in `case.json` as it lists its maps, `"readings": ["example-bank-scan.reading.json"]`, and refuses a reading of a file not in the case, a reading of a PDF with text of its own, and a second reading of one scan.
+
+A reading's lines are built from its words as a PDF's lines are built from its characters, so a statement map reads a scan as it reads a PDF with text, each line cited by its page and line. OCR misreads, so a CA checks the reading against the scan and corrects it. Each correction names the page, the words by their places on it (from 0), what they say and the CA's reference; `""` drops the words. The words as read stay beside the corrections, and a corrected reading has a new hash. `testpack/out/bank-scan` holds Example Bank's statement scanned in black and white, its reading as Tesseract read it, and the case that reads it. Tesseract read three balances as two words each ("2,31" and ",649.60") and "No./" as "No/" in both headers; with the CA's five corrections, the scan reads as the PDF with text, the same 24 lines at the same pages and lines.
+
+A run that reads a scan raises E19 (check SCAN-READ): its figures came from OCR, so a CA checks them against the scan. Accepted, they count; rejected, every record read from the scan is set aside. The finding names the engine, how many words it read, the lines holding a word read with confidence under 80, and each correction's line and CA, never a word's text. The manifest records each reading's hash, its engine and who corrected it; a run that reads no scan has no readings section.
+
+```bash
+cd engine && uv run arth run ../testpack/out/bank-scan --pack ledger_bank
+uv run arth map check ../testpack/out/bank-scan/example-bank-scan.pdf ../testpack/out/bank-scan/example-bank-pdf.map.json --reading ../testpack/out/bank-scan/example-bank-scan.reading.json
+```
+
+The screens do not take a scan yet: a scanned PDF uploaded is refused, with how ArthTrace reads one.
 
 ## Your own files
 

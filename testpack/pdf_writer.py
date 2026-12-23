@@ -151,6 +151,38 @@ def build(
     return bytes(out)
 
 
+def pictures(pages: list[tuple[float, float, int, int, bytes]]) -> bytes:
+    """A PDF of pages that each hold one black-and-white picture and no text, as a scanner writes one: each
+    page's width and height in points, the picture's width and height in pixels, and its rows of bits
+    (1 for white), compressed with zlib. The same pictures always give the same bytes."""
+    objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>", b""]
+    kids = []
+    for width_pt, height_pt, width_px, height_px, data in pages:
+        objects.append(
+            b"<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 1 "
+            b"/Filter /FlateDecode /Length %d >>\nstream\n" % (width_px, height_px, len(data)) + data + b"\nendstream"
+        )
+        picture = len(objects)
+        content = b"q " + num(width_pt) + b" 0 0 " + num(height_pt) + b" 0 0 cm /Im1 Do Q\n"
+        objects.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"endstream")
+        objects.append(
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + num(width_pt) + b" " + num(height_pt) + b"] "
+            b"/Resources << /XObject << /Im1 %d 0 R >> >> /Contents %d 0 R >>" % (picture, len(objects))
+        )
+        kids.append(len(objects))
+    objects[1] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (b" ".join(b"%d 0 R" % kid for kid in kids), len(kids))
+    out = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    start = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, start)
+    return bytes(out)
+
+
 def wrap(text: str, limit: float, size: float = 8) -> list[str]:
     """Text cut at its spaces into lines no wider than limit points, as a statement wraps a long value."""
     lines, current = [], ""

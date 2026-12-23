@@ -66,6 +66,31 @@ jobs:
           ARTH_REQUIRE_LIBREOFFICE: "1"
         run: uv run --locked pytest -q -rs tests/test_workbook.py tests/test_fsi_dividends.py tests/test_funds_ledger.py tests/test_ledger_bank.py tests/test_ftc.py tests/test_xls.py
 
+  ocr:
+    # Tesseract reading the test pack's scan as the kept reading says (kernel/scans.py). A run reads a scan through
+    # the reading its case keeps and never needs Tesseract, so only arth ocr's own test does.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Tesseract with its English data
+        run: |
+          sudo rm -f /var/lib/man-db/auto-update
+          sudo apt-get update -o Acquire::Retries=3
+          sudo apt-get install -y --no-install-recommends -o Acquire::Retries=3 tesseract-ocr tesseract-ocr-eng
+          tesseract --version
+      - name: Install the versions in uv.lock, with the ocr extra
+        working-directory: engine
+        run: pip install uv && uv sync --locked --extra ocr
+      - name: Read the test pack's scan with Tesseract, and every scan test
+        working-directory: engine
+        env:
+          ARTH_REQUIRE_OCR: "1"
+        run: uv run --locked --extra ocr pytest -q -rs tests/test_scans.py
+
   service:
     runs-on: ubuntu-latest
     timeout-minutes: 10

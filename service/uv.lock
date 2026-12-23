@@ -54,8 +54,10 @@ requires-dist = [
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "pdfminer-six", specifier = ">=20260107" },
     { name = "pypdf", specifier = ">=7.4" },
+    { name = "pypdfium2", marker = "extra == 'ocr'", specifier = ">=5.16" },
     { name = "xlrd", specifier = ">=2.0.2" },
 ]
+provides-extras = ["ocr"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=8" }]

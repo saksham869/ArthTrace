@@ -10,6 +10,9 @@ dependencies = [
     "xlrd>=2.0.2",
 ]
 
+[project.optional-dependencies]
+ocr = ["pypdfium2>=5.16"]  # draws a scan's pages for Tesseract (arth ocr); runs never need it
+
 [project.scripts]
 arth = "arth_engine.cli:main"
 

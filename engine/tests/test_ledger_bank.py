@@ -461,7 +461,7 @@ def test_a_map_of_a_kind_this_workflow_does_not_read_is_not_its_input(tmp_path):
     [
         (["missing.json"], {}, "the map missing.json is listed but is not a file"),
         (["broken.json"], {"broken.json": "{not json"}, "the map broken.json is not valid JSON"),
-        (["example-bank.csv"], {}, "is listed both as a document and as reference data or a map"),
+        (["example-bank.csv"], {}, "is listed both as a document and as reference data, a map or a reading"),
         ("map.json", {}, "maps must list the map files"),
     ],
 )

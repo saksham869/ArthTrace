@@ -175,3 +175,7 @@ A dividend report that lists each dividend's tax on a row of its own, as some br
 ## Update 37
 
 A bank's "Excel" download that is really a web page saved under an .xls name is read now, through a map of its layout, instead of being refused. The service's preview gives it as `form` `html`, with no sheet, and the panel that teaches a layout says "Web page saved as a spreadsheet". Its rows are numbered down the page, as the engine numbers them for every citation, and its columns are lettered as Excel shows them. Nothing else on the screens changes: the file uploads, is refused while no map knows its layout, and is taught, tried and confirmed like a CSV file or a workbook.
+
+## Update 38
+
+The engine reads a scanned PDF through a reading that OCR made once and the case keeps (`arth ocr`, with Tesseract), and a run that reads one raises E19 for a CA to check its figures against the scan. The screens do not take a scan yet: the service refuses a scanned PDF at upload, as before, and its message now says how ArthTrace reads one. Uploading a scan and checking its reading on screen come next.

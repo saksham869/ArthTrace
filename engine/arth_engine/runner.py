@@ -15,7 +15,7 @@ from typing import Any
 from . import manifest as manifest_module
 from . import registry
 from .errors import CaseFileError, ConsentMissing, DuplicateDocument, InputNotUsed, InvariantBroken, MissingInput
-from .kernel import holders
+from .kernel import holders, pdf, scans
 from .kernel.ids import document_id, short
 from .kernel.rules import confirm
 from .model import (
@@ -25,6 +25,7 @@ from .model import (
     RawRow,
     ReferenceFile,
     RunResult,
+    ScanReading,
     StatementMap,
     excluded_record_ids,
     latest_decisions,
@@ -77,6 +78,31 @@ def _read_references(
     return tuple(files), parsed
 
 
+def _readings(readings: Iterable[ScanReading], received: list[tuple[str, bytes, str]]) -> dict[str, ScanReading]:
+    """Each reading by its scan's SHA-256. A reading is of a scanned PDF in the case, one to a scan: a reading of a
+    file not in the case, or of a PDF with text of its own, is refused, so none sits unread in a run."""
+    files = {sha: (ref, blob) for ref, blob, sha in received}
+    found: dict[str, ScanReading] = {}
+    for reading in readings:
+        if reading.document not in files:
+            raise CaseFileError(
+                f"a reading is of a file that is not in the case (sha256 {short(reading.document)}): "
+                "add the scan, or remove its reading"
+            )
+        ref, blob = files[reading.document]
+        if reading.document in found:
+            raise CaseFileError(f"{ref} has two readings: give one")
+        try:
+            pdf.read(blob)
+        except pdf.Scanned:
+            found[reading.document] = reading
+            continue
+        except pdf.PdfRefused as exc:
+            raise CaseFileError(f"{ref} has a reading, and it cannot be read as a PDF: {exc}") from exc
+        raise CaseFileError(f"{ref} has text of its own, which ArthTrace reads as it is: remove its reading")
+    return found
+
+
 def mapped_adapters(maps: Iterable[StatementMap], pack: WorkflowPack) -> tuple[Adapter, ...]:
     """An adapter for each map of a kind this workflow reads, for detection beside the pack's own adapters.
     A firm keeps maps for every workflow, so a map of another kind is not this run's input; one id given
@@ -124,38 +150,42 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         seen[sha] = ref
         received.append((ref, blob, sha))
     reference_files, references = _read_references(case, pack, ports)
+    readings = _readings(case.readings, received)
     hashed = f"{len(received)} documents" + (f" and {len(reference_files)} reference files" if reference_files else "")
     given = f"; {len(case.ca_inputs)} CA inputs recorded" if case.ca_inputs else ""
     stages.append(("intake", f"consent checked; {hashed} hashed{given}"))
 
     # 2. Parse: each file detected by its contents and read as raw rows, untouched, by the pack's adapters or by
     # a CA's map of its layout. What a file prints about its holder (a PAN, a name, a client code) is read apart
-    # from its rows, for the holder check alone.
+    # from its rows, for the holder check alone. A scan is read through its reading (kernel/scans.py).
     adapters = pack.adapters + mapped_adapters(case.maps, pack)
     documents: list[Document] = []
     raw_rows: list[RawRow] = []
     marks: list[holders.HolderMark] = []
     used: dict[str, StatementMap] = {}
     parsed = []
-    for ref, blob, sha in received:
-        adapter, layout = registry.detect(blob, ref, adapters)
-        if adapter.kind not in pack.inputs:
-            raise InputNotUsed(f"{ref} is a {adapter.kind} file, which the {pack.id} workflow does not read")
-        rows = adapter.parse(blob, layout, sha, ref)
-        read_holder = getattr(adapter, "holder", None)
-        if read_holder is not None:
-            marks.extend(read_holder(blob, layout, sha, ref))
-        documents.append(Document(sha256=sha, name=ref, size=len(blob), kind=adapter.kind, layout=layout))
-        raw_rows.extend(rows)
-        parsed.append((adapter, layout, ref, rows))
-        statement_map = getattr(adapter, "statement_map", None)
-        if statement_map is not None:
-            used[statement_map.id] = statement_map
+    with pdf.scans({sha: scans.text(reading) for sha, reading in readings.items()}) as scanned:
+        for ref, blob, sha in received:
+            adapter, layout = registry.detect(blob, ref, adapters)
+            if adapter.kind not in pack.inputs:
+                raise InputNotUsed(f"{ref} is a {adapter.kind} file, which the {pack.id} workflow does not read")
+            rows = adapter.parse(blob, layout, sha, ref)
+            read_holder = getattr(adapter, "holder", None)
+            if read_holder is not None:
+                marks.extend(read_holder(blob, layout, sha, ref))
+            documents.append(Document(sha256=sha, name=ref, size=len(blob), kind=adapter.kind, layout=layout))
+            raw_rows.extend(rows)
+            parsed.append((adapter, layout, ref, rows))
+            statement_map = getattr(adapter, "statement_map", None)
+            if statement_map is not None:
+                used[statement_map.id] = statement_map
     missing = sorted(set(pack.required) - {document.kind for document in documents})
     if missing:
         raise MissingInput(f"the {pack.id} workflow needs {', '.join(missing)}, and none was supplied")
     maps_used = tuple(used[key] for key in sorted(used))
+    readings_used = tuple(readings[sha] for sha in sorted(scanned))
     read_by = f"; {len(maps_used)} map(s) read their layouts" if maps_used else ""
+    read_by += f"; {len(readings_used)} scan(s) read through their readings" if readings_used else ""
     stages.append(("parse", f"{len(raw_rows)} raw rows from {len(documents)} documents{read_by}"))
 
     # 3. Standardise: raw rows become the pack's records, each tied to its source row.
@@ -177,7 +207,10 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
     marks.clear()
     findings.extend(holder_findings)
     checks_run.append({"id": holders.ID, "version": holders.VERSION})
-    names = ", ".join([check.ID for check in pack.checks] + [holders.ID])
+    if readings_used:  # a scan's figures came from OCR: E19, for a CA to check against the scan
+        findings.extend(scans.check(readings_used, records_t))
+        checks_run.append({"id": scans.ID, "version": scans.VERSION})
+    names = ", ".join([check.ID for check in pack.checks] + [holders.ID] + ([scans.ID] if readings_used else []))
     stages.append(("validate", f"{len(findings)} findings from {names}"))
 
     # 5. Match: the pack pairs the records that count across their sources, if it has a match step. A
@@ -235,6 +268,7 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         matching=matching,
         holders=holder_summary,
         maps=maps_used,
+        readings=readings_used,
     )
     stages.append(("export", f"manifest {short(sha)}"))
 
@@ -277,4 +311,5 @@ def run(case: CaseInput, pack: WorkflowPack, ports: Ports) -> RunResult:
         matched=matching.result if matching is not None else None,
         holders=holder_summary,
         maps=maps_used,
+        readings=readings_used,
     )

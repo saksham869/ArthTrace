@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .errors import ArthError
 from .outputs import write_all, write_json, write_jsonl
-from .kernel import holders, maps, pdf
+from .kernel import holders, maps, pdf, scans
 from .kernel.ids import document_id, short
 from .model import latest_decisions, set_aside
 from .local import load_case, local_ports
@@ -212,6 +212,14 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         elif "isin" in detail:
             line += f": {detail['isin']} on {detail['pay_date']}, {detail['currency']} {detail['gross']}"
             line += f", {len(detail['copies'])} copies, {len(aside)} set aside"
+        elif "reading" in detail:  # E19: a scan read through its reading
+            names = {document.sha256: document.name for document in result.documents}
+            low = detail["low_confidence"]
+            line += (f": {names.get(detail['document'], '')}, read by {detail['engine'].get('ocr', 'OCR')}: "
+                     f"{detail['words']} words, {low['lines']} line(s) with a word read with confidence under "
+                     f"{low['under']}, {len(detail['corrections']) + detail['dropped']} correction(s)")  # fmt: skip
+            if aside:
+                line += f"; its {len(aside)} records set aside"
         elif "lines" in detail:
             names = {document.sha256: document.name for document in result.documents}
             line += ": " + "; ".join(
@@ -370,8 +378,46 @@ def _command_unlock(args: argparse.Namespace) -> int:
     return 0
 
 
+def _command_ocr(args: argparse.Namespace) -> int:
+    """arth ocr: a scanned PDF read once by Tesseract, its reading written beside it for the case to keep."""
+    out = args.out or args.scan.with_name(args.scan.stem + ".reading.json")
+    if out.exists():
+        raise ArthError(f"{out} already exists: give the reading another name with --out. Nothing was written")
+    raw = scans.read(args.scan.read_bytes())
+    reading = scans.parse(raw, str(out))  # checked as a case will check it
+    out.write_text(scans.dumps(raw), encoding="utf-8")
+    words = [word for page in reading.pages for word in page.words]
+    low = sum(1 for word in words if word[5] < scans.LOW)
+    print(f"Read {args.scan.name} (sha256 {short(reading.document)}) with {reading.engine['ocr']}: "
+          f"{len(reading.pages)} page(s), {len(words)} words, {low} with confidence under {scans.LOW}")  # fmt: skip
+    print(f"Wrote {out} (sha256 {short(reading.sha256)}). List it under readings in case.json: a run that reads")
+    print("  the scan raises E19, for a CA to check its figures against the scan. Correct a misread word under")
+    print("  corrections, naming the page, the words by their places on it (from 0), the text and the CA.")
+    return 0
+
+
+def _scan_texts(reading_path: Path | None, blob: bytes) -> dict[str, pdf.PdfText]:
+    """A scan's text from its reading, for arth map check --reading; none without one."""
+    if reading_path is None:
+        return {}
+    try:
+        raw = json.loads(reading_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ArthError(f"{reading_path}: not a reading file ({exc})") from exc
+    reading = scans.parse(raw, str(reading_path))
+    if reading.document != document_id(blob):
+        raise ArthError(f"{reading_path} is the reading of another file (sha256 {short(reading.document)})")
+    return {reading.document: scans.text(reading)}
+
+
 def _command_map(args: argparse.Namespace) -> int:
     """arth map check: a map tried on one file, as a run would read it. Nothing is written or kept."""
+    blob = args.file.read_bytes()
+    with pdf.scans(_scan_texts(args.reading, blob)):
+        return _check_map(args, blob)
+
+
+def _check_map(args: argparse.Namespace, blob: bytes) -> int:
     try:
         raw = json.loads(args.map.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -389,7 +435,6 @@ def _command_map(args: argparse.Namespace) -> int:
     if refused:
         raise ArthError(f"{args.map}: {refused}")
     adapter = spec.adapter(statement_map)
-    blob = args.file.read_bytes()
     name = args.file.name
     print(f"Map {statement_map.id} v{statement_map.version}: {statement_map.definition['title']} "
           f"(sha256 {short(statement_map.sha256)})")  # fmt: skip
@@ -443,10 +488,15 @@ def main(argv: list[str] | None = None) -> int:
     check_parser = map_commands.add_parser("check", help="the lines a map reads from a file, or why it does not fit")
     check_parser.add_argument("file", type=Path, help="the statement: a CSV file, an Excel workbook or a PDF")
     check_parser.add_argument("map", type=Path, help="the map, a JSON file")
+    check_parser.add_argument("--reading", type=Path, default=None, help="a scanned PDF's reading (arth ocr)")
+
+    ocr_parser = commands.add_parser("ocr", help="read a scanned PDF once with Tesseract and write its reading")
+    ocr_parser.add_argument("scan", type=Path, help="the scanned PDF, unlocked")
+    ocr_parser.add_argument("--out", type=Path, default=None, help="the reading to write (<scan>.reading.json)")
 
     args = parser.parse_args(argv)
     handlers = {"run": _command_run, "verify": _command_verify, "show": _command_show, "unlock": _command_unlock,
-                "map": _command_map}  # fmt: skip
+                "map": _command_map, "ocr": _command_ocr}  # fmt: skip
     try:
         return handlers[args.command](args)
     except ArthError as exc:

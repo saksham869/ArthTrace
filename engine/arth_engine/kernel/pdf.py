@@ -7,11 +7,15 @@ case, a table under a header that may repeat on every page and may take two line
 may wrap onto the lines below them. A statement map (kernel/maps.py) reads a PDF through table() too.
 
 Refused, with the reason: a file that is not a PDF; a PDF that needs a password to open; a PDF with
-no text on any page (a scan: ArthTrace does no OCR); more than MAX_PAGES pages; and a file the PDF
-parser cannot read. Text drawn at an angle, such as a watermark, is left out and counted per page,
+no text on any page (a scan), unless the run has its reading (below); more than MAX_PAGES pages; and a
+file the PDF parser cannot read. Text drawn at an angle, such as a watermark, is left out and counted per page,
 and a character drawn again over itself (a common way to fake bold) is kept once. unlock() turns a
 password-protected PDF into an unlocked copy: the password is used once, in memory, and kept
 nowhere, so a run never needs it.
+
+A scan's text comes from its reading: words OCR read once and the case keeps (kernel/scans.py). Inside
+a scans() block, read() gives a scan's text from its reading, its lines built from the words as they
+are built here from characters, so a table or a map reads a scan as it reads a PDF with text.
 
 Only the characters and their positions come from the parser (pdfminer.six). Lines and columns are
 built here, so they do not depend on the parser's layout guesses. The same bytes give the same text,
@@ -25,7 +29,9 @@ import hashlib
 import io
 import threading
 from collections import OrderedDict
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -35,11 +41,18 @@ MAX_PAGES = 500
 WORD_GAP = 0.2  # a gap wider than this share of the font size between two characters reads as a space
 COLUMN_GAP = 1.0  # a gap wider than this share of the font size, spaces aside, separates two columns
 LOCKED = "the PDF is password-protected: give its password when you upload it, or unlock a copy with arth unlock"
-SCANNED = "the PDF has no text, only pictures (a scan?); ArthTrace does not read scans"
+SCANNED = (
+    "the PDF has no text, only pictures (a scan?): ArthTrace reads a scan once with OCR and keeps the reading "
+    "with the case (arth ocr)"
+)
 
 
 class PdfRefused(ArthError):
     """A PDF that ArthTrace cannot read, and why."""
+
+
+class Scanned(PdfRefused):
+    """A PDF with no text on any page: a scan, which reads only through its reading (kernel/scans.py)."""
 
 
 class Finds(Protocol):
@@ -338,13 +351,21 @@ _LOCK = threading.Lock()
 
 
 def read(blob: bytes) -> PdfText:
-    """The text of a PDF, by page and line. Raises PdfRefused, with the reason, for a PDF it cannot read."""
+    """The text of a PDF, by page and line. Raises PdfRefused, with the reason, for a PDF it cannot read;
+    a scan's text comes from its reading inside a scans() block."""
     key = hashlib.sha256(blob).hexdigest()
     with _LOCK:
         if key in _KEPT:
             _KEPT.move_to_end(key)
             return _KEPT[key]
-    text = _read(blob)
+    try:
+        text = _read(blob)
+    except Scanned:
+        given = _SCANS.get()
+        if given is None or key not in given[0]:
+            raise
+        given[1].add(key)
+        return given[0][key]
     with _LOCK:
         _KEPT[key] = text
         while len(_KEPT) > _KEEP:
@@ -356,6 +377,21 @@ def forget() -> None:
     """Drops the kept texts, so the next read parses again."""
     with _LOCK:
         _KEPT.clear()
+
+
+_SCANS: ContextVar[tuple[Mapping[str, PdfText], set[str]] | None] = ContextVar("scans", default=None)
+
+
+@contextmanager
+def scans(texts: Mapping[str, PdfText]) -> Iterator[set[str]]:
+    """Within the block, read() gives each scan's text from its reading, by the scan's SHA-256
+    (kernel/scans.text). The set it yields fills with the SHA-256 of each scan read."""
+    used: set[str] = set()
+    token = _SCANS.set((dict(texts), used))
+    try:
+        yield used
+    finally:
+        _SCANS.reset(token)
 
 
 def _read(blob: bytes) -> PdfText:
@@ -390,7 +426,7 @@ def _read(blob: bytes) -> PdfText:
     if not pages:
         raise PdfRefused("the PDF has no pages")
     if not any(page.lines for page in pages):
-        raise PdfRefused(SCANNED)
+        raise Scanned(SCANNED)
     return PdfText(tuple(pages))
 
 
