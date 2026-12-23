@@ -16,9 +16,10 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from arth_engine.errors import RowError
-from arth_engine.kernel import maps
+from arth_engine.kernel import balance, maps
 from arth_engine.kernel.ids import record_id
 from arth_engine.model import RawRow, SourceLocation, StatementMap
+from arth_engine.workflow import MapSummary
 
 from ..model import BankLine
 from . import bank_statement
@@ -37,6 +38,10 @@ FIELDS = (
 def check(statement_map: StatementMap) -> str:
     """Why a map cannot read bank statements, or "" when it can."""
     definition = statement_map.definition
+    if not definition["currency"]:
+        return "a bank statement map gives the account's currency, such as INR"
+    if definition["order"] not in maps.ORDERS:
+        return f"a bank statement map says which line comes first: order is {' or '.join(maps.ORDERS)}"
     fields = set(definition["columns"])
     known = set(REQUIRED + OPTIONAL + TWO_COLUMNS + ONE_COLUMN)
     if fields - known:
@@ -154,3 +159,31 @@ class MappedBankStatement:
         if not values["balance"]:
             raise refuse("balance", "is empty: every line of a statement prints the balance after it")
         return bank_statement.line(row, name, sequence, values, columns)
+
+
+def summary(lines: list[BankLine]) -> MapSummary:
+    """What a map read from a statement, oldest line first: each line, the balance before the first and
+    after the last, and whether every balance follows from the one before (E3 in a run where it does not)."""
+    ordered = sorted(lines, key=lambda line: line.sequence)
+    first, last = ordered[0], ordered[-1]
+    opening = first.balance.amount - first.credit.amount + first.debit.amount
+    breaks = balance.breaks(ordered)
+    currency = last.balance.currency
+    follows = "every balance follows from the one before" if not breaks else f"{len(breaks)} balance(s) do not follow (E3)"
+
+    def text(line: BankLine) -> str:
+        amount = f"debit {line.debit.amount}" if line.debit.amount else f"credit {line.credit.amount}"
+        return f"row {line.source.row:<4} {line.posted}  {amount:<18} balance {line.balance.amount} {line.balance.currency}  {line.narration}"
+
+    return MapSummary(
+        lines=tuple(
+            {"row": line.source.row, "posted": line.posted, "narration": line.narration, "reference": line.reference,
+             "debit": str(line.debit.amount), "credit": str(line.credit.amount), "balance": str(line.balance.amount),
+             "currency": line.balance.currency}
+            for line in ordered
+        ),
+        text=tuple(text(line) for line in ordered),
+        facts={"balances_follow": not breaks, "breaks": len(breaks), "opening": str(opening),
+               "closing": str(last.balance.amount), "currency": currency},
+        said=f"Opening balance {opening} {currency}, closing balance {last.balance.amount} {currency}; {follows}",
+    )

@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle2, FileText, Loader2, Lock, TableProperties, Tr
 import { useRef, useState } from "react";
 import { api, ApiError, problemText, type CaseRecord, type StoredMap, type Workflow } from "@/lib/api";
 import { fileSize } from "@/lib/format";
-import { canTeach } from "@/lib/maps";
+import { teachableKind } from "@/lib/maps";
 import { refusalKind } from "@/lib/uploads";
 import MapBuilder from "../maps/MapBuilder";
 import { useShell } from "../shell/AppShell";
@@ -16,7 +16,7 @@ type Item = {
   state: "queued" | "uploading" | "added" | "refused" | "locked";
   progress: number;
   message: string;
-  teach: boolean; // refused because no reader knows its layout, which a CA of the firm can map
+  teach: string | null; // the kind of map a CA of the firm could teach, when no reader knows its layout
 };
 
 // One request per file, so one refused file never hides the ones the service accepted. The service decides
@@ -52,7 +52,7 @@ export default function DocumentUploader({
   }
 
   async function send(item: Item, password?: string) {
-    update(item.key, { state: "uploading", progress: 0, message: "", teach: false });
+    update(item.key, { state: "uploading", progress: 0, message: "", teach: null });
     try {
       const result = await api.uploadDocument(kase.id, item.file, { password, onProgress: (progress) => update(item.key, { progress }) });
       const kept = result.added.find((stored) => stored.unlocked_from) ? "Unlocked and added; the password was used once and not kept." : "Added to the case.";
@@ -61,7 +61,7 @@ export default function DocumentUploader({
     } catch (problem) {
       const message = problemText(problem, "The file was not added.");
       const status = problem instanceof ApiError ? problem.status : 0;
-      const teach = canTeach(workflow, item.file.name, status, message);
+      const teach = teachableKind(workflow, item.file.name, status, message);
       update(item.key, { state: refusalKind(status, message, item.file.name), progress: 0, message, teach });
     }
   }
@@ -83,7 +83,7 @@ export default function DocumentUploader({
   function add(files: FileList | File[]) {
     const fresh = Array.from(files).map((file) => {
       counter.current += 1;
-      return { key: `${counter.current}-${file.name}`, file, state: "queued" as const, progress: 0, message: "", teach: false };
+      return { key: `${counter.current}-${file.name}`, file, state: "queued" as const, progress: 0, message: "", teach: null };
     });
     if (!fresh.length) return;
     queue.current = [...queue.current, ...fresh];
@@ -294,7 +294,14 @@ export default function DocumentUploader({
           </div>
         )}
       </section>
-      <MapBuilder open={teaching !== null} firm={kase.firm_ref} file={teaching?.file ?? null} onClose={() => setTeaching(null)} onRecorded={recorded} />
+      <MapBuilder
+        open={teaching !== null}
+        firm={kase.firm_ref}
+        kind={teaching?.teach ?? ""}
+        file={teaching?.file ?? null}
+        onClose={() => setTeaching(null)}
+        onRecorded={recorded}
+      />
     </div>
   );
 }

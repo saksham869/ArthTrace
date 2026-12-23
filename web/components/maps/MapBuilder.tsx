@@ -2,11 +2,11 @@
 
 import { FlaskConical, Loader2, ShieldCheck, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, problemText, type FirmMaps, type MapCheck, type MapPreview, type StatementMapJson, type StoredMap } from "@/lib/api";
+import { api, problemText, type CheckedDividend, type CheckedLine, type FirmMaps, type MapCheck, type MapPreview, type StatementMapJson, type StoredMap } from "@/lib/api";
 import { exactTitle, formatInr } from "@/lib/format";
 import {
-  BANK_FIELDS,
-  BANK_KIND,
+  DIVIDEND_KIND,
+  KINDS,
   CA_REFERENCE,
   buildMap,
   columnName,
@@ -16,6 +16,7 @@ import {
   headerProblem,
   idOf,
   mapIdFrom,
+  mapCurrency,
   markersUnder,
   newestVersion,
   nextVersion,
@@ -23,6 +24,7 @@ import {
   stillNeeded,
   titleKey,
   titlesOf,
+  type KindSpec,
   type MapDraft,
   type Side,
 } from "@/lib/maps";
@@ -50,31 +52,34 @@ function money(amount: string | undefined, currency: string | undefined): string
 }
 
 // Teaching ArthTrace a layout it has no reader for, from the file it refused: the CA picks the header row,
-// the column for each field and how the bank writes dates and numbers, tries the map on the file as a run
+// the column for each field and how the file writes dates and numbers, tries the map on the file as a run
 // reads it, then confirms it for the firm. Nothing is kept until a CA confirms.
 export default function MapBuilder({
   open,
   firm,
+  kind,
   file,
   onClose,
   onRecorded,
 }: {
   open: boolean;
   firm: string;
+  kind: string; // the kind of document the map reads, such as bank.statement
   file: File | null;
   onClose: () => void;
   onRecorded: (map: StoredMap) => void;
 }) {
+  const spec: KindSpec | undefined = KINDS[kind];
   const [preview, setPreview] = useState<Load<MapPreview>>({ state: "loading" });
   const [listed, setListed] = useState<Load<FirmMaps>>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [draft, setDraft] = useState<MapDraft>(emptyDraft);
+  const [draft, setDraft] = useState<MapDraft>(() => emptyDraft(spec));
   const [headerNote, setHeaderNote] = useState("");
   const [tried, setTried] = useState<{ key: string; result: MapCheck } | null>(null);
   const [trying, setTrying] = useState(false);
   const [tryError, setTryError] = useState("");
   const [recordError, setRecordError] = useState("");
-  const loadedFor = useRef<{ file: File; firm: string; attempt: number } | null>(null);
+  const loadedFor = useRef<{ file: File; firm: string; kind: string; attempt: number } | null>(null);
   const latest = useRef(0);
 
   // Loads the file's rows and the firm's maps for a new file, firm or retry. Closing the panel and opening it
@@ -82,19 +87,19 @@ export default function MapBuilder({
   useEffect(() => {
     if (!open || !file) return;
     const loaded = loadedFor.current;
-    if (loaded && loaded.file === file && loaded.firm === firm && loaded.attempt === attempt) {
+    if (loaded && loaded.file === file && loaded.firm === firm && loaded.kind === kind && loaded.attempt === attempt) {
       api.firmMaps(firm).then(
         (value) => setListed({ state: "ok", value }),
         () => undefined,
       ); // the firm's versions may have moved on while the panel was closed
       return;
     }
-    loadedFor.current = { file, firm, attempt };
+    loadedFor.current = { file, firm, kind, attempt };
     const mine = ++latest.current;
     const live = () => mine === latest.current; // an answer for an earlier file or try is dropped
     setPreview({ state: "loading" });
     setListed({ state: "loading" });
-    setDraft(emptyDraft());
+    setDraft(emptyDraft(KINDS[kind]));
     setHeaderNote("");
     setTried(null);
     setTryError("");
@@ -107,7 +112,7 @@ export default function MapBuilder({
       (value) => live() && setListed({ state: "ok", value }),
       (problem) => live() && setListed({ state: "failed", message: problemText(problem, "The firm's maps could not be loaded.") }),
     );
-  }, [open, file, firm, attempt]);
+  }, [open, file, firm, kind, attempt]);
 
   const title = "Teach ArthTrace this layout";
   const subtitle = <span className="tiny faint">{file?.name}</span>;
@@ -116,6 +121,13 @@ export default function MapBuilder({
     return (
       <Drawer open={open} onClose={onClose} title={title} subtitle={subtitle} label="Teach a layout">
         <ErrorState title="This file cannot be mapped here" message={message} onRetry={() => setAttempt((count) => count + 1)} />
+      </Drawer>
+    );
+  }
+  if (!spec) {
+    return (
+      <Drawer open={open} onClose={onClose} title={title} subtitle={subtitle} label="Teach a layout">
+        <Notice tone="warn">This screen cannot build a map of kind {kind} yet.</Notice>
       </Drawer>
     );
   }
@@ -130,7 +142,7 @@ export default function MapBuilder({
   const rows = preview.value;
   const firmMaps = listed.value;
   const formats = firmMaps.formats;
-  const readsBanks = firmMaps.kinds.some((kind) => kind.kind === BANK_KIND);
+  const readsKind = firmMaps.kinds.some((item) => item.kind === spec.kind);
   const headerIndex = draft.headerRow === null ? -1 : rows.rows.findIndex((row) => row.row === draft.headerRow);
   const header = headerIndex >= 0 ? titlesOf(rows.rows[headerIndex].cells) : [];
   const column = (title: string | undefined) => (title ? header.indexOf(title) : -1);
@@ -138,8 +150,8 @@ export default function MapBuilder({
   const id = idOf(draft);
   const version = nextVersion(firmMaps.history, id);
   const existing = newestVersion(firmMaps.history, id);
-  const needed = stillNeeded(draft);
-  const map: StatementMapJson | null = needed.length ? null : buildMap(draft, header, version, formats.format);
+  const needed = stillNeeded(draft, spec);
+  const map: StatementMapJson | null = needed.length ? null : buildMap(draft, header, version, formats.format, spec);
   const key = map ? JSON.stringify(map) : "";
   const result = tried && tried.key === key ? tried.result : null;
   const stale = Boolean(tried) && !result;
@@ -188,10 +200,11 @@ export default function MapBuilder({
   return (
     <Drawer open={open} onClose={onClose} title={title} subtitle={subtitle} label="Teach a layout">
       <Notice tone="info">
-        No reader in ArthTrace knows this file&apos;s layout. Map it once for {firm}: choose the row with the column titles, the column for each field, and how the
-        bank writes dates and numbers. Try the map on this file, then confirm it as a CA. Nothing is kept until then, and no column or format is chosen for you.
+        No reader in ArthTrace knows this {spec.document}&apos;s layout. Map it once for {firm}: choose the row with the column titles, the column for each field,
+        and how the file writes dates and numbers. Try the map on this file, then confirm it as a CA. Nothing is kept until then, and no column or format is chosen
+        for you.
       </Notice>
-      {!readsBanks && <Notice tone="warn">This service reads no bank statement maps, so this screen cannot build one.</Notice>}
+      {!readsKind && <Notice tone="warn">This service reads no {spec.document} maps, so this screen cannot build one.</Notice>}
 
       <section className="section" aria-labelledby="map-header">
         <div className="section-head">
@@ -305,27 +318,29 @@ export default function MapBuilder({
               <h3 id="map-columns" style={{ fontSize: 14 }}>
                 2. The column for each field
               </h3>
-              <div className="segmented" role="group" aria-label="How the bank prints amounts">
-                <button type="button" aria-pressed={draft.amounts === "two"} onClick={() => change({ amounts: "two", sides: {} })}>
-                  Debit and credit columns
-                </button>
-                <button type="button" aria-pressed={draft.amounts === "one"} onClick={() => change({ amounts: "one" })}>
-                  An amount and a side column
-                </button>
-              </div>
+              {spec.amounts && (
+                <div className="segmented" role="group" aria-label="How the bank prints amounts">
+                  <button type="button" aria-pressed={draft.amounts === "two"} onClick={() => change({ amounts: "two", sides: {} })}>
+                    Debit and credit columns
+                  </button>
+                  <button type="button" aria-pressed={draft.amounts === "one"} onClick={() => change({ amounts: "one" })}>
+                    An amount and a side column
+                  </button>
+                </div>
+              )}
             </div>
             <div className="section-body stack">
               <div className="fields">
-                {fieldsFor(draft).map((spec) => {
-                  const optional = BANK_FIELDS.optional.includes(spec);
-                  const shown = samples(spec.field);
+                {fieldsFor(draft, spec).map((field) => {
+                  const optional = spec.optional.includes(field);
+                  const shown = samples(field.field);
                   return (
-                    <div className="field" key={spec.field}>
-                      <label htmlFor={`map-field-${spec.field}`}>
-                        {spec.label}
+                    <div className="field" key={field.field}>
+                      <label htmlFor={`map-field-${field.field}`}>
+                        {field.label}
                         {optional ? <span className="faint"> (optional)</span> : null}
                       </label>
-                      <select id={`map-field-${spec.field}`} value={draft.columns[spec.field] ?? ""} onChange={(event) => change({ columns: { ...draft.columns, [spec.field]: event.target.value } })}>
+                      <select id={`map-field-${field.field}`} value={draft.columns[field.field] ?? ""} onChange={(event) => change({ columns: { ...draft.columns, [field.field]: event.target.value } })}>
                         <option value="">{optional ? "Not printed" : "Choose a column"}</option>
                         {header.map((title, at) => (
                           <option key={title} value={title}>
@@ -333,12 +348,12 @@ export default function MapBuilder({
                           </option>
                         ))}
                       </select>
-                      <span className="hint">{shown.length ? `Shows ${shown.join(" · ")}` : spec.help}</span>
+                      <span className="hint">{shown.length ? `Shows ${shown.join(" · ")}` : field.help}</span>
                     </div>
                   );
                 })}
               </div>
-              {draft.amounts === "one" && draft.columns.side && (
+              {spec.amounts && draft.amounts === "one" && draft.columns.side && (
                 <div className="stack" style={{ gap: 8 }}>
                   <span className="small" style={{ fontWeight: 500 }}>
                     What each mark in {draft.columns.side} means
@@ -371,7 +386,7 @@ export default function MapBuilder({
           <section className="section" aria-labelledby="map-formats">
             <div className="section-head">
               <h3 id="map-formats" style={{ fontSize: 14 }}>
-                3. How the bank writes it
+                3. How the file writes it
               </h3>
             </div>
             <div className="section-body stack">
@@ -386,7 +401,7 @@ export default function MapBuilder({
                       </option>
                     ))}
                   </select>
-                  <span className="hint">{samples("date").length ? `The date column shows ${samples("date").join(" · ")}` : "Choose the date column first."}</span>
+                  <span className="hint">{samples(spec.dateField).length ? `The date column shows ${samples(spec.dateField).join(" · ")}` : "Choose the date column first."}</span>
                 </div>
                 <div className="field">
                   <label htmlFor="map-numbers">Numbers</label>
@@ -398,8 +413,11 @@ export default function MapBuilder({
                       </option>
                     ))}
                   </select>
-                  <span className="hint">{samples("balance").length ? `The balance column shows ${samples("balance").join(" · ")}` : "A number with no commas reads in every style."}</span>
+                  <span className="hint">
+                    {samples(spec.numberField).length ? `The ${spec.kind === DIVIDEND_KIND ? "gross" : "balance"} column shows ${samples(spec.numberField).join(" · ")}` : "A number with no commas reads in every style."}
+                  </span>
                 </div>
+                {spec.order && (
                 <div className="field">
                   <label htmlFor="map-order">Order of the lines</label>
                   <select id="map-order" value={draft.order} onChange={(event) => change({ order: event.target.value })}>
@@ -410,18 +428,21 @@ export default function MapBuilder({
                       </option>
                     ))}
                   </select>
-                  <span className="hint">{samples("date", 4).length > 1 ? `The first lines are dated ${samples("date", 4).join(" · ")}` : "Which line the statement lists first."}</span>
+                  <span className="hint">{samples(spec.dateField, 4).length > 1 ? `The first lines are dated ${samples(spec.dateField, 4).join(" · ")}` : "Which line the statement lists first."}</span>
                 </div>
+                )}
                 <div className="field">
                   <label htmlFor="map-end">The table ends at a row starting</label>
                   <input id="map-end" type="text" value={draft.end} onChange={(event) => change({ end: event.target.value })} autoComplete="off" spellCheck={false} placeholder="Such as Statement Summary" />
                   <span className="hint">Optional: leave it empty when the lines run to the file&apos;s end.</span>
                 </div>
               </div>
-              <label className="check small">
-                <input type="checkbox" checked={draft.marks} onChange={(event) => change({ marks: event.target.checked })} />
-                <span>Balances are printed with Cr or Dr after them, such as 2,05,000.00 Cr. Cr reads as money in the account, Dr as an overdrawn balance.</span>
-              </label>
+              {spec.marks && (
+                <label className="check small">
+                  <input type="checkbox" checked={draft.marks} onChange={(event) => change({ marks: event.target.checked })} />
+                  <span>Balances are printed with Cr or Dr after them, such as 2,05,000.00 Cr. Cr reads as money in the account, Dr as an overdrawn balance.</span>
+                </label>
+              )}
             </div>
           </section>
 
@@ -442,10 +463,18 @@ export default function MapBuilder({
                   <input id="map-id" type="text" className="mono" value={draft.id} onChange={(event) => change({ id: event.target.value })} autoComplete="off" spellCheck={false} placeholder={mapIdFrom(draft.title) || "made from the title"} />
                   <span className="hint">Made from the title unless you write one.</span>
                 </div>
-                <div className="field">
-                  <label htmlFor="map-currency">Account currency</label>
-                  <input id="map-currency" type="text" className="mono" value={draft.currency} onChange={(event) => change({ currency: event.target.value })} autoComplete="off" spellCheck={false} maxLength={3} />
-                </div>
+                {mapCurrency(draft, spec) ? (
+                  <div className="field">
+                    <label htmlFor="map-currency">{spec.currencyColumn ? `Currency of every ${spec.noun[0]}` : "Account currency"}</label>
+                    <input id="map-currency" type="text" className="mono" value={draft.currency} onChange={(event) => change({ currency: event.target.value })} autoComplete="off" spellCheck={false} maxLength={3} placeholder={spec.currencyColumn ? "Such as USD" : undefined} />
+                    {spec.currencyColumn && <span className="hint">The file prints no currency column, so the map gives the one currency they are all paid in.</span>}
+                  </div>
+                ) : (
+                  <div className="field">
+                    <span className="label">Currency</span>
+                    <span className="small muted">Each {spec.noun[0]}&apos;s currency comes from the {draft.columns.currency} column.</span>
+                  </div>
+                )}
               </div>
               {id && (
                 <p className="small muted">
@@ -473,7 +502,7 @@ export default function MapBuilder({
           {tryError && <Notice tone="bad">{tryError}</Notice>}
           {recordError && <Notice tone="bad">The map was not recorded: {recordError}</Notice>}
           {stale && !tryError && <Notice tone="warn">The map changed after it was tried. Try it again.</Notice>}
-          {result && <TryResult result={result} />}
+          {result && <TryResult result={result} spec={spec} />}
         </div>
       </section>
 
@@ -481,6 +510,7 @@ export default function MapBuilder({
         <ConfirmForm
           firm={firm}
           map={map}
+          spec={spec}
           result={result}
           onRecorded={onRecorded}
           onFailed={(message) => {
@@ -493,7 +523,7 @@ export default function MapBuilder({
   );
 }
 
-function TryResult({ result }: { result: MapCheck }) {
+function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
   if (!result.fits) return <Notice tone="bad">The map does not fit this file: {result.said}</Notice>;
   const ends = result.end_row ? `, and the table ends at row ${result.end_row}` : "";
   if (result.refused) {
@@ -504,17 +534,73 @@ function TryResult({ result }: { result: MapCheck }) {
       </Notice>
     );
   }
-  const lines = result.lines ?? [];
   const span = result.rows ? ` from rows ${result.rows[0]} to ${result.rows[1]}` : "";
+  const count = result.count ?? 0;
+  const read = `${count} ${spec.noun[count === 1 ? 0 : 1]} read${span}${ends}.`;
+  const shown = result.lines ?? [];
+  const more = count > shown.length && <span className="tiny faint">The first {shown.length} of {count}, in the file&apos;s order.</span>;
+  const frame = { maxHeight: 280, overflowY: "auto" as const, border: "1px solid var(--border)", borderRadius: 8 };
+  if (spec.kind === DIVIDEND_KIND) {
+    const dividends = shown as CheckedDividend[];
+    return (
+      <div className="stack" style={{ gap: 10 }}>
+        <Notice tone="good">
+          {read} {result.summary}.
+        </Notice>
+        <div className="table-wrap" style={frame}>
+          <table className="table" aria-label="The dividends the map reads">
+            <thead>
+              <tr>
+                <th scope="col" className="num">
+                  Row
+                </th>
+                <th scope="col">Paid</th>
+                <th scope="col">Payer</th>
+                <th scope="col">ISIN</th>
+                <th scope="col">Country</th>
+                <th scope="col" className="num">
+                  Gross
+                </th>
+                <th scope="col" className="num">
+                  Tax withheld
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {dividends.map((item) => (
+                <tr key={item.row}>
+                  <td className="num mono tiny faint">{item.row}</td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.pay_date}
+                  </td>
+                  <td className="small">{item.payer}</td>
+                  <td className="mono small">{item.isin}</td>
+                  <td className="mono small">{item.country}</td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }}>
+                    {money(item.gross, item.currency)}
+                  </td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }}>
+                    {money(item.tax_withheld, item.currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {more}
+      </div>
+    );
+  }
+  const lines = shown as CheckedLine[];
   return (
     <div className="stack" style={{ gap: 10 }}>
       <Notice tone={result.balances_follow ? "good" : "warn"}>
-        {result.count} lines read{span}{ends}. Opening balance {money(result.opening, result.currency)}, closing balance {money(result.closing, result.currency)}.{" "}
+        {read} Opening balance {money(result.opening, result.currency)}, closing balance {money(result.closing, result.currency)}.{" "}
         {result.balances_follow
           ? "Every balance follows from the one before."
           : `${result.breaks} balances do not follow from the line before: check the debit and credit columns and the order. If the statement itself breaks there, a run shows it as finding E3.`}
       </Notice>
-      <div className="table-wrap" style={{ maxHeight: 280, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
+      <div className="table-wrap" style={frame}>
         <table className="table" aria-label="The lines the map reads">
           <thead>
             <tr>
@@ -556,7 +642,7 @@ function TryResult({ result }: { result: MapCheck }) {
           </tbody>
         </table>
       </div>
-      {(result.count ?? 0) > lines.length && <span className="tiny faint">The first {lines.length} of {result.count} lines, oldest first.</span>}
+      {more}
     </div>
   );
 }
@@ -564,12 +650,14 @@ function TryResult({ result }: { result: MapCheck }) {
 function ConfirmForm({
   firm,
   map,
+  spec,
   result,
   onRecorded,
   onFailed,
 }: {
   firm: string;
   map: StatementMapJson;
+  spec: KindSpec;
   result: MapCheck;
   onRecorded: (map: StoredMap) => void;
   onFailed: (message: string) => void;
@@ -633,7 +721,7 @@ function ConfirmForm({
         <label className="check small">
           <input type="checkbox" checked={compared} onChange={(event) => setCompared(event.target.checked)} aria-invalid={touched && !compared} />
           <span>
-            I compared the {result.count} lines this map reads with the statement as the bank printed it: their dates, amounts and balances.
+            I compared the {result.count} {spec.noun[result.count === 1 ? 0 : 1]} this map reads {spec.compared}.
           </span>
         </label>
         {touched && !compared && <span className="field-error">Tick this once you have compared the lines with the statement.</span>}

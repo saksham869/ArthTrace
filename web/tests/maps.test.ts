@@ -3,10 +3,12 @@ import { api, type MapPreview, type StoredMap } from "@/lib/api";
 import {
   BANK_KIND,
   buildMap,
-  canTeach,
   columnName,
   describeMap,
+  DIVIDEND_KIND,
   emptyDraft,
+  fieldsFor,
+  KINDS,
   firstText,
   headerProblem,
   idOf,
@@ -16,6 +18,7 @@ import {
   nextVersion,
   samplesUnder,
   stillNeeded,
+  teachableKind,
   titleKey,
   titlesOf,
   versionState,
@@ -231,17 +234,19 @@ describe("when a refused upload can be mapped", () => {
   const recon = { maps: ["bank.statement"] };
   const unknown = "bank.csv is not a file ArthTrace reads for this case yet (a funds ledger and a bank statement), so nothing was added.";
 
-  it("offers it for a CSV file or a workbook no reader knows, in a workflow that reads maps", () => {
-    expect(canTeach(recon, "bank.csv", 422, unknown)).toBe(true);
-    expect(canTeach(recon, "Bank.XLSX", 422, unknown)).toBe(true);
+  it("offers the workflow's kind for a CSV file or a workbook no reader knows", () => {
+    expect(teachableKind(recon, "bank.csv", 422, unknown)).toBe("bank.statement");
+    expect(teachableKind(recon, "Bank.XLSX", 422, unknown)).toBe("bank.statement");
+    expect(teachableKind({ maps: ["foreign.dividends"] }, "report.csv", 422, unknown)).toBe("foreign.dividends");
   });
 
-  it("does not for a PDF, another refusal, or a workflow that reads no maps", () => {
-    expect(canTeach(recon, "bank.pdf", 422, unknown)).toBe(false);
-    expect(canTeach(recon, "bank.csv", 409, "bank.csv is already in this case")).toBe(false);
-    expect(canTeach(recon, "bank.csv", 422, "bank.csv is a bank.statement file, which this workflow does not read")).toBe(false);
-    expect(canTeach({ maps: [] }, "bank.csv", 422, unknown)).toBe(false);
-    expect(canTeach({}, "bank.csv", 422, unknown)).toBe(false);
+  it("does not for a PDF, another refusal, a kind the screen cannot build, or a workflow that reads no maps", () => {
+    expect(teachableKind(recon, "bank.pdf", 422, unknown)).toBeNull();
+    expect(teachableKind(recon, "bank.csv", 409, "bank.csv is already in this case")).toBeNull();
+    expect(teachableKind(recon, "bank.csv", 422, "bank.csv is a bank.statement file, which this workflow does not read")).toBeNull();
+    expect(teachableKind({ maps: ["broker.contract_notes"] }, "bank.csv", 422, unknown)).toBeNull();
+    expect(teachableKind({ maps: [] }, "bank.csv", 422, unknown)).toBeNull();
+    expect(teachableKind({}, "bank.csv", 422, unknown)).toBeNull();
   });
 });
 
@@ -311,5 +316,65 @@ describe("a firm's recorded maps", () => {
     const plain = describeMap(buildMap(filled({ end: "", marks: false }), HEADER, 1, FORMAT));
     expect(plain.find(([part]) => part === "Table ends at")?.[1]).toBe("the file's end");
     expect(plain.some(([part]) => part === "Balance marks")).toBe(false);
+  });
+});
+
+describe("a map of a dividend list", () => {
+  const DIVIDENDS = KINDS[DIVIDEND_KIND];
+  const HEADER_D = ["Payment Date", "Security", "ISIN", "Country", "Currency", "Gross Amount", "Tax Withheld", "Net Amount"];
+  const columns = { pay_date: "Payment Date", payer: "Security", isin: "ISIN", country: "Country", gross: "Gross Amount", tax_withheld: "Tax Withheld" };
+  const dividend = (changes: Partial<MapDraft> = {}): MapDraft => ({
+    ...emptyDraft(DIVIDENDS),
+    headerRow: 6,
+    columns: { ...columns, currency: "Currency" },
+    dates: "DD-MMM-YYYY",
+    numbers: "123,456.78",
+    end: "End of report",
+    title: "Example Broker (made up): dividend report",
+    ...changes,
+  });
+
+  it("asks for the dividend's fields and no order, with no currency assumed", () => {
+    expect(fieldsFor(emptyDraft(DIVIDENDS), DIVIDENDS).map((field) => field.field)).toEqual(["pay_date", "payer", "isin", "country", "gross", "tax_withheld", "currency"]);
+    expect(emptyDraft(DIVIDENDS).currency).toBe("");
+    expect(stillNeeded(dividend(), DIVIDENDS)).toEqual([]);
+  });
+
+  it("takes each dividend's currency from its column, or one currency for them all, never rupees", () => {
+    const noColumn = dividend({ columns });
+    expect(stillNeeded(noColumn, DIVIDENDS)).toEqual(["a currency column, or the three-letter currency every dividend is paid in"]);
+    expect(stillNeeded({ ...noColumn, currency: "inr" }, DIVIDENDS)).toEqual(["a currency other than INR: a dividend paid in rupees is not foreign income"]);
+    expect(stillNeeded({ ...noColumn, currency: "usd" }, DIVIDENDS)).toEqual([]);
+  });
+
+  it("builds a map with no order, marks or sides, and a currency only when the file prints none", () => {
+    const map = buildMap(dividend({ marks: true, order: "oldest first", amounts: "one", sides: { DR: "debit" } }), HEADER_D, 1, FORMAT, DIVIDENDS);
+    expect(map).toEqual({
+      format: FORMAT,
+      id: "example-broker-made-up-dividend-report",
+      version: 1,
+      kind: "foreign.dividends",
+      title: "Example Broker (made up): dividend report",
+      header: HEADER_D,
+      columns: { ...columns, currency: "Currency" },
+      dates: "DD-MMM-YYYY",
+      numbers: "123,456.78",
+      end: ["End of report"],
+    });
+    expect(buildMap(dividend({ columns, currency: "usd" }), HEADER_D, 1, FORMAT, DIVIDENDS).currency).toBe("USD");
+  });
+
+  it("is described part by part, with the one currency its file has not", () => {
+    const described = describeMap(buildMap(dividend({ columns, currency: "USD" }), HEADER_D, 1, FORMAT, DIVIDENDS));
+    expect(described.slice(0, 6)).toEqual([
+      ["Payment date", "Payment Date"],
+      ["Payer", "Security"],
+      ["ISIN", "ISIN"],
+      ["Country", "Country"],
+      ["Gross amount", "Gross Amount"],
+      ["Tax withheld", "Tax Withheld"],
+    ]);
+    expect(described.some(([part]) => part === "Order")).toBe(false);
+    expect(described.find(([part]) => part === "Currency of every dividend")?.[1]).toBe("USD");
   });
 });

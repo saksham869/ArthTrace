@@ -13,6 +13,7 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "testpack"))
 
 import bank_samples  # noqa: E402
+import fsi_samples
 import ledger_samples  # noqa: E402
 
 from arth_service.main import create_app  # noqa: E402
@@ -81,8 +82,8 @@ def test_each_map_version_is_kept_and_the_next_must_be_one_more(client):
     listed = client.get(f"/firms/{FIRM}/maps").json()
     assert [(item["id"], item["version"]) for item in listed["maps"]] == [("example-bank-savings", 2)]
     assert [item["version"] for item in listed["history"]] == [1, 2]
-    (kind,) = listed["kinds"]
-    assert (kind["kind"], kind["workflows"]) == ("bank.statement", ["ledger_bank"])
+    kinds = {kind["kind"]: kind["workflows"] for kind in listed["kinds"]}
+    assert kinds == {"bank.statement": ["ledger_bank"], "foreign.dividends": ["fsi_dividends"]}
 
 
 @pytest.mark.parametrize(
@@ -195,7 +196,7 @@ def test_the_screens_learn_what_a_map_may_declare_and_which_workflows_read_maps(
     assert listed["orders"] == ["oldest first", "newest first"]
     assert "DD/MM/YYYY" in listed["dates"] and listed["numbers"] == ["1,23,456.78", "123,456.78", "123456.78"]
     reads = {workflow["id"]: workflow["maps"] for workflow in client.get("/workflows").json()}
-    assert reads == {"itr3_fno": [], "fsi_dividends": [], "funds_ledger": [], "ledger_bank": ["bank.statement"]}
+    assert reads == {"itr3_fno": [], "fsi_dividends": ["foreign.dividends"], "funds_ledger": [], "ledger_bank": ["bank.statement"]}
 
 
 def test_a_tried_map_gives_its_rows_and_the_opening_and_closing_balances(client):
@@ -205,3 +206,50 @@ def test_a_tried_map_gives_its_rows_and_the_opening_and_closing_balances(client)
     opening = Decimal(first["balance"]) - Decimal(first["credit"]) + Decimal(first["debit"])
     assert (tried["rows"], tried["currency"], tried["count"]) == ([8, 31], "INR", len(tried["lines"]))
     assert (Decimal(tried["opening"]), tried["closing"]) == (opening, last["balance"])
+    assert tried["kind"] == "bank.statement" and tried["summary"].startswith("Opening balance 120000.00 INR")
+
+
+
+DIVIDEND_DRAFT = {key: value for key, value in fsi_samples.BROKER_MAP.items() if not key.startswith("confirmed")}
+
+
+def test_a_cas_dividend_map_lets_the_firm_upload_and_run_a_brokers_report(client):
+    body = {"firm_ref": FIRM, "case_ref": "SYN-FSI-MAP", "tax_year": "2025-26", "origin": "synthetic", "workflow": "fsi_dividends"}
+    case_id = client.post("/cases", json=body).json()["id"]
+    assert client.post(f"/cases/{case_id}/consent", json=fsi_samples.CONSENT).status_code == 200
+    refused = upload(client, case_id, fsi_samples.BROKER_FILE, fsi_samples.BROKER)
+    assert refused.status_code == 422 and "is not a file ArthTrace reads for this case yet" in refused.json()["detail"]
+    recorded = client.post(f"/firms/{FIRM}/maps", json={"map": DIVIDEND_DRAFT, "confirmed_by": "CA-01"})
+    assert recorded.status_code == 200 and recorded.json()["map"]["kind"] == "foreign.dividends"
+    assert upload(client, case_id, fsi_samples.BROKER_FILE, fsi_samples.BROKER).status_code == 200
+    rates = {"file": (fsi_samples.RATES_FILE, fsi_samples.RATES, "text/csv")}
+    assert client.put(f"/cases/{case_id}/references/{fsi_samples.RATES_KIND}", files=rates).status_code == 200
+    assert client.put(f"/cases/{case_id}/ca_inputs", json={"ca_inputs": fsi_samples.CA_INPUTS}).status_code == 200
+    run = client.post(f"/cases/{case_id}/runs").json()
+    figures = {figure["field"]: figure["amount"] for figure in run["figures"]}
+    assert figures == {
+        "dividends.gross_inr": "21681.18",
+        "dividends.country.GB": "8420.00",
+        "dividends.country.US": "13261.18",
+        "foreign_tax.country.US": "3315.09",
+        "foreign_tax.credit_inr": "3315.09",
+    }  # the schedule's figures, from the broker's own report
+    (used,) = run["maps"]
+    assert (used["id"], used["kind"], used["confirmed_by"]) == ("example-broker-dividends", "foreign.dividends", "CA-01")
+
+
+def test_a_dividend_map_is_tried_with_its_totals_by_currency(client):
+    files = [("file", (fsi_samples.BROKER_FILE, fsi_samples.BROKER, "text/csv"))]
+    tried = client.post(f"/firms/{FIRM}/maps/check", files=files, data={"map": json.dumps(DIVIDEND_DRAFT)}).json()
+    assert (tried["kind"], tried["fits"], tried["header_row"], tried["end_row"], tried["count"], tried["rows"]) == (
+        "foreign.dividends", True, 6, 11, 3, [7, 9],
+    )  # fmt: skip
+    assert tried["totals"] == [
+        {"currency": "GBP", "gross": "80.00", "tax_withheld": "0.00", "count": 1},
+        {"currency": "USD", "gross": "163.45", "tax_withheld": "40.86", "count": 2},
+    ]
+    assert tried["summary"] == "GBP: gross 80.00, tax withheld 0.00; USD: gross 163.45, tax withheld 40.86"
+    assert tried["lines"][2]["payer"] == "Sample Pharma plc" and "balances_follow" not in tried
+    wrong = dict(DIVIDEND_DRAFT, order="oldest first")
+    refused = client.post(f"/firms/{FIRM}/maps/check", files=files, data={"map": json.dumps(wrong)})
+    assert refused.status_code == 422 and "a dividend map has none" in refused.json()["detail"]

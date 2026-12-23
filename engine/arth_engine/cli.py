@@ -6,8 +6,9 @@
     arth show OUT_DIR ID                walk a record (or raw row) back to its file and row, or PDF page and line
     arth unlock LOCKED.pdf COPY.pdf     write an unlocked copy of a password-protected PDF; the password is
                                         typed at a prompt, used once and kept nowhere
-    arth map check FILE MAP.json        the lines a CA's map of a statement layout reads from a file, and
-                                        whether their balances follow; or why the map does not fit it
+    arth map check FILE MAP.json        the lines a CA's map of a layout reads from a file, and what they
+                                        come to (a statement's balances, a dividend list's totals); or why
+                                        the map does not fit it
 """
 from __future__ import annotations
 
@@ -21,7 +22,7 @@ from pathlib import Path
 
 from .errors import ArthError
 from .outputs import write_all, write_json, write_jsonl
-from .kernel import balance, holders, maps, pdf
+from .kernel import holders, maps, pdf
 from .kernel.ids import document_id, short
 from .model import latest_decisions, set_aside
 from .local import load_case, local_ports
@@ -398,21 +399,14 @@ def _command_map(args: argparse.Namespace) -> int:
         print(f"{name} does not fit: {adapter.explain(blob)}")
         return 1
     table = maps.locate(blob, statement_map)
-    lines = adapter.map(adapter.parse(blob, statement_map.layout, document_id(blob), name), statement_map.layout, name)
+    records = adapter.map(adapter.parse(blob, statement_map.layout, document_id(blob), name), statement_map.layout, name)
     ends = f"; the table ends at row {table.end_row}" if table.end_row else ""
     span = f"rows {table.rows[0][0]} to {table.rows[-1][0]}"
-    print(f"{name}: header at row {table.header_row}; {len(lines)} lines, {span}{ends}")
-    ordered = sorted(lines, key=lambda line: line.sequence)
-    for line in ordered[:3] + (ordered[-3:] if len(ordered) > 6 else ordered[3:]):
-        amount = f"debit {line.debit.amount}" if line.debit.amount else f"credit {line.credit.amount}"
-        print(f"  row {line.source.row:<4} {line.posted}  {amount:<18} balance {line.balance.amount} {line.balance.currency}"
-              f"  {line.narration}")  # fmt: skip
-    first, last = ordered[0], ordered[-1]
-    opening = first.balance.amount - first.credit.amount + first.debit.amount
-    breaks = balance.breaks(lines)
-    follows = "every balance follows from the one before" if not breaks else f"{len(breaks)} balance(s) do not follow (E3)"
-    currency = first.balance.currency
-    print(f"Opening balance {opening} {currency}, closing balance {last.balance.amount} {currency}; {follows}")
+    print(f"{name}: header at row {table.header_row}; {len(records)} lines, {span}{ends}")
+    summary = spec.summary(records)  # what the kind says about them, such as a statement's balances
+    for text in summary.text[:3] + (summary.text[-3:] if len(summary.text) > 6 else summary.text[3:]):
+        print(f"  {text}")
+    print(summary.said[:1].upper() + summary.said[1:])
     return 0
 
 
@@ -437,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
     unlock_parser.add_argument("locked", type=Path, help="the password-protected PDF")
     unlock_parser.add_argument("copy", type=Path, help="where to write the unlocked copy (a new file)")
 
-    map_parser = commands.add_parser("map", help="try a CA's map of a statement layout on a file")
+    map_parser = commands.add_parser("map", help="try a CA's map of a layout on a file")
     map_commands = map_parser.add_subparsers(dest="map_command", required=True)
     check_parser = map_commands.add_parser("check", help="the lines a map reads from a file, or why it does not fit")
     check_parser.add_argument("file", type=Path, help="the statement, a CSV file or an Excel workbook")

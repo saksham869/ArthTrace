@@ -64,7 +64,7 @@ from pydantic import BaseModel, Field
 
 from arth_engine import registry
 from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, ConsentMissing, DuplicateDocument, UnknownLayout
-from arth_engine.kernel import balance, pdf, templates
+from arth_engine.kernel import pdf, templates
 from arth_engine.kernel import maps as statement_maps
 from arth_engine.kernel.ids import document_id
 from arth_engine.model import set_aside
@@ -1147,9 +1147,10 @@ def create_app(root: Path | None = None) -> FastAPI:
 
     @app.post("/firms/{firm_ref}/maps/check")
     async def check_map(firm_ref: str, file: UploadFile = File(...), definition: str = Form(..., alias="map")) -> dict:
-        """Tries a map on a file as a run reads it, before anyone confirms it: for a bank statement, each line's
-        date, amounts and balance, and whether the balances follow; or why the map does not fit, or the first
-        row it refuses. Nothing is kept: not the file, not the map."""
+        """Tries a map on a file as a run reads it, before anyone confirms it: each record it reads and what
+        its kind says of them all (a bank statement's opening and closing balances and whether every balance
+        follows, a dividend list's totals by currency); or why the map does not fit, or the first row it
+        refuses. Nothing is kept: not the file, not the map."""
         firm_of(firm_ref)
         try:
             raw = json.loads(definition)
@@ -1161,32 +1162,21 @@ def create_app(root: Path | None = None) -> FastAPI:
             tried = checked_map(raw, "the map")
         except ArthError as exc:
             raise fail(exc) from exc
-        adapter = map_kinds()[tried.kind]["spec"].adapter(tried)
+        spec = map_kinds()[tried.kind]["spec"]
+        adapter = spec.adapter(tried)
         name, blob = file.filename or "file", await file.read()
         if adapter.detect(blob) is None:
-            return {"fits": False, "said": adapter.explain(blob)}
+            return {"kind": tried.kind, "fits": False, "said": adapter.explain(blob)}
         table = statement_maps.locate(blob, tried)
-        found = {"fits": True, "header_row": table.header_row, "end_row": table.end_row}
+        found = {"kind": tried.kind, "fits": True, "header_row": table.header_row, "end_row": table.end_row}
         try:
             records = adapter.map(adapter.parse(blob, tried.layout, document_id(blob), name), tried.layout, name)
         except ArthError as exc:
             return dict(found, refused=str(exc))
-        lines = sorted(records, key=lambda line: line.sequence)
-        breaks = balance.breaks(lines)
-        shown = [
-            {"row": line.source.row, "posted": line.posted, "narration": line.narration, "reference": line.reference,
-             "debit": str(line.debit.amount), "credit": str(line.credit.amount), "balance": str(line.balance.amount),
-             "currency": line.balance.currency}
-            for line in lines[:50]
-        ]  # fmt: skip
-        checked = dict(found, count=len(lines), balances_follow=not breaks, breaks=len(breaks), lines=shown)
-        if lines:  # as arth map check says them: the balance before the oldest line, and after the newest
-            first, last = lines[0], lines[-1]
-            opening = first.balance.amount - first.credit.amount + first.debit.amount
-            numbers = [number for number, _ in table.rows]
-            checked.update(rows=[min(numbers), max(numbers)], opening=str(opening), closing=str(last.balance.amount),
-                           currency=last.balance.currency)  # fmt: skip
-        return checked
+        summary = spec.summary(records)  # as arth map check says it, such as a statement's balances
+        numbers = [number for number, _ in table.rows]
+        checked = dict(found, count=len(records), rows=[min(numbers), max(numbers)], lines=list(summary.lines[:50]))
+        return dict(checked, **summary.facts, summary=summary.said)
 
     @app.post("/firms/{firm_ref}/maps/preview")
     async def preview_map(firm_ref: str, file: UploadFile = File(...)) -> dict:

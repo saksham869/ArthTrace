@@ -98,5 +98,5 @@ LEDGER_BANK = WorkflowPack(
         "(date, value_date, narration, reference, currency, debit, credit, balance) as a CSV file or an Excel workbook, "
         "or a bank's own download in a layout the firm has mapped"
     ),    rule_catalog=(ledger_bank.INFO, compute.INFO),
-    maps=(MapKind(bank_map.KIND, bank_map.FIELDS, bank_map.check, bank_map.MappedBankStatement),),
+    maps=(MapKind(bank_map.KIND, bank_map.FIELDS, bank_map.check, bank_map.MappedBankStatement, bank_map.summary),),
 )

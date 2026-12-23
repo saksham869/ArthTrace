@@ -6,8 +6,14 @@ the service's tests. The companies, ISINs and SBI rates are not real.
     RATES      SBI TT buying rates for the dates those dividends need, made up
     CA_INPUTS  what a CA gives for the foreign tax credit, made up: the rate of Indian tax and the US treaty rate
     CASE       a case.json for them, with synthetic consent and the CA's inputs
+    BROKER     the same three dividends in the report of Example Broker, a broker made up for the test pack:
+               its own titles, a preamble above them, dates as 15-Sep-2025, and an end line. No adapter
+               reads it; BROKER_MAP does, a CA's map of the layout (kernel/maps.py)
+    BROKER_WORKBOOK  the same report as an Excel workbook: date cells and number cells, read by the same map
+    MAPPED_CASE  a case.json for BROKER with its map, the rates and the same CA inputs
 
-    python3 testpack/fsi_samples.py   writes them to testpack/out/fsi; then, from engine/,
+    python3 testpack/fsi_samples.py   writes them to testpack/out/fsi, and the mapped case to
+                                      testpack/out/fsi-mapped; then, from engine/,
     uv run arth run ../testpack/out/fsi --pack fsi_dividends --out ../runs/fsi
 
 What a run gives, for checking by hand: 40.00 USD at 80.0000 (31 August 2025 was a Sunday, so the
@@ -22,6 +28,8 @@ lower: 3,315.09, claimed in Form 67 by 31 March 2027.
 """
 from __future__ import annotations
 
+import csv
+import io
 import json
 import sys
 from datetime import date
@@ -75,12 +83,89 @@ CASE = {
 }
 
 
+BROKER_HEADER = ["Payment Date", "Security", "ISIN", "Country", "Currency", "Gross Amount", "Tax Withheld", "Net Amount"]
+BROKER_LINES = (  # the schedule's three dividends, as the broker prints them: day-month-year, net beside gross
+    ("15-Sep-2025", "Example Software Inc", "US0000000001", "US", "USD", "40.00", "10.00", "30.00"),
+    ("20-Nov-2025", "Example Software Inc", "US0000000001", "US", "USD", "123.45", "30.86", "92.59"),
+    ("10-Mar-2026", "Sample Pharma plc", "GB0000000002", "GB", "GBP", "80.00", "0.00", "80.00"),
+)
+BROKER_MAP = {
+    "format": "arthtrace.statement_map/v1",
+    "id": "example-broker-dividends",
+    "version": 1,
+    "kind": "foreign.dividends",
+    "title": "Example Broker (made up): dividend report",
+    "header": BROKER_HEADER,
+    "columns": {"pay_date": "Payment Date", "payer": "Security", "isin": "ISIN", "country": "Country",
+                "currency": "Currency", "gross": "Gross Amount", "tax_withheld": "Tax Withheld"},
+    "dates": "DD-MMM-YYYY",
+    "numbers": "123,456.78",
+    "end": ["End of report"],
+    "confirmed_by": "CA-01",
+    "confirmed_on": "2026-12-23",
+}
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+BROKER_FILE = "example-broker.csv"
+BROKER_WORKBOOK_FILE = "example-broker.xlsx"
+BROKER_MAP_FILE = "example-broker.map.json"
+
+
+def _broker_rows(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> list[list[str]]:
+    return [
+        ["Example Broker (made up)"],
+        ["Dividend report"],
+        ["Account holder", "Sample Client (made up)"],
+        ["Period", "01/04/2025 to 31/03/2026"],
+        [],
+        list(BROKER_HEADER),
+        *[list(line) for line in lines],
+        [],
+        ["End of report"],
+    ]
+
+
+def broker(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
+    """The broker's report as a CSV file: header at row 6, dividends from row 7, End of report two rows after."""
+    out = io.StringIO()
+    csv.writer(out, lineterminator="\n").writerows(_broker_rows(lines))
+    return out.getvalue().encode("utf-8")
+
+
+def broker_workbook(lines: tuple[tuple[str, ...], ...] = BROKER_LINES) -> bytes:
+    """The report as an Excel workbook: pay dates as date cells and amounts as numbers."""
+    rows: list[list[object]] = []
+    for row in _broker_rows(lines):
+        if len(row) == len(BROKER_HEADER) and row != BROKER_HEADER:
+            day, month, year = row[0].split("-")
+            when = date(int(year), MONTHS.index(month) + 1, int(day))
+            row = [when, *row[1:5], *(float(value) for value in row[5:])]
+        rows.append(row)
+    return xlsx_writer.workbook(rows, sheet="Dividends")
+
+
+BROKER = broker()
+BROKER_WORKBOOK = broker_workbook()
+MAPPED_CASE = dict(CASE, case_ref="SYN-FSI-MAP", documents=[BROKER_FILE], maps=[BROKER_MAP_FILE])
+MAPPED_FILES = {
+    BROKER_FILE: BROKER,
+    BROKER_WORKBOOK_FILE: BROKER_WORKBOOK,
+    BROKER_MAP_FILE: (json.dumps(BROKER_MAP, indent=2) + "\n").encode("utf-8"),
+    RATES_FILE: RATES,
+}
+
+
 def write(folder: Path) -> Path:
+    """The schedule's case in folder, and the broker's mapped case beside it, in folder-mapped."""
     folder.mkdir(parents=True, exist_ok=True)
     (folder / DIVIDENDS_FILE).write_bytes(DIVIDENDS)
     (folder / WORKBOOK_FILE).write_bytes(WORKBOOK)
     (folder / RATES_FILE).write_bytes(RATES)
     (folder / "case.json").write_text(json.dumps(CASE, indent=2) + "\n", encoding="utf-8")
+    mapped = folder.with_name(folder.name + "-mapped")
+    mapped.mkdir(parents=True, exist_ok=True)
+    for name, blob in MAPPED_FILES.items():
+        (mapped / name).write_bytes(blob)
+    (mapped / "case.json").write_text(json.dumps(MAPPED_CASE, indent=2) + "\n", encoding="utf-8")
     return folder
 
 

@@ -423,12 +423,12 @@ export type StatementMapJson = {
   version: number;
   kind: string;
   title: string;
-  currency: string;
+  currency?: string; // a bank account's; a dividend list's when its file prints no currency column
   header: string[];
   columns: Record<string, string>;
   dates: string;
   numbers: string;
-  order: string;
+  order?: string; // a statement's: which line comes first; a dividend list has none
   end?: string[];
   balance_marks?: Record<string, "plus" | "minus">;
   sides?: Record<string, string>;
@@ -462,9 +462,24 @@ export type CheckedLine = {
   currency: string;
 };
 
+export type CheckedDividend = {
+  row: number;
+  pay_date: string;
+  payer: string;
+  isin: string;
+  country: string;
+  currency: string;
+  gross: string;
+  tax_withheld: string;
+};
+
+export type CurrencyTotal = { currency: string; gross: string; tax_withheld: string; count: number };
+
 // A map tried on a file, as a run would read it. fits false: said is why. Else refused is the first row the map
-// refuses, in the engine's words, or the lines it read (the first 50), with the balances.
+// refuses, in the engine's words, or the records it read (the first 50) and what its kind says of them all: a
+// bank statement's balances, a dividend list's totals by currency, with summary in a sentence.
 export type MapCheck = {
+  kind?: string;
   fits: boolean;
   said?: string;
   header_row?: number;
@@ -473,11 +488,13 @@ export type MapCheck = {
   count?: number;
   balances_follow?: boolean;
   breaks?: number;
-  lines?: CheckedLine[];
+  lines?: (CheckedLine | CheckedDividend)[];
   rows?: [number, number];
   opening?: string;
   closing?: string;
   currency?: string;
+  totals?: CurrencyTotal[];
+  summary?: string;
 };
 
 export type MapRecordBody = { map: StatementMapJson; confirmed_by: string; note: string };

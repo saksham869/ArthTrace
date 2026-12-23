@@ -57,6 +57,19 @@ class MapKind:
     fields: str  # what a map of it names, for people
     check: Callable[[StatementMap], str]  # why a map of this kind cannot be read, or "" when it can
     adapter: Callable[[StatementMap], Adapter]  # the adapter that reads a file by the map
+    summary: Callable[[list[Any]], MapSummary]  # what a map read from a file, before a CA confirms it
+
+
+@dataclass(frozen=True)
+class MapSummary:
+    """What a map read from one file, for the CA trying it before confirming it: arth map check prints it
+    and the service shows it. Each kind says what matters for its records, such as whether a statement's
+    balances follow from one line to the next."""
+
+    lines: tuple[dict[str, Any], ...]  # each record as plain values, in the order the records follow
+    text: tuple[str, ...]  # each record as one line of text, in the same order
+    facts: dict[str, Any]  # what the kind adds about them all, such as the opening and closing balances
+    said: str  # those facts in a sentence
 
 
 class ReferenceReader(Protocol):

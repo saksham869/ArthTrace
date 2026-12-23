@@ -18,4 +18,5 @@ echo "  and the rate file testpack/out/fsi/sbi-tt-rates.csv; for the foreign tax
 echo "  Funds ledger: choose Funds ledger; upload testpack/out/ledger/ledger.pdf (ledger-broken.pdf in a second case breaks)"
 echo "  Ledger against the bank: upload testpack/out/bank/ledger.pdf and bank.csv (bank-problems.csv in a second case)"
 echo "  A bank's own download: upload testpack/out/bank-mapped/ledger.pdf and example-bank.csv, then Teach ArthTrace this layout"
+echo "  A broker's dividend report: in a Schedule FSI case, upload testpack/out/fsi-mapped/example-broker.csv, then Teach ArthTrace this layout"
 npm start

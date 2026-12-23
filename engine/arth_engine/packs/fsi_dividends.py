@@ -7,7 +7,8 @@ tax withheld abroad (FTC, with the CA's inputs: the rate of Indian tax and each 
 writes dividends.json and a working paper. A dividend read from a PDF keeps its page and line. A
 dividend given in two files is counted once (FSI-DUP, exception E4). Built in steps 4 and 5 of the shared-engine plan to
 test whether a second module reuses the kernel: the kernel gained reference data in runs and the
-shared workbook writer for it, and nothing else.
+shared workbook writer for it, and nothing else. A list of dividends in another layout, such as a
+broker's own report or a firm's own register, is read once a CA of the firm maps it (dividend_map.py).
 """
 from __future__ import annotations
 
@@ -18,9 +19,10 @@ from arth_engine.export import formula_check
 from arth_engine.kernel.rules import RuleInfo
 from arth_engine.model import CaseInput, RunResult
 from arth_engine.outputs import write_json
-from arth_engine.workflow import Computation, WorkflowPack
+from arth_engine.workflow import Computation, MapKind, WorkflowPack
 
 from .foreign_income import compute, credit, duplicates, workbook
+from .foreign_income.adapters import dividend_map
 from .foreign_income.adapters.dividend_schedule import DividendSchedule
 from .foreign_income.adapters.sample_statement import SampleDividendStatement
 from .foreign_income.model import Dividend
@@ -102,8 +104,12 @@ FSI_DIVIDENDS = WorkflowPack(
     reads=(
         "ArthTrace's dividend schedule (pay_date, payer, isin, country, currency, gross, tax_withheld) as a CSV "
         "file or an Excel workbook, "
-        "or a dividend statement PDF in the sample Example Global Brokerage layout (made up, for tests and demos)"
-    ),    rule_catalog=tuple(
+        "or a dividend statement PDF in the sample Example Global Brokerage layout (made up, for tests and demos), "
+        "or a list of dividends in a layout the firm has mapped, such as a broker's report or the firm's own register"
+    ),
+    maps=(MapKind(dividend_map.KIND, dividend_map.FIELDS, dividend_map.check, dividend_map.MappedDividends,
+                  dividend_map.summary),),
+    rule_catalog=tuple(
         RuleInfo.of(version) for book in (india_fx.RULES, compute.RULES, india_ftc.RULES) for version in book.versions()
     ),
 )

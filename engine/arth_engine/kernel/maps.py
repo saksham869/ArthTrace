@@ -34,6 +34,11 @@ reads, cannot be misread and is accepted in every style.
 A map never changes: a changed map is a new version. Its hash covers the definition, not who
 confirmed it or when, and a run records each map that read one of its files, so a new version gives
 a new run and the runs before it stay as they were.
+
+The kind of document says which parts a map of it gives (workflow.MapKind): a bank statement's map
+gives the account's currency and the order its lines follow; a dividend list's gives no order, and
+its currency only when the file prints none. The format leaves those parts optional, and each
+kind's check refuses a map that leaves out what it needs or gives what it does not read.
 """
 from __future__ import annotations
 
@@ -55,7 +60,7 @@ MAX_PREAMBLE = 30  # rows a file may print above its header: the bank's name, th
 ORDERS = ("oldest first", "newest first")
 _DEFINITION = ("format", "id", "version", "kind", "title", "currency", "header", "columns", "dates", "numbers", "order",
                "end", "balance_marks", "sides")  # fmt: skip
-_OPTIONAL = {"end": [], "balance_marks": {}, "sides": {}}  # a map without them reads, and hashes, as with them empty
+_OPTIONAL = {"end": [], "balance_marks": {}, "sides": {}, "order": "", "currency": ""}  # absent reads, and hashes, as empty
 _ENVELOPE = ("confirmed_by", "confirmed_on", "note")
 _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
 _KIND = re.compile(r"[a-z][a-z0-9_.]{0,62}")
@@ -113,7 +118,9 @@ def parse(raw: Any, where: str) -> StatementMap:
     _text(raw["kind"], _KIND, refuse, "kind names the document kind the map reads, such as bank.statement")
     if not isinstance(raw["title"], str) or not raw["title"].strip() or len(raw["title"]) > 200:
         raise refuse("title says, in at most 200 characters, what the map reads")
-    _text(raw["currency"], _CURRENCY, refuse, "currency is the account's three-letter code, such as INR")
+    currency = raw.get("currency", "")
+    if currency != "":
+        _text(currency, _CURRENCY, refuse, "currency is a three-letter code, such as INR")
     header = raw["header"]
     if not isinstance(header, list) or not 1 <= len(header) <= 100 or not all(
         isinstance(title, str) and title.strip() and len(title) <= 200 for title in header
@@ -140,8 +147,9 @@ def parse(raw: Any, where: str) -> StatementMap:
         raise refuse(f"dates is {raw['dates']!r}; a map's dates are one of {', '.join(DATE_FORMATS)}")
     if not isinstance(raw["numbers"], str) or raw["numbers"] not in NUMBER_STYLES:
         raise refuse(f"numbers is {raw['numbers']!r}; a map's numbers are one of {', '.join(NUMBER_STYLES)}")
-    if not isinstance(raw["order"], str) or raw["order"] not in ORDERS:
-        raise refuse(f"order is {raw['order']!r}: the statement lists its lines {' or '.join(ORDERS)}")
+    order = raw.get("order", "")
+    if not isinstance(order, str) or (order and order not in ORDERS):
+        raise refuse(f"order is {order!r}: the statement lists its lines {' or '.join(ORDERS)}")
     end = raw.get("end", [])
     texts = isinstance(end, list) and all(isinstance(item, str) and item.strip() and len(item) <= 200 for item in end)
     if not texts or len(end) > 20:

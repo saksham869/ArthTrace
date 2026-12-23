@@ -58,7 +58,7 @@ export default function MapsPage() {
   const header = (
     <PageHeader
       title="Maps"
-      description="The bank layouts a CA of the firm has mapped. The firm's uploads and runs read files in these layouts, and each run records the map version that read its files. A map is never changed: a new version takes its place for new runs, and runs made before keep theirs."
+      description="The layouts a CA of the firm has mapped: banks' downloads and lists of dividends, such as a broker's report or the firm's own register. The firm's uploads and runs read files in these layouts, and each run records the map version that read its files. A map is never changed: a new version takes its place for new runs, and runs made before keep theirs."
     />
   );
 
@@ -104,8 +104,8 @@ export default function MapsPage() {
           </Badge>
         </div>
         <Notice tone="info">
-          A new map is made from the file it is for: when a case refuses a bank&apos;s CSV file or workbook, the uploader offers &quot;Teach ArthTrace this
-          layout&quot;. Maps have no login yet, so anyone using this service on this computer can record or withdraw one.
+          A new map is made from the file it is for: when a case refuses a CSV file or workbook that no reader knows, the uploader offers &quot;Teach
+          ArthTrace this layout&quot;. Maps have no login yet, so anyone using this service on this computer can record or withdraw one.
         </Notice>
 
         {value.maps.length === 0 ? (

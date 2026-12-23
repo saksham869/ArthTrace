@@ -7,29 +7,80 @@
 import type { MapPreview, PreviewRow, StatementMapJson, StoredMap, Workflow } from "./api";
 
 export const BANK_KIND = "bank.statement";
+export const DIVIDEND_KIND = "foreign.dividends";
 
 export type FieldSpec = { field: string; label: string; help: string };
 
-// What a map of a bank statement names (packs/banking/adapters/bank_map.py).
-export const BANK_FIELDS: { required: FieldSpec[]; optional: FieldSpec[]; two: FieldSpec[]; one: FieldSpec[] } = {
-  required: [
-    { field: "date", label: "Date", help: "The day the bank posted the line." },
-    { field: "narration", label: "Narration", help: "The bank's words for the line." },
-    { field: "balance", label: "Balance", help: "The balance after the line." },
-  ],
-  optional: [
-    { field: "value_date", label: "Value date", help: "Only if the bank prints one." },
-    { field: "reference", label: "Reference", help: "A cheque or reference number, if printed." },
-  ],
-  two: [
-    { field: "debit", label: "Debit", help: "Money out of the account." },
-    { field: "credit", label: "Credit", help: "Money into the account." },
-  ],
-  one: [
-    { field: "amount", label: "Amount", help: "Each line's amount, in one column." },
-    { field: "side", label: "Debit or credit", help: "The column that says which way the amount went." },
-  ],
+// What a map of one kind of document names, and which of a map's parts it gives, as the engine's adapter
+// for that kind reads it: packs/banking/adapters/bank_map.py and packs/foreign_income/adapters/dividend_map.py.
+export type KindSpec = {
+  kind: string;
+  document: string; // what the file is, for people
+  noun: [string, string]; // one record and several
+  required: FieldSpec[];
+  optional: FieldSpec[];
+  amounts?: { two: FieldSpec[]; one: FieldSpec[] }; // debit and credit columns, or an amount and a side column
+  order: boolean; // the map says which line comes first
+  marks: boolean; // balances may carry Cr or Dr
+  currencyColumn: boolean; // the file may print each record's currency; else the map gives one for them all
+  dateField: string; // the field whose values show how the file writes dates
+  numberField: string; // and numbers
+  compared: string; // what a CA compares before confirming
 };
+
+export const KINDS: Record<string, KindSpec> = {
+  [BANK_KIND]: {
+    kind: BANK_KIND,
+    document: "bank statement",
+    noun: ["line", "lines"],
+    required: [
+      { field: "date", label: "Date", help: "The day the bank posted the line." },
+      { field: "narration", label: "Narration", help: "The bank's words for the line." },
+      { field: "balance", label: "Balance", help: "The balance after the line." },
+    ],
+    optional: [
+      { field: "value_date", label: "Value date", help: "Only if the bank prints one." },
+      { field: "reference", label: "Reference", help: "A cheque or reference number, if printed." },
+    ],
+    amounts: {
+      two: [
+        { field: "debit", label: "Debit", help: "Money out of the account." },
+        { field: "credit", label: "Credit", help: "Money into the account." },
+      ],
+      one: [
+        { field: "amount", label: "Amount", help: "Each line's amount, in one column." },
+        { field: "side", label: "Debit or credit", help: "The column that says which way the amount went." },
+      ],
+    },
+    order: true,
+    marks: true,
+    currencyColumn: false,
+    dateField: "date",
+    numberField: "balance",
+    compared: "with the statement as the bank printed it: their dates, amounts and balances",
+  },
+  [DIVIDEND_KIND]: {
+    kind: DIVIDEND_KIND,
+    document: "dividend list",
+    noun: ["dividend", "dividends"],
+    required: [
+      { field: "pay_date", label: "Payment date", help: "The day the dividend was paid." },
+      { field: "payer", label: "Payer", help: "The company that paid it." },
+      { field: "isin", label: "ISIN", help: "The security's ISIN." },
+      { field: "country", label: "Country", help: "The source country, as a two-letter code such as US." },
+      { field: "gross", label: "Gross amount", help: "Before tax, in the dividend's currency." },
+      { field: "tax_withheld", label: "Tax withheld", help: "In the same currency; the file shows 0 where none was withheld." },
+    ],
+    optional: [{ field: "currency", label: "Currency", help: "Only if the file prints each dividend's currency." }],
+    order: false,
+    marks: false,
+    currencyColumn: true,
+    dateField: "pay_date",
+    numberField: "gross",
+    compared: "with the report as the broker or the firm wrote it: their dates, amounts, ISINs and countries",
+  },
+};
+const BANK = KINDS[BANK_KIND];
 
 export const MAP_ID = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 export const CA_REFERENCE = /^[A-Za-z0-9._-]{1,32}$/; // the engine's rule: no spaces, so never a name
@@ -55,8 +106,9 @@ export type MapDraft = {
   currency: string;
 };
 
-export function emptyDraft(): MapDraft {
-  return { headerRow: null, columns: {}, amounts: "two", sides: {}, dates: "", numbers: "", order: "", end: "", marks: false, title: "", id: "", currency: "INR" };
+export function emptyDraft(spec: KindSpec = BANK): MapDraft {
+  const currency = spec.currencyColumn ? "" : "INR"; // a bank account is in rupees until the CA says otherwise; dividends never are
+  return { headerRow: null, columns: {}, amounts: "two", sides: {}, dates: "", numbers: "", order: "", end: "", marks: false, title: "", id: "", currency };
 }
 
 // A row's cells as a map compares a header: each title trimmed, empty cells at the end dropped.
@@ -118,62 +170,75 @@ export function idOf(draft: MapDraft): string {
 }
 
 // The fields the form asks for, in its order, for the chosen way of writing amounts.
-export function fieldsFor(draft: Pick<MapDraft, "amounts">): FieldSpec[] {
-  return [...BANK_FIELDS.required, ...BANK_FIELDS.optional, ...(draft.amounts === "two" ? BANK_FIELDS.two : BANK_FIELDS.one)];
+export function fieldsFor(draft: Pick<MapDraft, "amounts">, spec: KindSpec = BANK): FieldSpec[] {
+  const amounts = spec.amounts ? (draft.amounts === "two" ? spec.amounts.two : spec.amounts.one) : [];
+  return [...spec.required, ...spec.optional, ...amounts];
 }
 
-// The map the CA's choices make, in the engine's format. Only fields given a column are named, and only for
-// the chosen way of writing amounts; markers a CA left unset are not sent.
-export function buildMap(draft: MapDraft, header: string[], version: number, format: string): StatementMapJson {
+// Whether the map gives one currency for every record: always for a bank statement, and for a dividend list
+// whose file prints no currency column.
+export function mapCurrency(draft: Pick<MapDraft, "columns">, spec: KindSpec = BANK): boolean {
+  return !(spec.currencyColumn && draft.columns.currency);
+}
+
+// The map the CA's choices make, in the engine's format. Only fields given a column are named, and only the
+// parts the kind reads are sent: no order, marks or sides where the kind has none, and markers a CA left unset
+// are not sent.
+export function buildMap(draft: MapDraft, header: string[], version: number, format: string, spec: KindSpec = BANK): StatementMapJson {
   const columns: Record<string, string> = {};
-  for (const spec of fieldsFor(draft)) {
-    const title = draft.columns[spec.field] ?? "";
-    if (title) columns[spec.field] = title;
+  for (const field of fieldsFor(draft, spec)) {
+    const title = draft.columns[field.field] ?? "";
+    if (title) columns[field.field] = title;
   }
   const map: StatementMapJson = {
     format,
     id: idOf(draft),
     version,
-    kind: BANK_KIND,
+    kind: spec.kind,
     title: draft.title.trim(),
-    currency: draft.currency.trim().toUpperCase(),
+    ...(mapCurrency(draft, spec) ? { currency: draft.currency.trim().toUpperCase() } : {}),
     header,
     columns,
     dates: draft.dates,
     numbers: draft.numbers,
-    order: draft.order,
+    ...(spec.order ? { order: draft.order } : {}),
   };
   const end = draft.end.trim();
   if (end) map.end = [end];
-  if (draft.marks) map.balance_marks = { Cr: "plus", Dr: "minus" };
-  if (draft.amounts === "one") {
+  if (spec.marks && draft.marks) map.balance_marks = { Cr: "plus", Dr: "minus" };
+  if (spec.amounts && draft.amounts === "one") {
     map.sides = Object.fromEntries(Object.entries(draft.sides).filter(([, side]) => side !== ""));
   }
   return map;
 }
 
 // What the form still needs before the map can be tried, in plain words; empty when nothing is missing.
-export function stillNeeded(draft: MapDraft): string[] {
+export function stillNeeded(draft: MapDraft, spec: KindSpec = BANK): string[] {
   const needed: string[] = [];
   if (draft.headerRow === null) return ["the header row"];
-  for (const spec of fieldsFor(draft).filter((item) => !BANK_FIELDS.optional.includes(item))) {
-    if (!draft.columns[spec.field]) needed.push(`a column for ${spec.label}`);
+  for (const field of fieldsFor(draft, spec).filter((item) => !spec.optional.includes(item))) {
+    if (!draft.columns[field.field]) needed.push(`a column for ${field.label}`);
   }
-  const chosen = fieldsFor(draft)
-    .map((spec) => draft.columns[spec.field] ?? "")
+  const chosen = fieldsFor(draft, spec)
+    .map((field) => draft.columns[field.field] ?? "")
     .filter(Boolean);
   const twice = chosen.find((title, at) => chosen.indexOf(title) !== at);
   if (twice) needed.push(`one field for ${twice}: it is chosen for two`);
-  if (draft.amounts === "one" && draft.columns.side) {
+  if (spec.amounts && draft.amounts === "one" && draft.columns.side) {
     const meant = new Set(Object.values(draft.sides));
     if (!meant.has("debit") || !meant.has("credit")) needed.push("which markers mean debit and which credit");
   }
   if (!draft.dates) needed.push("the date format");
   if (!draft.numbers) needed.push("the number style");
-  if (!draft.order) needed.push("the order of the lines");
+  if (spec.order && !draft.order) needed.push("the order of the lines");
   if (!draft.title.trim()) needed.push("a title for the map");
   else if (!MAP_ID.test(idOf(draft))) needed.push("a map id of lower-case letters, digits, dots, dashes and underscores");
-  if (!CURRENCY.test(draft.currency.trim().toUpperCase())) needed.push("the account's three-letter currency");
+  const currency = draft.currency.trim().toUpperCase();
+  if (!spec.currencyColumn && !CURRENCY.test(currency)) needed.push("the account's three-letter currency");
+  if (spec.currencyColumn && mapCurrency(draft, spec)) {
+    if (!CURRENCY.test(currency)) needed.push("a currency column, or the three-letter currency every dividend is paid in");
+    else if (currency === "INR") needed.push("a currency other than INR: a dividend paid in rupees is not foreign income");
+  }
   return needed;
 }
 
@@ -236,10 +301,12 @@ export function nextVersion(history: StoredMap[], id: string): number {
   return (newestVersion(history, id)?.version ?? 0) + 1;
 }
 
-// Whether a refused upload is one a CA could map: a CSV file or a workbook in a workflow that reads maps,
-// refused because no reader knows its layout. The service's refusals carry words only (API_GAPS.md, 5).
-export function canTeach(workflow: Pick<Workflow, "maps">, filename: string, status: number, message: string): boolean {
-  return Boolean(workflow.maps?.includes(BANK_KIND)) && /\.(csv|xlsx)$/i.test(filename) && status === 422 && /is not a file ArthTrace reads/.test(message);
+// The kind of map a refused upload could be taught as, or null: a CSV file or a workbook in a workflow that
+// reads a kind this screen can build, refused because no reader knows its layout. The service's refusals carry
+// words only (API_GAPS.md, 5).
+export function teachableKind(workflow: Pick<Workflow, "maps">, filename: string, status: number, message: string): string | null {
+  if (status !== 422 || !/\.(csv|xlsx)$/i.test(filename) || !/is not a file ArthTrace reads/.test(message)) return null;
+  return workflow.maps?.find((kind) => kind in KINDS) ?? null;
 }
 
 // Where a recorded version stands: the firm reads with the newest version of each map unless it was withdrawn.
@@ -253,7 +320,9 @@ export function versionState(history: StoredMap[], item: StoredMap): VersionStat
 
 // A map in plain words, part by part, for a CA reviewing it.
 export function describeMap(map: StatementMapJson): [string, string][] {
-  const labels = new Map([...BANK_FIELDS.required, ...BANK_FIELDS.optional, ...BANK_FIELDS.two, ...BANK_FIELDS.one].map((spec) => [spec.field, spec.label]));
+  const spec = KINDS[map.kind] ?? BANK;
+  const every = [...spec.required, ...spec.optional, ...(spec.amounts ? [...spec.amounts.two, ...spec.amounts.one] : [])];
+  const labels = new Map(every.map((field) => [field.field, field.label]));
   const fields = [...labels.keys()].filter((field) => map.columns[field]).map((field): [string, string] => [labels.get(field) ?? field, map.columns[field]]);
   const marks = Object.entries(map.balance_marks ?? {}).map(([mark, sign]) => `${mark} ${sign}`);
   const sides = Object.entries(map.sides ?? {}).map(([marker, side]) => `${marker} ${side}`);
@@ -261,11 +330,11 @@ export function describeMap(map: StatementMapJson): [string, string][] {
     ...fields,
     ["Dates", map.dates],
     ["Numbers", map.numbers],
-    ["Order", map.order],
+    ...(map.order ? [["Order", map.order] as [string, string]] : []),
     ["Table ends at", map.end?.length ? `a row starting ${map.end.join(" or ")}` : "the file's end"],
     ...(marks.length ? [["Balance marks", marks.join(", ")] as [string, string]] : []),
     ...(sides.length ? [["Side marks", sides.join(", ")] as [string, string]] : []),
-    ["Currency", map.currency],
+    ...(map.currency ? [[spec.currencyColumn ? `Currency of every ${spec.noun[0]}` : "Currency", map.currency] as [string, string]] : []),
     ["Header", map.header.join(" · ")],
   ];
 }

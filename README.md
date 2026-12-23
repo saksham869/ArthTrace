@@ -137,7 +137,7 @@ writes `bank.xlsx` next to `bank.csv` in `testpack/out/bank`: the same statement
 
 ## Statement maps
 
-A bank's own download, in a layout no adapter reads, can be read once a CA of the firm maps it: a JSON file that names the header row the bank prints, the column holding each field, and how the bank writes dates and numbers (`kernel/maps.py`). Nothing is guessed. The file must print that header exactly, spaces and capitals aside, and a row that does not fit is refused at its row, naming the bank's own column. A map never changes: a changed map is a new version. Each run records every map that read one of its files, with its hash and the CA who confirmed it, so a new version gives a new run and earlier runs stay as they were.
+A bank's own download, or a list of dividends such as a broker's report or a firm's own register, in a layout no adapter reads, can be read once a CA of the firm maps it: a JSON file that names the header row the bank prints, the column holding each field, and how the bank writes dates and numbers (`kernel/maps.py`). Nothing is guessed. The file must print that header exactly, spaces and capitals aside, and a row that does not fit is refused at its row, naming the bank's own column. A map never changes: a changed map is a new version. Each run records every map that read one of its files, with its hash and the CA who confirmed it, so a new version gives a new run and earlier runs stay as they were.
 
 ```json
 {
@@ -156,20 +156,28 @@ A bank's own download, in a layout no adapter reads, can be read once a CA of th
 | Part | What it says |
 |---|---|
 | `header` | The column titles the bank prints, in order, within the file's first 30 rows. The rows above it, such as the bank's name, the account and the period, are not read |
-| `columns` | The column for each field: `date`, `narration` and `balance` always; `value_date` and `reference` where printed; `debit` and `credit`, or `amount` and a `side` column whose markers `sides` gives, such as `{"DR": "debit", "CR": "credit"}` |
+| `columns` | The column for each field: `date`, `narration` and `balance` always; `value_date` and `reference` where printed; `debit` and `credit`, or `amount` and a `side` column whose markers `sides` gives, such as `{"DR": "debit", "CR": "credit"}`. A dividend list's map names `pay_date`, `payer`, `isin`, `country`, `gross` and `tax_withheld`, and `currency` where the file prints it |
 | `dates` | One of DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, DD/MM/YY, DD-MM-YY, DD-MMM-YYYY, DD-MMM-YY, DD MMM YYYY, YYYY-MM-DD and MM/DD/YYYY. YY is read as 20YY, and a workbook's date cells read as dates whatever the format |
 | `numbers` | 1,23,456.78, 123,456.78 or 123456.78. Commas must sit where that grouping puts them, so 1,234,567.00 is refused under 1,23,456.78. A number without commas reads in every style |
-| `order` | `oldest first` or `newest first` |
+| `order` | `oldest first` or `newest first`, for a bank statement. A dividend list's map has none |
+| `currency` | A bank statement's: the account's currency. A dividend list's: the one currency every dividend is paid in, given only when the file prints no currency column |
 | `end` | The texts that start the rows after the lines, such as Statement Summary; without one, every row under the header must be a line |
 | `balance_marks` | The letters printed after a balance, and their sign |
 | `confirmed_by`, `confirmed_on` | The CA's reference, never a name, and the day. Outside the hash, which covers how the map reads |
 
-Try a map on a file before anyone confirms it: `uv run arth map check example-bank.csv example-bank.map.json` prints the lines it reads and whether their balances follow, or why it does not fit, or the first row it refuses. A case lists its maps in `case.json`, as `"maps": ["example-bank.map.json"]`, beside the files.
+Try a map on a file before anyone confirms it: `uv run arth map check example-bank.csv example-bank.map.json` prints the lines it reads and whether their balances follow (for a dividend list, the gross and tax by currency), or why it does not fit, or the first row it refuses. A case lists its maps in `case.json`, as `"maps": ["example-bank.map.json"]`, beside the files.
 
 ```bash
 python3 testpack/bank_samples.py
 cd engine && uv run arth run ../testpack/out/bank-mapped --pack ledger_bank --out ../runs/recon-mapped
 ```
+
+```bash
+python3 testpack/fsi_samples.py
+cd engine && uv run arth run ../testpack/out/fsi-mapped --pack fsi_dividends --out ../runs/fsi-mapped
+```
+
+`testpack/out/fsi-mapped` holds the report of Example Broker (a broker made up for the test pack, layout and all), its map and SBI's rates. The run gives the dividend schedule's figures exactly: US ₹13,261.18, GB ₹8,420.00 and a credit of ₹3,315.09. A dividend map reads one dividend per row, with its tax beside it: a report that lists the tax on a row of its own, as some brokers' do, is not one a map reads yet.
 
 `testpack/out/bank-mapped` holds the sample ledger, the download of Example Bank (a bank made up for the test pack, layout and all) and its map. The run pairs it exactly as the template's statement pairs, and the working paper's Sources tab names the map. In the service, a CA records a map for the firm once (`POST /firms/{firm}/maps`), and the firm's uploads and runs read files in that layout from then on. On screen, the map is made from the file a case refused: the uploader offers "Teach ArthTrace this layout", which shows the file's rows, asks for the header row, each column and each format, tries the map on the file as a run would, and records it once a CA confirms. The Maps page lists the firm's maps and every version.
 
