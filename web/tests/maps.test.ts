@@ -16,12 +16,16 @@ import {
   markersUnder,
   newestVersion,
   nextVersion,
+  onlyIn,
+  passedOver,
+  place,
   samplesUnder,
   stillNeeded,
   teachableKind,
   titleKey,
   titlesOf,
   versionState,
+  where,
   type MapDraft,
 } from "@/lib/maps";
 
@@ -235,15 +239,16 @@ describe("when a refused upload can be mapped", () => {
   const recon = { maps: ["bank.statement"] };
   const unknown = "bank.csv is not a file ArthTrace reads for this case yet (a funds ledger and a bank statement), so nothing was added.";
 
-  it("offers the workflow's kind for a CSV file or a workbook no reader knows", () => {
+  it("offers the workflow's kind for a CSV file, a workbook or a PDF no reader knows", () => {
     expect(teachableKind(recon, "bank.csv", 422, unknown)).toBe("bank.statement");
     expect(teachableKind(recon, "Bank.XLSX", 422, unknown)).toBe("bank.statement");
     expect(teachableKind(recon, "statement.xls", 422, unknown)).toBe("bank.statement");
+    expect(teachableKind(recon, "Statement.PDF", 422, unknown)).toBe("bank.statement");
     expect(teachableKind({ maps: ["foreign.dividends"] }, "report.csv", 422, unknown)).toBe("foreign.dividends");
   });
 
-  it("does not for a PDF, another refusal, a kind the screen cannot build, or a workflow that reads no maps", () => {
-    expect(teachableKind(recon, "bank.pdf", 422, unknown)).toBeNull();
+  it("does not for another form, another refusal, a kind the screen cannot build, or a workflow that reads no maps", () => {
+    expect(teachableKind(recon, "bank.ods", 422, unknown)).toBeNull();
     expect(teachableKind(recon, "bank.csv", 409, "bank.csv is already in this case")).toBeNull();
     expect(teachableKind(recon, "bank.csv", 422, "bank.csv is a bank.statement file, which this workflow does not read")).toBeNull();
     expect(teachableKind({ maps: ["broker.contract_notes"] }, "bank.csv", 422, unknown)).toBeNull();
@@ -277,6 +282,18 @@ describe("the map calls", () => {
     expect((body.get("file") as File).name).toBe("example-bank.csv");
     expect(seen[1].url).toMatch(/\/firms\/FIRM-DEMO\/maps\/preview$/);
     expect(seen[1].init?.method).toBe("POST");
+  });
+
+  it("send a PDF's password and its header line only when there is one", async () => {
+    const seen = capture();
+    const file = new File(["%PDF-1.4"], "example-bank.pdf", { type: "application/pdf" });
+    await api.previewMap("FIRM-DEMO", file, { password: "made-up", header: { page: 1, line: 6, below: true } });
+    await api.previewMap("FIRM-DEMO", file);
+    await api.checkMap("FIRM-DEMO", file, buildMap(filled(), HEADER, 1, FORMAT), "made-up");
+    const [split, plain, tried] = seen.map((item) => item.init?.body as FormData);
+    expect([split.get("password"), split.get("header_page"), split.get("header_line"), split.get("header_below")]).toEqual(["made-up", "1", "6", "true"]);
+    expect([plain.get("password"), plain.get("header_page")]).toEqual([null, null]);
+    expect(tried.get("password")).toBe("made-up");
   });
 
   it("record a map as JSON and withdraw one by its id", async () => {
@@ -378,5 +395,83 @@ describe("a map of a dividend list", () => {
     ]);
     expect(described.some(([part]) => part === "Order")).toBe(false);
     expect(described.find(([part]) => part === "Currency of every dividend")?.[1]).toBe("USD");
+  });
+});
+
+// Made-up lines in the layout of Example Bank's PDF statement (testpack/bank_samples.py): first as the service
+// shows a PDF's lines, split where their columns are, then split under the header the CA picked.
+const pdfLines: MapPreview = {
+  form: "pdf",
+  sheet: "",
+  pages: 2,
+  titles: [],
+  total_rows: 3,
+  omitted: 0,
+  gap_after: null,
+  gap_after_page: null,
+  max_preamble: 1,
+  rows: [
+    { page: 1, row: 1, cells: ["Example Bank (made up)"] },
+    { page: 1, row: 6, cells: ["Txn Date", "Value Date", "Description", "Ref No./", "Debit", "Credit", "Balance"], below: [...HEADER] },
+    { page: 1, row: 7, cells: ["Cheque No."] },
+  ],
+};
+const pdfSplit: MapPreview = {
+  ...pdfLines,
+  titles: [...HEADER],
+  total_rows: 7,
+  rows: [
+    { page: 1, row: 5, cells: ["Period: 01/04/2025 to 31/03/2026"] },
+    { page: 1, row: 6, cells: [...HEADER], header: true },
+    { page: 1, row: 8, cells: ["", "", "Opening Balance", "", "", "", "1,20,000.00 Cr"] },
+    { page: 1, row: 9, cells: ["01/04/2025", "01/04/2025", "Salary, Example Employer (made up)", "", "", "85,000.00", "2,05,000.00 Cr"] },
+    { page: 1, row: 10, cells: ["03/04/2025", "03/04/2025", "Card purchase, Sample Grocers", "", "2,350.40", "", "2,02,649.60 Cr"] },
+    { page: 1, row: 11, cells: ["", "", "(made up)", "", "", "", ""] },
+    { page: 2, row: 19, cells: ["Statement Summary", "", "", "", "", "", ""] },
+  ],
+};
+
+describe("a map of a PDF", () => {
+  const bank = KINDS[BANK_KIND];
+
+  it("names a line by its page", () => {
+    expect([where({ row: 6, page: 1 }), where({ row: 7 })]).toEqual(["Line 6 of page 1", "Row 7"]);
+    expect([place(2, 14), place(undefined, 7), place(null, 7)]).toEqual(["page 2, line 14", "row 7", "row 7"]);
+    expect(columnName(27, "pdf")).toBe("28");
+  });
+
+  it("takes its header from any line, or from a line and the one below it", () => {
+    expect(headerProblem(pdfLines, 1)).toBe(""); // past max_preamble: a PDF's header may be on any page
+    expect(headerProblem(pdfLines, 1, pdfLines.rows[1].below)).toBe("");
+    expect(headerProblem(pdfLines, 1, ["Date", "date"])).toBe("Line 6 of page 1 has two columns titled Date, which a map cannot tell apart.");
+    expect(stillNeeded(emptyDraft(bank), bank, "pdf")).toEqual(["the header line"]);
+  });
+
+  it("says it reads a PDF, names the columns that wrap, and lists the lines it passes over", () => {
+    const draft = filled({ headerPage: 1, wraps: ["narration", "debit", "reference"], skip: [" Opening Balance ", "", "Balance carried forward"] });
+    const map = buildMap(draft, HEADER, 1, FORMAT, bank, "pdf");
+    expect([map.form, map.wraps, map.skip]).toEqual(["pdf", ["Description"], ["Opening Balance", "Balance carried forward"]]);
+    const csv = buildMap(draft, HEADER, 1, FORMAT, bank);
+    expect([csv.form, csv.wraps, csv.skip]).toEqual([undefined, undefined, ["Opening Balance", "Balance carried forward"]]);
+    expect(describeMap(map)).toEqual(
+      expect.arrayContaining([
+        ["Form", "A PDF, read line by line"],
+        ["May wrap onto the next line", "Description"],
+        ["Passed over", "lines starting Opening Balance or Balance carried forward"],
+      ]),
+    );
+  });
+
+  it("passes over the lines the map skips, as the engine does, spaces and capitals aside", () => {
+    expect(samplesUnder(pdfSplit, 1, 2, "Statement Summary")).toEqual(["Opening Balance", "Salary, Example Employer (made up)", "Card purchase, Sample Grocers"]);
+    expect(samplesUnder(pdfSplit, 1, 2, "Statement Summary", 3, ["opening  balance"])).toEqual(["Salary, Example Employer (made up)", "Card purchase, Sample Grocers", "(made up)"]);
+    expect([passedOver(pdfSplit.rows[2], ["OPENING BALANCE"]), passedOver(pdfSplit.rows[3], ["Opening Balance"]), passedOver(pdfSplit.rows[3], [" "])]).toEqual([true, false, false]);
+    expect(markersUnder(pdfSplit, 1, 6, "Statement Summary", ["Opening Balance"]).markers).toEqual(["2,05,000.00 Cr", "2,02,649.60 Cr"]);
+  });
+
+  it("counts the lines with text in one column alone, as a description wrapped onto the line below", () => {
+    expect(onlyIn(pdfSplit, 1, 2, "Statement Summary")).toBe(1);
+    expect(onlyIn(pdfSplit, 1, 0, "Statement Summary")).toBe(0);
+    expect(onlyIn(pdfSplit, 1, -1)).toBe(0);
   });
 });

@@ -398,12 +398,24 @@ export type CaseRecord = {
 };
 
 // A file's rows as a map reads them (POST /firms/{firm}/maps/preview): the rows a header may be in and the
-// first lines under it, then the last rows. A row with no text is not listed; every row keeps its number.
-export type PreviewRow = { row: number; cells: string[]; cut?: boolean };
+// first lines under it, then the last rows. A row with no text is not listed; every row keeps its number. A
+// PDF's lines come by page and line, each split where its columns are; once the CA names the header line, the
+// lines under it come split into its columns, as a run reads them, and the header is marked.
+export type PreviewRow = {
+  row: number; // a PDF's line on its page
+  cells: string[];
+  cut?: boolean;
+  page?: number; // a PDF's
+  below?: string[]; // a PDF line's titles if the header takes it and the line below
+  header?: boolean; // the header the PDF's lines are split under
+};
 
 export type MapPreview = {
-  form: "csv" | "xlsx" | "xls"; // a CSV file, an Excel workbook, or an Excel 97-2003 one
+  form: "csv" | "xlsx" | "xls" | "pdf"; // a CSV file, an Excel workbook, an Excel 97-2003 one, or a PDF
   sheet: string; // a workbook's sheet, "" for a CSV file
+  pages?: number; // a PDF's
+  titles?: string[]; // a PDF's header, once named
+  gap_after_page?: number | null; // a PDF's page of gap_after
   total_rows: number;
   omitted: number; // rows between the first and the last ones shown
   gap_after: number | null; // the row number after which those rows are left out
@@ -432,6 +444,9 @@ export type StatementMapJson = {
   end?: string[];
   balance_marks?: Record<string, "plus" | "minus">;
   sides?: Record<string, string>;
+  form?: "pdf"; // a PDF's map; none reads a CSV file or a workbook
+  skip?: string[]; // the texts that start the lines to pass over
+  wraps?: string[]; // a PDF's columns whose values may wrap onto the lines below
   confirmed_by?: string;
   confirmed_on?: string;
   note?: string;
@@ -452,6 +467,7 @@ export type StoredMap = {
 export type FirmMaps = { firm_ref: string; maps: StoredMap[]; history: StoredMap[]; kinds: MapKindInfo[]; formats: MapFormats };
 
 export type CheckedLine = {
+  page?: number | null; // a PDF's
   row: number;
   posted: string;
   narration: string;
@@ -463,6 +479,7 @@ export type CheckedLine = {
 };
 
 export type CheckedDividend = {
+  page?: number | null; // a PDF's
   row: number;
   pay_date: string;
   payer: string;
@@ -482,8 +499,13 @@ export type MapCheck = {
   kind?: string;
   fits: boolean;
   said?: string;
+  form?: string;
   header_row?: number;
+  header_page?: number | null; // a PDF's, as are end_page and pages
   end_row?: number | null;
+  end_page?: number | null;
+  pages?: [number | null, number | null];
+  skipped?: { page: number | null; row: number; text: string }[]; // the lines the map's skip texts passed over
   refused?: string;
   count?: number;
   balances_follow?: boolean;
@@ -706,16 +728,24 @@ export const api = {
   // The firm's maps in use, every version it recorded, the kinds a map can read and what a map may declare.
   firmMaps: (firm: string, signal?: AbortSignal) => call<FirmMaps>(`/firms/${path(firm.trim())}/maps`, { signal }),
   // The file's rows as a map reads them; the service keeps nothing.
-  previewMap: (firm: string, file: File) => {
+  // A password-protected PDF's password goes with each read and is kept nowhere; header names a PDF's header line.
+  previewMap: (firm: string, file: File, options: { password?: string; header?: { page: number; line: number; below: boolean } } = {}) => {
     const form = new FormData();
     form.append("file", file, file.name);
+    if (options.password) form.append("password", options.password);
+    if (options.header) {
+      form.append("header_page", String(options.header.page));
+      form.append("header_line", String(options.header.line));
+      form.append("header_below", String(options.header.below));
+    }
     return call<MapPreview>(`/firms/${path(firm.trim())}/maps/preview`, { method: "POST", body: form });
   },
   // A map tried on the file before a CA confirms it; the service keeps neither.
-  checkMap: (firm: string, file: File, map: StatementMapJson) => {
+  checkMap: (firm: string, file: File, map: StatementMapJson, password = "") => {
     const form = new FormData();
     form.append("file", file, file.name);
     form.append("map", JSON.stringify(map));
+    if (password) form.append("password", password);
     return call<MapCheck>(`/firms/${path(firm.trim())}/maps/check`, { method: "POST", body: form });
   },
   // A CA of the firm confirms the map: the service records it with its day, and the firm's uploads and runs read

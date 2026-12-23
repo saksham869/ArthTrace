@@ -15,6 +15,7 @@ sys.path.insert(0, str(REPO / "testpack"))
 import bank_samples  # noqa: E402
 import fsi_samples
 import ledger_samples  # noqa: E402
+import pdf_samples  # noqa: E402
 
 from arth_service.main import create_app  # noqa: E402
 
@@ -181,8 +182,8 @@ def test_a_cell_longer_than_the_preview_shows_marks_its_row_cut(client):
 @pytest.mark.parametrize(
     ("name", "blob", "said"),
     [
-        ("ledger.pdf", ledger_samples.LEDGER, "ledger.pdf is a PDF: its lines are not previewed here yet"),
         ("junk.csv", b"\xff\xfe\x00junk", "junk.csv: "),
+        ("scanned.pdf", pdf_samples.SCANNED, "scanned.pdf: the PDF has no text"),
     ],
 )
 def test_a_file_a_map_cannot_read_is_refused_at_preview(client, name, blob, said):
@@ -286,6 +287,43 @@ def test_a_banks_pdf_statement_is_tried_and_run_through_its_map_like_its_csv(cli
     assert upload(client, case_id, "example-bank.pdf", bank_samples.EXAMPLE_PDF).status_code == 200
     run = client.post(f"/cases/{case_id}/runs").json()
     assert (run["counts"]["bank_lines"], run["counts"]["pairings"], run["counts"]["findings"]) == (24, 5, 0)
+
+
+def preview_pdf(client, blob: bytes = bank_samples.EXAMPLE_PDF, **data):
+    files = [("file", ("example-bank.pdf", blob, "application/pdf"))]
+    return client.post(f"/firms/{FIRM}/maps/preview", files=files, data=data)
+
+
+SPLIT_HEADER = ["Txn Date", "Value Date", "Description", "Ref No./ Cheque No.", "Debit", "Credit", "Balance"]
+
+
+def test_a_pdfs_lines_are_shown_by_page_then_split_under_the_header_a_ca_picks(client):
+    lines = preview_pdf(client).json()
+    assert (lines["form"], lines["pages"], lines["titles"]) == ("pdf", 2, [])
+    (header,) = [row for row in lines["rows"] if (row["page"], row["row"]) == (1, 6)]
+    assert header["cells"][3] == "Ref No./" and header["below"] == SPLIT_HEADER  # a header printed over two lines
+    split = preview_pdf(client, header_page=1, header_line=6, header_below="true").json()
+    assert split["titles"] == SPLIT_HEADER
+    at = next(index for index, row in enumerate(split["rows"]) if row.get("header"))
+    assert (split["rows"][at]["page"], split["rows"][at]["row"], split["rows"][at]["cells"]) == (1, 6, SPLIT_HEADER)
+    assert split["rows"][at + 1]["cells"] == ["", "", "Opening Balance", "", "", "", "1,20,000.00 Cr"]
+    salary = ["01/04/2025", "01/04/2025", "Salary, Example Employer (made up)", "", "", "85,000.00", "2,05,000.00 Cr"]
+    assert split["rows"][at + 2] == {"row": 9, "cells": salary, "page": 1}
+    assert {row["page"] for row in split["rows"][at + 1 :]} == {1, 2}
+    assert "has no line 99 on page 1" in preview_pdf(client, header_page=1, header_line=99).json()["detail"]
+
+
+def test_a_password_protected_pdf_is_read_with_its_password_and_kept_nowhere(client, tmp_path):
+    locked = bank_samples.EXAMPLE_PDF_LOCKED
+    assert "is password-protected: give its password" in preview_pdf(client, locked).json()["detail"]
+    assert "the password does not open this PDF" in preview_pdf(client, locked, password="wrong").json()["detail"]
+    assert preview_pdf(client, locked, password=bank_samples.PDF_PASSWORD).json()["pages"] == 2
+    files = [("file", ("example-bank.pdf", locked, "application/pdf"))]
+    data = {"map": json.dumps(PDF_DRAFT), "password": bank_samples.PDF_PASSWORD}
+    tried = client.post(f"/firms/{FIRM}/maps/check", files=files, data=data).json()
+    assert (tried["fits"], tried["count"], tried["balances_follow"]) == (True, 24, True)
+    written = [path.read_bytes() for path in (tmp_path / "data").rglob("*") if path.is_file()]
+    assert not any(bank_samples.PDF_PASSWORD.encode() in blob for blob in written)
 
 
 def test_a_web_page_saved_as_a_spreadsheet_is_refused_at_preview_as_what_it_is(client):

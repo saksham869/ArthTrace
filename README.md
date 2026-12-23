@@ -190,7 +190,9 @@ A bank's PDF statement reads the same way. `testpack/out/bank-mapped` also holds
 cd engine && uv run arth map check ../testpack/out/bank-mapped/example-bank.pdf ../testpack/out/bank-mapped/example-bank-pdf.map.json
 ```
 
-Each line is named by its page and its line on the page: the header at page 1, line 6, 24 lines from page 1, line 9 to page 2, and the four lines the map passed over (the opening balance, the balance carried forward and brought forward, and a page footer). Run with that map, the PDF gives the CSV's lines and pairings exactly. Text drawn at an angle, such as a watermark, is not read, and a scanned PDF, which has no text, is refused: ArthTrace does no OCR. A PDF's layout cannot be taught on screen yet: its map is written as JSON and tried with `arth map check` or the service's check.
+Each line is named by its page and its line on the page: the header at page 1, line 6, 24 lines from page 1, line 9 to page 2, and the four lines the map passed over (the opening balance, the balance carried forward and brought forward, and a page footer). Run with that map, the PDF gives the CSV's lines and pairings exactly. Text drawn at an angle, such as a watermark, is not read, and a scanned PDF, which has no text, is refused: ArthTrace does no OCR.
+
+A PDF's layout is taught on screen as a download's is. The panel shows the PDF's lines by page; the CA clicks the header line, ticks when its titles take the line below too, and the service then splits every line under it into its columns, as a run splits them. "Pass over" on a line, such as an opening balance or a page footer, adds its first text to the lines the map passes over, and the CA ticks the text columns whose values wrap onto the line below. Banks usually send statements locked with a password: the panel asks for it, holds it in memory for that file and sends it with each read, and the service unlocks the file in memory and keeps the password nowhere. Once a CA confirms the map, the file is sent again with that password, once.
 
 ## Your own files
 

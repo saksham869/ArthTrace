@@ -139,18 +139,7 @@ class Columns:
         its first line and the line below: each piece of the second line joins the title it sits
         under, or is a title of its own where nothing is printed above it, so "Voucher" over "No."
         reads "Voucher No."."""
-        found = [[segment.x0, segment.x1, segment.text] for segment in line.segments()]
-        if below is not None:
-            tops = [(x0, x1) for x0, x1, _ in found]
-            for segment in below.segments():
-                overlaps = [min(segment.x1, x1) - max(segment.x0, x0) for x0, x1 in tops]
-                index = max(range(len(tops)), key=overlaps.__getitem__, default=None)
-                if index is None or overlaps[index] <= 0:
-                    found.append([segment.x0, segment.x1, segment.text])
-                    continue
-                title = found[index]
-                title[:] = [min(title[0], segment.x0), max(title[1], segment.x1), f"{title[2]} {segment.text}"]
-            found.sort(key=lambda title: title[0])
+        found = _titled(line, below)
         if tuple(_plain(text) for _, _, text in found) != tuple(_plain(title) for title in titles):
             return None
         return cls(tuple(titles), tuple((x0, x1) for x0, x1, _ in found))
@@ -170,6 +159,29 @@ class Columns:
             return min(segment.x1, high) - max(segment.x0, low)
 
         return max(range(len(self.spans)), key=lambda index: (overlap(index), -index))
+
+
+def header_titles(line: Line, below: Line | None = None) -> tuple[str, ...]:
+    """The titles a line gives as a table's header, joined with the line below for a header printed over
+    two lines, as Columns.find joins them: what a screen offers a CA to map a PDF from."""
+    return tuple(text for _, _, text in _titled(line, below))
+
+
+def _titled(line: Line, below: Line | None) -> list[list[Any]]:
+    """Each title of a header line with where it is printed: [x0, x1, text], left to right."""
+    found: list[list[Any]] = [[segment.x0, segment.x1, segment.text] for segment in line.segments()]
+    if below is not None:
+        tops = [(x0, x1) for x0, x1, _ in found]
+        for segment in below.segments():
+            overlaps = [min(segment.x1, x1) - max(segment.x0, x0) for x0, x1 in tops]
+            index = max(range(len(tops)), key=overlaps.__getitem__, default=None)
+            if index is None or overlaps[index] <= 0:
+                found.append([segment.x0, segment.x1, segment.text])
+                continue
+            title = found[index]
+            title[:] = [min(title[0], segment.x0), max(title[1], segment.x1), f"{title[2]} {segment.text}"]
+        found.sort(key=lambda title: title[0])
+    return found
 
 
 @dataclass(frozen=True)

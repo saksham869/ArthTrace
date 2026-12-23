@@ -20,6 +20,7 @@ ledger (ledger_samples.py) against the bank account its money moves through.
                 lines. No adapter reads it; EXAMPLE_MAP does, a CA's map of the layout (kernel/maps.py)
     EXAMPLE_WORKBOOK  the same download as an Excel workbook: date cells and number cells, read by the same map
     EXAMPLE_XLS  the same download as an Excel 97-2003 workbook (.xls), read by the same map
+    EXAMPLE_PDF_LOCKED  the same PDF locked with the made-up password PDF_PASSWORD
     EXAMPLE_PDF  Example Bank's statement of the same lines as a PDF of two pages: the bank's name, the
                 account and the period above a header printed over two lines and again on page 2, an
                 opening balance, a balance carried forward and brought forward, page footers, long
@@ -263,9 +264,11 @@ def example_pdf(
     *,
     repeat_header: bool = True,
     first_page: int = 14,
+    password: str | None = None,
 ) -> bytes:
     """Example Bank's statement as a PDF: the first first_page lines on page 1, the rest on page 2, which
-    prints the header again unless repeat_header is False."""
+    prints the header again unless repeat_header is False; locked with a password when one is given, as
+    banks send statements by email."""
     rows = [row for row in _example_rows(lines, opening) if len(row) == len(EXAMPLE_HEADER) and row != EXAMPLE_HEADER]
     text = pdf_writer.text
     first = (
@@ -301,7 +304,7 @@ def example_pdf(
     second += pdf_writer.rule(y + 4) + text("F2", 9, 40, y - 14, "Statement Summary")
     second += _pdf_cells(y - 28, ("Opening balance", "", "", "", "", "", f"{indian(opening)} Cr"))
     second += _pdf_cells(y - 40, ("Closing balance", "", "", "", "", "", rows[-1][6])) + _pdf_footer(2)
-    return pdf_writer.build([first, second])
+    return pdf_writer.build([first, second], password=password)
 
 
 def example_xls(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: Decimal = OPENING) -> bytes:
@@ -326,6 +329,8 @@ EXAMPLE = example()
 EXAMPLE_WORKBOOK = example_workbook()
 EXAMPLE_XLS = example_xls()
 EXAMPLE_PDF = example_pdf()
+PDF_PASSWORD = "made-up-1234"  # a test's password, never a real one
+EXAMPLE_PDF_LOCKED = example_pdf(password=PDF_PASSWORD)
 CONSENT = dict(ledger_samples.CASE["consent"], data_categories=["broker_statements", "bank_statements"])
 CASE = {
     "firm_ref": "FIRM-DEMO",
@@ -353,6 +358,7 @@ MAPPED_FILES = {
     "example-bank.xls": EXAMPLE_XLS,
     "example-bank.map.json": (json.dumps(EXAMPLE_MAP, indent=2) + "\n").encode("utf-8"),
     "example-bank.pdf": EXAMPLE_PDF,
+    "example-bank-locked.pdf": EXAMPLE_PDF_LOCKED,
     "example-bank-pdf.map.json": (json.dumps(EXAMPLE_PDF_MAP, indent=2) + "\n").encode("utf-8"),
 }
 

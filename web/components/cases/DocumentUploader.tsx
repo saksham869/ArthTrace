@@ -119,12 +119,13 @@ export default function DocumentUploader({
     }
   }
 
-  // The CA confirmed a map of the file's layout: the file is sent again, and the service reads it with the map.
-  function recorded(map: StoredMap) {
+  // The CA confirmed a map of the file's layout: the file is sent again, and the service reads it with the map. A
+  // password-protected PDF goes with the password the CA gave the panel, for this one upload.
+  function recorded(map: StoredMap, password: string) {
     const item = teaching;
     setTeaching(null);
     toast("good", `Map ${map.id} version ${map.version} is recorded for ${kase.firm_ref}. Adding ${item?.file.name ?? "the file"} again.`);
-    if (item) void send(item);
+    if (item) void send(item, password || undefined);
   }
 
   const busy = items.some((item) => item.state === "uploading" || item.state === "queued");

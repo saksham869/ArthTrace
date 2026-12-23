@@ -1,6 +1,6 @@
 "use client";
 
-import { FlaskConical, Loader2, ShieldCheck, Undo2 } from "lucide-react";
+import { FlaskConical, KeyRound, Loader2, ShieldCheck, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { api, problemText, type CheckedDividend, type CheckedLine, type FirmMaps, type MapCheck, type MapPreview, type StatementMapJson, type StoredMap } from "@/lib/api";
 import { exactTitle, formatInr } from "@/lib/format";
@@ -20,10 +20,14 @@ import {
   markersUnder,
   newestVersion,
   nextVersion,
+  onlyIn,
+  passedOver,
+  place,
   samplesUnder,
   stillNeeded,
   titleKey,
   titlesOf,
+  where,
   type KindSpec,
   type MapDraft,
   type Side,
@@ -39,6 +43,8 @@ const NUMBER_LABELS: Record<string, string> = {
   "123456.78": "123456.78 (no commas)",
 };
 const NOTE_LIMIT = 500;
+const MAX_SKIP = 20; // the engine's: a map passes over lines starting with at most 20 texts
+const LOCKED = /password-protected|password does not open/;
 
 function zeroless(amount: string): string {
   return /^-?0+(\.0+)?$/.test(amount) ? "" : amount;
@@ -53,7 +59,9 @@ function money(amount: string | undefined, currency: string | undefined): string
 
 // Teaching ArthTrace a layout it has no reader for, from the file it refused: the CA picks the header row,
 // the column for each field and how the file writes dates and numbers, tries the map on the file as a run
-// reads it, then confirms it for the firm. Nothing is kept until a CA confirms.
+// reads it, then confirms it for the firm. Nothing is kept until a CA confirms. A PDF shows its lines by page;
+// once the CA picks the header line, the service splits the lines under it into its columns, as a run does. A
+// password-protected PDF's password is asked for here, held in memory for this file only and sent with each read.
 export default function MapBuilder({
   open,
   firm,
@@ -67,7 +75,7 @@ export default function MapBuilder({
   kind: string; // the kind of document the map reads, such as bank.statement
   file: File | null;
   onClose: () => void;
-  onRecorded: (map: StoredMap) => void;
+  onRecorded: (map: StoredMap, password: string) => void; // a PDF's password, for the one upload that follows, or ""
 }) {
   const spec: KindSpec | undefined = KINDS[kind];
   const [preview, setPreview] = useState<Load<MapPreview>>({ state: "loading" });
@@ -79,8 +87,14 @@ export default function MapBuilder({
   const [trying, setTrying] = useState(false);
   const [tryError, setTryError] = useState("");
   const [recordError, setRecordError] = useState("");
+  const [table, setTable] = useState<Load<MapPreview> | null>(null); // a PDF's lines split under the chosen header
+  const [secretInput, setSecretInput] = useState("");
+  const [skipText, setSkipText] = useState("");
   const loadedFor = useRef<{ file: File; firm: string; kind: string; attempt: number } | null>(null);
   const latest = useRef(0);
+  const latestTable = useRef(0);
+  const secretFor = useRef<{ file: File; password: string } | null>(null); // never stored, never shown
+  const secret = () => (file && secretFor.current?.file === file ? secretFor.current.password : "");
 
   // Loads the file's rows and the firm's maps for a new file, firm or retry. Closing the panel and opening it
   // again for the same file keeps the CA's picks, and a load still on its way when the panel closes lands.
@@ -104,7 +118,9 @@ export default function MapBuilder({
     setTried(null);
     setTryError("");
     setRecordError("");
-    api.previewMap(firm, file).then(
+    setTable(null);
+    setSkipText("");
+    api.previewMap(firm, file, { password: secretFor.current?.file === file ? secretFor.current.password : "" }).then(
       (value) => live() && setPreview({ state: "ok", value }),
       (problem) => live() && setPreview({ state: "failed", message: problemText(problem, "The file could not be shown.") }),
     );
@@ -114,8 +130,55 @@ export default function MapBuilder({
     );
   }, [open, file, firm, kind, attempt]);
 
+  // A PDF's lines split under the header the CA picked, as a run splits them; asked again when the header changes.
+  const pdfForm = preview.state === "ok" && preview.value.form === "pdf";
+  const { headerRow, headerPage, headerBelow } = draft;
+  useEffect(() => {
+    if (!open || !file || !pdfForm || headerRow === null || headerPage === null) return;
+    const mine = ++latestTable.current;
+    setTable({ state: "loading" });
+    const password = secretFor.current?.file === file ? secretFor.current.password : "";
+    api.previewMap(firm, file, { password, header: { page: headerPage, line: headerRow, below: headerBelow } }).then(
+      (value) => mine === latestTable.current && setTable({ state: "ok", value }),
+      (problem) => mine === latestTable.current && setTable({ state: "failed", message: problemText(problem, "The lines under the header could not be read.") }),
+    );
+  }, [open, file, firm, pdfForm, headerRow, headerPage, headerBelow]);
+
   const title = "Teach ArthTrace this layout";
   const subtitle = <span className="tiny faint">{file?.name}</span>;
+  if (preview.state === "failed" && file && LOCKED.test(preview.message)) {
+    const wrong = /does not open/.test(preview.message);
+    return (
+      <Drawer open={open} onClose={onClose} title={title} subtitle={subtitle} label="Teach a layout">
+        <form
+          className="stack"
+          aria-label="Unlock the PDF to read it"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!secretInput) return;
+            secretFor.current = { file, password: secretInput };
+            setSecretInput("");
+            setAttempt((count) => count + 1);
+          }}
+        >
+          <Notice tone={wrong ? "bad" : "info"}>
+            {wrong ? "That password does not open this PDF. " : "This PDF is password-protected. "}
+            Give its password to read its lines here. It is sent with each read of this panel, used in memory, and kept nowhere: not by the service, not in this
+            browser.
+          </Notice>
+          <div className="field">
+            <label htmlFor="map-pdf-password">PDF password</label>
+            <input id="map-pdf-password" type="password" value={secretInput} onChange={(event) => setSecretInput(event.target.value)} autoComplete="off" />
+          </div>
+          <div className="row">
+            <button type="submit" className="btn primary sm" disabled={!secretInput}>
+              <KeyRound size={14} aria-hidden="true" /> Read the PDF
+            </button>
+          </div>
+        </form>
+      </Drawer>
+    );
+  }
   if (preview.state === "failed" || listed.state === "failed") {
     const message = preview.state === "failed" ? preview.message : listed.state === "failed" ? listed.message : "";
     return (
@@ -139,25 +202,30 @@ export default function MapBuilder({
     );
   }
 
-  const rows = preview.value;
+  const first = preview.value;
+  const pdf = first.form === "pdf";
+  const picked = draft.headerRow !== null;
+  const splitting = pdf && picked && table?.state !== "ok"; // a PDF's lines under its header are on their way
+  const rows = pdf && picked && table?.state === "ok" ? table.value : first;
   const firmMaps = listed.value;
   const formats = firmMaps.formats;
   const readsKind = firmMaps.kinds.some((item) => item.kind === spec.kind);
-  const headerIndex = draft.headerRow === null ? -1 : rows.rows.findIndex((row) => row.row === draft.headerRow);
-  const header = headerIndex >= 0 ? titlesOf(rows.rows[headerIndex].cells) : [];
+  const headerIndex = draft.headerRow === null ? -1 : rows.rows.findIndex((row) => row.row === draft.headerRow && (row.page ?? null) === draft.headerPage);
+  const header = headerIndex >= 0 && !splitting ? titlesOf(rows.rows[headerIndex].cells) : [];
+  const headerLine = pdf && picked ? first.rows.find((row) => row.row === draft.headerRow && row.page === draft.headerPage) : undefined;
   const column = (title: string | undefined) => (title ? header.indexOf(title) : -1);
-  const samples = (field: string, count = 3) => samplesUnder(rows, headerIndex, column(draft.columns[field]), draft.end, count);
+  const samples = (field: string, count = 3) => samplesUnder(rows, headerIndex, column(draft.columns[field]), draft.end, count, draft.skip);
   const id = idOf(draft);
   const version = nextVersion(firmMaps.history, id);
   const existing = newestVersion(firmMaps.history, id);
-  const needed = stillNeeded(draft, spec);
-  const map: StatementMapJson | null = needed.length ? null : buildMap(draft, header, version, formats.format, spec);
+  const needed = stillNeeded(draft, spec, first.form);
+  const map: StatementMapJson | null = needed.length || splitting ? null : buildMap(draft, header, version, formats.format, spec, first.form);
   const key = map ? JSON.stringify(map) : "";
   const result = tried && tried.key === key ? tried.result : null;
   const stale = Boolean(tried) && !result;
   const readable = Boolean(result?.fits && !result.refused && (result.count ?? 0) > 0);
   const width = Math.max(1, ...rows.rows.map((row) => row.cells.length));
-  const side = markersUnder(rows, headerIndex, column(draft.columns.side), draft.end);
+  const side = markersUnder(rows, headerIndex, column(draft.columns.side), draft.end, draft.skip);
   // The row the table ends at, as the engine finds it: the first under the header whose first cell starts
   // with the end text, capitals and spaces aside.
   const endKey = titleKey(draft.end);
@@ -179,7 +247,31 @@ export default function MapBuilder({
     const problem = headerProblem(rows, index);
     setHeaderNote(problem);
     if (problem) return;
-    change({ headerRow: rows.rows[index].row, columns: {}, sides: {} });
+    const row = rows.rows[index];
+    setTable(null);
+    change({ headerRow: row.row, headerPage: row.page ?? null, headerBelow: false, columns: {}, sides: {}, wraps: [] });
+  }
+
+  // A PDF's header printed over two lines: its titles join the line below, as the engine joins them.
+  function chooseBelow(on: boolean) {
+    if (!headerLine) return;
+    const problem = headerProblem(first, first.rows.indexOf(headerLine), on ? headerLine.below : undefined);
+    setHeaderNote(problem);
+    if (problem) return;
+    setTable(null);
+    change({ headerBelow: on, columns: {}, sides: {}, wraps: [] });
+  }
+
+  function clearHeader() {
+    setTable(null);
+    setHeaderNote("");
+    change({ headerRow: null, headerPage: null, headerBelow: false, columns: {}, sides: {}, wraps: [], end: "", skip: [] });
+  }
+
+  function passOver(text: string) {
+    const kept = text.trim();
+    if (!kept || draft.skip.length >= MAX_SKIP || draft.skip.some((item) => titleKey(item) === titleKey(kept))) return;
+    change({ skip: [...draft.skip, kept] });
   }
 
   async function tryMap() {
@@ -188,7 +280,7 @@ export default function MapBuilder({
     setTryError("");
     setRecordError("");
     try {
-      setTried({ key: JSON.stringify(map), result: await api.checkMap(firm, file, map) });
+      setTried({ key: JSON.stringify(map), result: await api.checkMap(firm, file, map, secret()) });
     } catch (problem) {
       setTried(null);
       setTryError(problemText(problem, "The map could not be tried."));
@@ -200,8 +292,8 @@ export default function MapBuilder({
   return (
     <Drawer open={open} onClose={onClose} title={title} subtitle={subtitle} label="Teach a layout">
       <Notice tone="info">
-        No reader in ArthTrace knows this {spec.document}&apos;s layout. Map it once for {firm}: choose the row with the column titles, the column for each field,
-        and how the file writes dates and numbers. Try the map on this file, then confirm it as a CA. Nothing is kept until then, and no column or format is chosen
+        No reader in ArthTrace knows this {spec.document}&apos;s layout. Map it once for {firm}: choose the {pdf ? "line" : "row"} with the column titles, the
+        column for each field, and how the file writes dates and numbers. Try the map on this file, then confirm it as a CA. Nothing is kept until then, and no column or format is chosen
         for you.
       </Notice>
       {!readsKind && <Notice tone="warn">This service reads no {spec.document} maps, so this screen cannot build one.</Notice>}
@@ -210,32 +302,44 @@ export default function MapBuilder({
         <div className="section-head">
           <div>
             <h3 id="map-header" style={{ fontSize: 14 }}>
-              1. The row with the column titles
+              1. The {pdf ? "line" : "row"} with the column titles
             </h3>
             <p>
-              {rows.form === "csv" ? "CSV file" : `${rows.form === "xls" ? "Excel 97-2003 workbook" : "Excel workbook"}, sheet ${rows.sheet}`} · {rows.total_rows} rows with text
-              {rows.omitted > 0 ? ` · ${rows.omitted} rows after row ${rows.gap_after} not shown` : ""}
+              {pdf
+                ? `PDF · ${first.pages ?? 1} ${first.pages === 1 ? "page" : "pages"} · ${rows.total_rows} lines`
+                : `${rows.form === "csv" ? "CSV file" : `${rows.form === "xls" ? "Excel 97-2003 workbook" : "Excel workbook"}, sheet ${rows.sheet}`} · ${rows.total_rows} rows with text`}
+              {rows.omitted > 0 ? ` · ${rows.omitted} ${pdf ? "lines" : "rows"} after ${place(rows.gap_after_page, rows.gap_after ?? 0)} not shown` : ""}
             </p>
           </div>
           {draft.headerRow !== null && (
-            <button type="button" className="btn sm" onClick={() => change({ headerRow: null, columns: {}, sides: {}, end: "" })}>
-              <Undo2 size={14} aria-hidden="true" /> Choose another row
+            <button type="button" className="btn sm" onClick={clearHeader}>
+              <Undo2 size={14} aria-hidden="true" /> Choose another {pdf ? "line" : "row"}
             </button>
           )}
         </div>
         <div className="section-body stack" style={{ gap: 10 }}>
           <p className="small muted">
             {draft.headerRow === null
-              ? `Click the row that names the columns. A map looks for it among the first ${rows.max_preamble} rows with text; the rows above it, such as the bank's name and the account, are not read.`
-              : `Row ${draft.headerRow} names the columns. Under it, press "Ends the table" on the first row that is not a line, such as a summary.`}
+              ? pdf
+                ? "Click the line that names the columns. It may be on any page, and on a page that prints it again the lines above it, such as the bank's name, are not read."
+                : `Click the row that names the columns. A map looks for it among the first ${rows.max_preamble} rows with text; the rows above it, such as the bank's name and the account, are not read.`
+              : `${where({ row: draft.headerRow, page: draft.headerPage ?? undefined })} names the columns. Under it, press "Ends the table" on the first ${pdf ? "line" : "row"} that is not a statement line, such as a summary, and "Pass over" on any other that is not, such as an opening balance${pdf ? ", a balance carried forward or a page footer" : ""}.`}
           </p>
+          {headerLine?.below && (
+            <label className="check small">
+              <input type="checkbox" checked={draft.headerBelow} onChange={(event) => chooseBelow(event.target.checked)} />
+              <span>The titles take two lines. With the line below they read: {headerLine.below.join(" · ")}</span>
+            </label>
+          )}
           {headerNote && <Notice tone="warn">{headerNote}</Notice>}
+          {splitting && table?.state === "failed" && <Notice tone="bad">{table.message}</Notice>}
+          {splitting && table?.state !== "failed" && <Loading text="Splitting the lines under the header into its columns…" />}
           <div className="table-wrap" style={{ maxHeight: 320, overflowY: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
             <table className="table" aria-label={`The rows of ${file.name}`}>
               <thead>
                 <tr>
                   <th scope="col" className="num sticky-start">
-                    Row
+                    {pdf ? "Page · line" : "Row"}
                   </th>
                   {Array.from({ length: width }, (_, index) => (
                     <th key={index} scope="col">
@@ -247,17 +351,18 @@ export default function MapBuilder({
               </thead>
               <tbody>
                 {rows.rows.map((row, index) => {
-                  const picking = draft.headerRow === null && index < rows.max_preamble;
-                  const below = headerIndex >= 0 && index > headerIndex && (endIndex < 0 || index <= endIndex);
+                  const picking = draft.headerRow === null && (pdf || index < rows.max_preamble);
+                  const below = headerIndex >= 0 && !splitting && index > headerIndex && (endIndex < 0 || index <= endIndex);
                   const ends = index === endIndex;
-                  const unread = headerIndex >= 0 && (index < headerIndex || (endIndex >= 0 && index > endIndex));
+                  const skipped = below && !ends && passedOver(row, draft.skip);
+                  const unread = headerIndex >= 0 && (index < headerIndex || (endIndex >= 0 && index > endIndex) || skipped);
                   return (
-                    <Fragment key={row.row}>
+                    <Fragment key={`${row.page ?? 0}-${row.row}`}>
                       <tr
                         className={picking ? "pick" : undefined}
                         aria-selected={index === headerIndex}
                         tabIndex={picking ? 0 : undefined}
-                        aria-label={picking ? `Row ${row.row}: use as the header row` : undefined}
+                        aria-label={picking ? `${where(row)}: use as the header ${pdf ? "line" : "row"}` : undefined}
                         onClick={picking ? () => chooseHeader(index) : undefined}
                         onKeyDown={
                           picking
@@ -271,7 +376,9 @@ export default function MapBuilder({
                         }
                         style={unread ? { opacity: 0.55 } : undefined}
                       >
-                        <td className="num mono tiny faint sticky-start">{row.row}</td>
+                        <td className="num mono tiny faint sticky-start" style={{ whiteSpace: "nowrap" }}>
+                          {pdf ? `${row.page} · ${row.row}` : row.row}
+                        </td>
                         {Array.from({ length: width }, (_, at) => {
                           const cell = row.cells[at] ?? "";
                           return (
@@ -287,18 +394,25 @@ export default function MapBuilder({
                                 <span className="tiny" style={{ color: "var(--accent)" }}>
                                   The table ends here
                                 </span>
+                              ) : skipped ? (
+                                <span className="tiny faint">Passed over</span>
                               ) : (
-                                <button type="button" className="btn ghost sm reveal" onClick={() => change({ end: firstText(row) })} aria-label={`Row ${row.row} ends the table`}>
-                                  Ends the table
-                                </button>
+                                <span className="row" style={{ gap: 4, flexWrap: "nowrap", justifyContent: "flex-end" }}>
+                                  <button type="button" className="btn ghost sm reveal" onClick={() => passOver(firstText(row))} aria-label={`Pass over lines starting like ${where(row).toLowerCase()}`}>
+                                    Pass over
+                                  </button>
+                                  <button type="button" className="btn ghost sm reveal" onClick={() => change({ end: firstText(row) })} aria-label={`${where(row)} ends the table`}>
+                                    Ends the table
+                                  </button>
+                                </span>
                               ))}
                           </td>
                         )}
                       </tr>
-                      {rows.gap_after === row.row && (
+                      {rows.gap_after === row.row && (rows.gap_after_page ?? undefined) === row.page && (
                         <tr>
                           <td colSpan={width + (draft.headerRow !== null ? 2 : 1)} className="tiny faint" style={{ textAlign: "center" }}>
-                            {rows.omitted} rows not shown
+                            {rows.omitted} {pdf ? "lines" : "rows"} not shown
                           </td>
                         </tr>
                       )}
@@ -311,7 +425,7 @@ export default function MapBuilder({
         </div>
       </section>
 
-      {draft.headerRow !== null && (
+      {draft.headerRow !== null && !splitting && (
         <>
           <section className="section" aria-labelledby="map-columns">
             <div className="section-head">
@@ -353,6 +467,29 @@ export default function MapBuilder({
                   );
                 })}
               </div>
+              {pdf && spec.wrapping.some((field) => draft.columns[field]) && (
+                <div className="stack" style={{ gap: 6 }}>
+                  {spec.wrapping
+                    .filter((field) => draft.columns[field])
+                    .map((field) => {
+                      const label = fieldsFor(draft, spec).find((item) => item.field === field)?.label ?? field;
+                      const alone = onlyIn(rows, headerIndex, column(draft.columns[field]), draft.end, draft.skip);
+                      return (
+                        <label className="check small" key={field}>
+                          <input
+                            type="checkbox"
+                            checked={draft.wraps.includes(field)}
+                            onChange={(event) => change({ wraps: event.target.checked ? [...draft.wraps, field] : draft.wraps.filter((item) => item !== field) })}
+                          />
+                          <span>
+                            {label} ({draft.columns[field]}) may wrap onto the line below, as a long description does: such a line joins the one above it.{" "}
+                            {alone ? `${alone} ${alone === 1 ? "line" : "lines"} under the header ${alone === 1 ? "has" : "have"} text in this column alone.` : "No line under the header has text in this column alone."}
+                          </span>
+                        </label>
+                      );
+                    })}
+                </div>
+              )}
               {spec.amounts && draft.amounts === "one" && draft.columns.side && (
                 <div className="stack" style={{ gap: 8 }}>
                   <span className="small" style={{ fontWeight: 500 }}>
@@ -432,9 +569,57 @@ export default function MapBuilder({
                 </div>
                 )}
                 <div className="field">
-                  <label htmlFor="map-end">The table ends at a row starting</label>
+                  <label htmlFor="map-end">The table ends at a {pdf ? "line" : "row"} starting</label>
                   <input id="map-end" type="text" value={draft.end} onChange={(event) => change({ end: event.target.value })} autoComplete="off" spellCheck={false} placeholder="Such as Statement Summary" />
                   <span className="hint">Optional: leave it empty when the lines run to the file&apos;s end.</span>
+                </div>
+                <div className="field" style={{ gridColumn: "1 / -1" }}>
+                  <label htmlFor="map-skip">Lines to pass over, starting</label>
+                  <div className="row" style={{ gap: 6, flexWrap: "nowrap" }}>
+                    <input
+                      id="map-skip"
+                      type="text"
+                      value={skipText}
+                      onChange={(event) => setSkipText(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          passOver(skipText);
+                          setSkipText("");
+                        }
+                      }}
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="Such as Opening Balance, or a page footer"
+                    />
+                    <button
+                      type="button"
+                      className="btn sm"
+                      disabled={!skipText.trim() || draft.skip.length >= MAX_SKIP}
+                      onClick={() => {
+                        passOver(skipText);
+                        setSkipText("");
+                      }}
+                    >
+                      Add
+                    </button>
+                  </div>
+                  <span className="hint">
+                    Optional. A line starting with one of these, spaces and capitals aside, is passed over and listed when the map is tried; any other line that does
+                    not fit is refused. At most {MAX_SKIP}.
+                  </span>
+                  {draft.skip.length > 0 && (
+                    <ul className="stack" style={{ gap: 4, listStyle: "none", padding: 0, margin: 0 }} aria-label="Lines the map passes over">
+                      {draft.skip.map((text) => (
+                        <li key={text} className="row small" style={{ gap: 6 }}>
+                          <span className="mono">{text}</span>
+                          <button type="button" className="btn ghost sm" onClick={() => change({ skip: draft.skip.filter((item) => item !== text) })} aria-label={`Stop passing over lines starting ${text}`}>
+                            Remove
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
               {spec.marks && (
@@ -512,7 +697,7 @@ export default function MapBuilder({
           map={map}
           spec={spec}
           result={result}
-          onRecorded={onRecorded}
+          onRecorded={(stored) => onRecorded(stored, secret())}
           onFailed={(message) => {
             setRecordError(message);
             reloadMaps();
@@ -525,20 +710,34 @@ export default function MapBuilder({
 
 function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
   if (!result.fits) return <Notice tone="bad">The map does not fit this file: {result.said}</Notice>;
-  const ends = result.end_row ? `, and the table ends at row ${result.end_row}` : "";
+  const ends = result.end_row ? `, and the table ends at ${place(result.end_page, result.end_row)}` : "";
   if (result.refused) {
     return (
       <Notice tone="bad">
-        The header is at row {result.header_row}
-        {ends}, but a line does not fit the map: {result.refused}. Fix the map, or end the table before that row if it is not a line.
+        The header is at {place(result.header_page, result.header_row ?? 0)}
+        {ends}, but a line does not fit the map: {result.refused}. Fix the map, pass over that line, or end the table before it if it is not a line.
       </Notice>
     );
   }
-  const span = result.rows ? ` from rows ${result.rows[0]} to ${result.rows[1]}` : "";
+  const pages = result.pages ?? [null, null];
+  const span = result.rows
+    ? pages[0]
+      ? ` from ${place(pages[0], result.rows[0])} to ${place(pages[1], result.rows[1])}`
+      : ` from rows ${result.rows[0]} to ${result.rows[1]}`
+    : "";
   const count = result.count ?? 0;
   const read = `${count} ${spec.noun[count === 1 ? 0 : 1]} read${span}${ends}.`;
   const shown = result.lines ?? [];
   const more = count > shown.length && <span className="tiny faint">The first {shown.length} of {count}, in the file&apos;s order.</span>;
+  const skipped = result.skipped ?? [];
+  const passed = skipped.length > 0 && (
+    <p className="small muted">
+      Passed over: {skipped.slice(0, 6).map((item) => `${place(item.page, item.row)} (${item.text.length > 40 ? `${item.text.slice(0, 40)}…` : item.text})`).join("; ")}
+      {skipped.length > 6 ? `, and ${skipped.length - 6} more` : ""}.
+    </p>
+  );
+  const label = result.form === "pdf" ? "Page · line" : "Row";
+  const at = (item: { page?: number | null; row: number }) => (item.page ? `${item.page} · ${item.row}` : item.row);
   const frame = { maxHeight: 280, overflowY: "auto" as const, border: "1px solid var(--border)", borderRadius: 8 };
   if (spec.kind === DIVIDEND_KIND) {
     const dividends = shown as CheckedDividend[];
@@ -547,12 +746,13 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
         <Notice tone="good">
           {read} {result.summary}.
         </Notice>
+        {passed}
         <div className="table-wrap" style={frame}>
           <table className="table" aria-label="The dividends the map reads">
             <thead>
               <tr>
                 <th scope="col" className="num">
-                  Row
+                  {label}
                 </th>
                 <th scope="col">Paid</th>
                 <th scope="col">Payer</th>
@@ -568,8 +768,10 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
             </thead>
             <tbody>
               {dividends.map((item) => (
-                <tr key={item.row}>
-                  <td className="num mono tiny faint">{item.row}</td>
+                <tr key={`${item.page ?? 0}-${item.row}`}>
+                  <td className="num mono tiny faint" style={{ whiteSpace: "nowrap" }}>
+                    {at(item)}
+                  </td>
                   <td className="mono small" style={{ whiteSpace: "nowrap" }}>
                     {item.pay_date}
                   </td>
@@ -600,12 +802,13 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
           ? "Every balance follows from the one before."
           : `${result.breaks} balances do not follow from the line before: check the debit and credit columns and the order. If the statement itself breaks there, a run shows it as finding E3.`}
       </Notice>
+      {passed}
       <div className="table-wrap" style={frame}>
         <table className="table" aria-label="The lines the map reads">
           <thead>
             <tr>
               <th scope="col" className="num">
-                Row
+                {label}
               </th>
               <th scope="col">Date</th>
               <th scope="col">Narration</th>
@@ -622,8 +825,10 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
           </thead>
           <tbody>
             {lines.map((line) => (
-              <tr key={line.row}>
-                <td className="num mono tiny faint">{line.row}</td>
+              <tr key={`${line.page ?? 0}-${line.row}`}>
+                <td className="num mono tiny faint" style={{ whiteSpace: "nowrap" }}>
+                  {at(line)}
+                </td>
                 <td className="mono small" style={{ whiteSpace: "nowrap" }}>
                   {line.posted}
                 </td>

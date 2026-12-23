@@ -177,6 +177,8 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+PDF_PREVIEW_HEAD = 150  # a PDF's first lines shown, to choose the header from: a cover page may come first
+PDF_BEFORE_HEADER = 10  # the lines shown above a chosen header, once the PDF's lines are split under it
 PREVIEW_HEAD = statement_maps.MAX_PREAMBLE + 30  # every row a header may be in, and the first lines under it
 PREVIEW_TAIL = 20  # the last rows, where a statement's summary usually starts
 PREVIEW_CELLS = 100  # cells shown of a row: a map's header has at most 100 columns
@@ -1146,11 +1148,17 @@ def create_app(root: Path | None = None) -> FastAPI:
             raise fail(exc) from exc
 
     @app.post("/firms/{firm_ref}/maps/check")
-    async def check_map(firm_ref: str, file: UploadFile = File(...), definition: str = Form(..., alias="map")) -> dict:
+    async def check_map(
+        firm_ref: str,
+        file: UploadFile = File(...),
+        definition: str = Form(..., alias="map"),
+        password: str | None = Form(None),
+    ) -> dict:
         """Tries a map on a file as a run reads it, before anyone confirms it: each record it reads and what
         its kind says of them all (a bank statement's opening and closing balances and whether every balance
         follows, a dividend list's totals by currency); or why the map does not fit, or the first row it
-        refuses. Nothing is kept: not the file, not the map."""
+        refuses. A password-protected PDF comes with its password, used here in memory. Nothing is kept: not
+        the file, not the map, not the password."""
         firm_of(firm_ref)
         try:
             raw = json.loads(definition)
@@ -1165,6 +1173,7 @@ def create_app(root: Path | None = None) -> FastAPI:
         spec = map_kinds()[tried.kind]["spec"]
         adapter = spec.adapter(tried)
         name, blob = file.filename or "file", await file.read()
+        blob = opened(name, blob, password)
         if adapter.detect(blob) is None:
             return {"kind": tried.kind, "fits": False, "said": adapter.explain(blob)}
         table = statement_maps.locate(blob, tried)
@@ -1190,15 +1199,24 @@ def create_app(root: Path | None = None) -> FastAPI:
         return dict(checked, **summary.facts, summary=summary.said)
 
     @app.post("/firms/{firm_ref}/maps/preview")
-    async def preview_map(firm_ref: str, file: UploadFile = File(...)) -> dict:
-        """A CSV file's or a workbook's rows as a map reads them, to write a map from: the rows a header may be
-        in and the first lines under it, then the last rows, where a statement's summary usually starts. A row
-        with no text is not listed, and every row keeps its number. Nothing is kept."""
+    async def preview_map(
+        firm_ref: str,
+        file: UploadFile = File(...),
+        password: str | None = Form(None),
+        header_page: int | None = Form(None),
+        header_line: int | None = Form(None),
+        header_below: bool = Form(False),
+    ) -> dict:
+        """A file's rows as a map reads them, to write a map from: the rows a header may be in and the first
+        lines under it, then the last rows, where a statement's summary usually starts. A row with no text is
+        not listed, and every row keeps its number. A PDF's lines come by page and line, each split where its
+        columns are; given the header's page and line (and whether it takes the line below too), the lines
+        under it come split into its columns, as a run reads them. A password-protected PDF comes with its
+        password, used here in memory. Nothing is kept: not the file, not the password."""
         firm_of(firm_ref)
         name, blob = file.filename or "the file", await file.read()
         if pdf.is_pdf(blob):
-            said = "its lines are not previewed here yet, so a PDF's map is written as JSON and tried with the check"
-            raise HTTPException(422, f"{name} is a PDF: {said}")
+            return pdf_preview(name, opened(name, blob, password), header_page, header_line, header_below)
         try:
             found = templates.grid(blob)
         except templates.Unreadable as exc:
@@ -1213,6 +1231,80 @@ def create_app(root: Path | None = None) -> FastAPI:
             "gap_after": shown[PREVIEW_HEAD - 1][0] if len(shown) < len(rows) else None,  # the row before them
             "max_preamble": statement_maps.MAX_PREAMBLE,
             "rows": [_preview_row(number, cells) for number, cells in shown],
+        }
+
+    def opened(name: str, blob: bytes, password: str | None) -> bytes:
+        """A PDF for the map screens to read: a password-protected one is unlocked here, in memory, and the
+        password is kept nowhere. Any other file comes back as it is."""
+        if not pdf.is_pdf(blob) or not pdf.is_locked(blob):
+            return blob
+        if not password:
+            said = "give its password to read it here; it is kept nowhere"
+            raise HTTPException(422, f"{name} is password-protected: {said}")
+        try:
+            return pdf.unlock(blob, password)
+        except pdf.PdfRefused as exc:
+            raise HTTPException(422, f"{name}: {exc}") from exc
+
+    def pdf_preview(name: str, blob: bytes, page_number: int | None, line_number: int | None, below_too: bool) -> dict:
+        try:
+            text = pdf.read(blob)
+        except pdf.PdfRefused as exc:
+            raise HTTPException(422, f"{name}: {exc}") from exc
+        every = [(page, line) for page in text.pages for line in page.lines]
+
+        def shown(page: int, line: pdf.Line) -> dict:
+            return dict(_preview_row(line.number, tuple(segment.text for segment in line.segments())), page=page)
+
+        titles: tuple[str, ...] = ()
+        if page_number is None or line_number is None:  # the lines as printed, to choose the header from
+            head = PDF_PREVIEW_HEAD
+            rows = []
+            for index, (page, line) in enumerate(every):
+                row = shown(page.number, line)
+                after = every[index + 1] if index + 1 < len(every) else None
+                if index < head and after is not None and after[0] is page:
+                    joined = list(pdf.header_titles(line, after[1]))
+                    if joined != row["cells"]:
+                        row["below"] = joined  # the titles if the header takes this line and the one below
+                rows.append(row)
+        else:
+            head = PREVIEW_HEAD
+            found = next(
+                ((page, index) for page in text.pages if page.number == page_number
+                 for index, line in enumerate(page.lines) if line.number == line_number),
+                None,
+            )  # fmt: skip
+            if found is None:
+                raise HTTPException(422, f"{name} has no line {line_number} on page {page_number}")
+            page, index = found
+            below = page.lines[index + 1] if below_too and index + 1 < len(page.lines) else None
+            if below_too and below is None:
+                said = "no line below joins the header"
+                raise HTTPException(422, f"line {line_number} is the last of page {page_number}: {said}")
+            titles = pdf.header_titles(page.lines[index], below)
+            table = pdf.table(text, titles, carry=True)  # every line under the header, split as a run splits it
+            at = (page_number, line_number)
+            before = [shown(p.number, line) for p, line in every if (p.number, line.number) < at]
+            header = dict(_preview_row(line_number, titles), page=page_number, header=True)
+            rows = [*before[-PDF_BEFORE_HEADER:], header]
+            rows += [
+                dict(_preview_row(row.line, tuple(value for _, value in row.cells)), page=row.page)
+                for row in table.rows
+            ]
+        kept = rows if len(rows) <= head + PREVIEW_TAIL else rows[:head] + rows[-PREVIEW_TAIL:]
+        gap = kept[head - 1] if len(kept) < len(rows) else None
+        return {
+            "form": statement_maps.PDF,
+            "sheet": "",
+            "pages": len(text.pages),
+            "titles": list(titles),  # the chosen header's, once given
+            "total_rows": len(rows),
+            "omitted": len(rows) - len(kept),
+            "gap_after": gap["row"] if gap else None,
+            "gap_after_page": gap["page"] if gap else None,
+            "max_preamble": statement_maps.MAX_PREAMBLE,
+            "rows": kept,
         }
 
     return app

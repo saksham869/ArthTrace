@@ -224,3 +224,12 @@ def test_arth_map_check_names_pages_lines_and_what_the_map_passed_over(tmp_path,
     )
     assert "  page 1 line 9   2025-04-01  credit 85000.00" in out
     assert "every balance follows from the one before" in out
+
+
+def test_the_titles_a_header_line_gives_alone_or_with_the_line_below():
+    page = pdf.read(bank_samples.EXAMPLE_PDF).pages[0]
+    line, below = (next(each for each in page.lines if each.number == number) for number in (6, 7))
+    assert pdf.header_titles(line)[3] == "Ref No./"
+    joined = ("Txn Date", "Value Date", "Description", "Ref No./ Cheque No.", "Debit", "Credit", "Balance")
+    assert pdf.header_titles(line, below) == joined
+    assert pdf.Columns.find(line, bank_samples.EXAMPLE_HEADER, below) is not None  # matched with spaces aside

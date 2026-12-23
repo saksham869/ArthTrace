@@ -26,6 +26,7 @@ export type KindSpec = {
   dateField: string; // the field whose values show how the file writes dates
   numberField: string; // and numbers
   compared: string; // what a CA compares before confirming
+  wrapping: string[]; // the fields whose values a PDF may wrap onto the lines below
 };
 
 export const KINDS: Record<string, KindSpec> = {
@@ -58,6 +59,7 @@ export const KINDS: Record<string, KindSpec> = {
     dateField: "date",
     numberField: "balance",
     compared: "with the statement as the bank printed it: their dates, amounts and balances",
+    wrapping: ["narration", "reference"],
   },
   [DIVIDEND_KIND]: {
     kind: DIVIDEND_KIND,
@@ -78,6 +80,7 @@ export const KINDS: Record<string, KindSpec> = {
     dateField: "pay_date",
     numberField: "gross",
     compared: "with the report as the broker or the firm wrote it: their dates, amounts, ISINs and countries",
+    wrapping: ["payer"],
   },
 };
 const BANK = KINDS[BANK_KIND];
@@ -92,7 +95,11 @@ export const MAX_SIDES = 6;
 export type Side = "" | "debit" | "credit";
 
 export type MapDraft = {
-  headerRow: number | null; // the file's row number of the header, as a person finds it
+  headerRow: number | null; // the file's row number of the header, as a person finds it; a PDF's line on its page
+  headerPage: number | null; // a PDF's page of the header line
+  headerBelow: boolean; // a PDF's header takes its line and the one below
+  skip: string[]; // the texts that start the lines to pass over, such as Opening Balance
+  wraps: string[]; // a PDF's fields whose values may wrap onto the lines below
   columns: Record<string, string>; // field → the header title of its column; "" or absent = none
   amounts: "two" | "one"; // debit and credit columns, or one amount column and a side column
   sides: Record<string, Side>; // each marker the side column prints → what it means
@@ -108,7 +115,24 @@ export type MapDraft = {
 
 export function emptyDraft(spec: KindSpec = BANK): MapDraft {
   const currency = spec.currencyColumn ? "" : "INR"; // a bank account is in rupees until the CA says otherwise; dividends never are
-  return { headerRow: null, columns: {}, amounts: "two", sides: {}, dates: "", numbers: "", order: "", end: "", marks: false, title: "", id: "", currency };
+  return {
+    headerRow: null,
+    headerPage: null,
+    headerBelow: false,
+    skip: [],
+    wraps: [],
+    columns: {},
+    amounts: "two",
+    sides: {},
+    dates: "",
+    numbers: "",
+    order: "",
+    end: "",
+    marks: false,
+    title: "",
+    id: "",
+    currency,
+  };
 }
 
 // A row's cells as a map compares a header: each title trimmed, empty cells at the end dropped.
@@ -123,33 +147,45 @@ export function titleKey(text: string): string {
   return text.replace(/\s+/g, "").toLowerCase();
 }
 
-// How a person finds a column: Excel's letters in a workbook (A, B, … Z, AA), a number in a CSV file.
+// Where a row is, as a person finds it: "Row 7", or "Line 14 of page 2" in a PDF.
+export function where(row: Pick<PreviewRow, "row" | "page">): string {
+  return row.page ? `Line ${row.row} of page ${row.page}` : `Row ${row.row}`;
+}
+
+// The same in a sentence: "row 7", or "page 2, line 14".
+export function place(page: number | null | undefined, row: number): string {
+  return page ? `page ${page}, line ${row}` : `row ${row}`;
+}
+
+// How a person finds a column: Excel's letters in a workbook (A, B, … Z, AA), a number in a CSV file or a PDF.
 export function columnName(index: number, form: MapPreview["form"]): string {
-  if (form === "csv") return String(index + 1);
+  if (form === "csv" || form === "pdf") return String(index + 1);
   let name = "";
   for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
   return name;
 }
 
-// Why the row at this place in the preview cannot be a map's header, or "" when it can. The engine checks
-// the same when the map is tried, and more.
-export function headerProblem(preview: MapPreview, index: number): string {
+// Why the row at this place in the preview cannot be a map's header, or "" when it can: its own cells, or the
+// titles a PDF's line gives with the line below. The engine checks the same when the map is tried, and more. A
+// PDF's header may be on any page.
+export function headerProblem(preview: MapPreview, index: number, named?: string[]): string {
   const row = preview.rows[index];
   if (!row) return "That row is not in the preview.";
-  if (index >= preview.max_preamble) {
+  const at = where(row);
+  if (preview.form !== "pdf" && index >= preview.max_preamble) {
     return `Row ${row.row} is not among the file's first ${preview.max_preamble} rows with text, where a map looks for its header.`;
   }
-  if (row.cut) return `Row ${row.row} has a cell longer than a column title can be.`;
-  const titles = titlesOf(row.cells);
-  if (titles.length > MAX_TITLES) return `Row ${row.row} has more than ${MAX_TITLES} columns; a map's header has at most ${MAX_TITLES}.`;
+  if (row.cut) return `${at} has a cell longer than a column title can be.`;
+  const titles = named ?? titlesOf(row.cells);
+  if (titles.length > MAX_TITLES) return `${at} has more than ${MAX_TITLES} columns; a map's header has at most ${MAX_TITLES}.`;
   const blank = titles.findIndex((title) => !title);
   if (blank >= 0) {
-    return `Column ${columnName(blank, preview.form)} of row ${row.row} has no title, and a map needs a title on every column up to the last.`;
+    return `Column ${columnName(blank, preview.form)} of ${at.toLowerCase()} has no title, and a map needs a title on every column up to the last.`;
   }
-  if (titles.some((title) => title.length > MAX_TITLE)) return `A title in row ${row.row} is longer than ${MAX_TITLE} characters.`;
+  if (titles.some((title) => title.length > MAX_TITLE)) return `A title in ${at.toLowerCase()} is longer than ${MAX_TITLE} characters.`;
   const keys = titles.map(titleKey);
-  const again = keys.findIndex((key, at) => keys.indexOf(key) !== at);
-  if (again >= 0) return `Row ${row.row} has two columns titled ${titles[keys.indexOf(keys[again])]}, which a map cannot tell apart.`;
+  const again = keys.findIndex((key, other) => keys.indexOf(key) !== other);
+  if (again >= 0) return `${at} has two columns titled ${titles[keys.indexOf(keys[again])]}, which a map cannot tell apart.`;
   return "";
 }
 
@@ -183,8 +219,15 @@ export function mapCurrency(draft: Pick<MapDraft, "columns">, spec: KindSpec = B
 
 // The map the CA's choices make, in the engine's format. Only fields given a column are named, and only the
 // parts the kind reads are sent: no order, marks or sides where the kind has none, and markers a CA left unset
-// are not sent.
-export function buildMap(draft: MapDraft, header: string[], version: number, format: string, spec: KindSpec = BANK): StatementMapJson {
+// are not sent. A PDF's map says so, and names the columns whose values may wrap.
+export function buildMap(
+  draft: MapDraft,
+  header: string[],
+  version: number,
+  format: string,
+  spec: KindSpec = BANK,
+  form: MapPreview["form"] = "csv",
+): StatementMapJson {
   const columns: Record<string, string> = {};
   for (const field of fieldsFor(draft, spec)) {
     const title = draft.columns[field.field] ?? "";
@@ -209,13 +252,20 @@ export function buildMap(draft: MapDraft, header: string[], version: number, for
   if (spec.amounts && draft.amounts === "one") {
     map.sides = Object.fromEntries(Object.entries(draft.sides).filter(([, side]) => side !== ""));
   }
+  const skip = draft.skip.map((text) => text.trim()).filter(Boolean);
+  if (skip.length) map.skip = skip;
+  if (form === "pdf") {
+    map.form = "pdf";
+    const wraps = spec.wrapping.filter((field) => draft.wraps.includes(field) && columns[field]).map((field) => columns[field]);
+    if (wraps.length) map.wraps = wraps;
+  }
   return map;
 }
 
 // What the form still needs before the map can be tried, in plain words; empty when nothing is missing.
-export function stillNeeded(draft: MapDraft, spec: KindSpec = BANK): string[] {
+export function stillNeeded(draft: MapDraft, spec: KindSpec = BANK, form: MapPreview["form"] = "csv"): string[] {
   const needed: string[] = [];
-  if (draft.headerRow === null) return ["the header row"];
+  if (draft.headerRow === null) return [form === "pdf" ? "the header line" : "the header row"];
   for (const field of fieldsFor(draft, spec).filter((item) => !spec.optional.includes(item))) {
     if (!draft.columns[field.field]) needed.push(`a column for ${field.label}`);
   }
@@ -242,9 +292,15 @@ export function stillNeeded(draft: MapDraft, spec: KindSpec = BANK): string[] {
   return needed;
 }
 
-// The rows under the header that a map reads as lines: a repeat of the header is passed over, and the table
-// ends at a row whose first cell starts with the end text, as the engine reads it.
-function linesUnder(preview: MapPreview, headerIndex: number, end: string): PreviewRow[] {
+// Whether a row starts with one of the texts the map passes over, spaces and capitals aside, as the engine reads it.
+export function passedOver(row: PreviewRow, skip: string[]): boolean {
+  const first = titleKey(firstText(row));
+  return skip.some((text) => titleKey(text) !== "" && first.startsWith(titleKey(text)));
+}
+
+// The rows under the header that a map reads as lines: a repeat of the header and a row starting with a skip text
+// are passed over, and the table ends at a row whose first cell starts with the end text, as the engine reads it.
+function linesUnder(preview: MapPreview, headerIndex: number, end: string, skip: string[] = []): PreviewRow[] {
   const header = preview.rows[headerIndex];
   if (!header) return [];
   const wanted = titlesOf(header.cells).map(titleKey).join("\u0000");
@@ -252,6 +308,7 @@ function linesUnder(preview: MapPreview, headerIndex: number, end: string): Prev
   const lines: PreviewRow[] = [];
   for (const row of preview.rows.slice(headerIndex + 1)) {
     if (titlesOf(row.cells).map(titleKey).join("\u0000") === wanted) continue;
+    if (passedOver(row, skip)) continue;
     const first = titleKey(row.cells.find((cell) => cell.trim()) ?? "");
     if (marker && first.startsWith(marker)) break;
     lines.push(row);
@@ -260,10 +317,10 @@ function linesUnder(preview: MapPreview, headerIndex: number, end: string): Prev
 }
 
 // The first few values in a column under the header, to show beside the field it is chosen for.
-export function samplesUnder(preview: MapPreview, headerIndex: number, column: number, end = "", count = 3): string[] {
+export function samplesUnder(preview: MapPreview, headerIndex: number, column: number, end = "", count = 3, skip: string[] = []): string[] {
   if (column < 0) return [];
   const found: string[] = [];
-  for (const row of linesUnder(preview, headerIndex, end)) {
+  for (const row of linesUnder(preview, headerIndex, end, skip)) {
     const value = (row.cells[column] ?? "").trim();
     if (value) found.push(value);
     if (found.length === count) break;
@@ -273,11 +330,11 @@ export function samplesUnder(preview: MapPreview, headerIndex: number, column: n
 
 // The markers a side column prints, each once (the engine compares them with capitals aside), and whether
 // there are more than a map can name.
-export function markersUnder(preview: MapPreview, headerIndex: number, column: number, end = ""): { markers: string[]; more: boolean } {
+export function markersUnder(preview: MapPreview, headerIndex: number, column: number, end = "", skip: string[] = []): { markers: string[]; more: boolean } {
   const markers: string[] = [];
   const seen = new Set<string>();
   if (column < 0) return { markers, more: false };
-  for (const row of linesUnder(preview, headerIndex, end)) {
+  for (const row of linesUnder(preview, headerIndex, end, skip)) {
     const value = (row.cells[column] ?? "").trim();
     if (!value || seen.has(value.toLowerCase())) continue;
     seen.add(value.toLowerCase());
@@ -287,9 +344,15 @@ export function markersUnder(preview: MapPreview, headerIndex: number, column: n
   return { markers, more: false };
 }
 
-// The text a row starts with, for "the table ends here".
+// The text a row starts with, for "the table ends here" and "pass over lines like this".
 export function firstText(row: PreviewRow): string {
   return (row.cells.find((cell) => cell.trim()) ?? "").trim();
+}
+
+// How many lines under a PDF's header have text in this column alone: a long value wrapped onto the line below.
+export function onlyIn(preview: MapPreview, headerIndex: number, column: number, end = "", skip: string[] = []): number {
+  if (column < 0) return 0;
+  return linesUnder(preview, headerIndex, end, skip).filter((row) => row.cells.every((cell, at) => (at === column) === Boolean(cell.trim()))).length;
 }
 
 // The newest recorded version of a map, withdrawn or not, and the version the next one must be.
@@ -301,11 +364,11 @@ export function nextVersion(history: StoredMap[], id: string): number {
   return (newestVersion(history, id)?.version ?? 0) + 1;
 }
 
-// The kind of map a refused upload could be taught as, or null: a CSV file or a workbook (.xlsx or .xls) in a workflow that
-// reads a kind this screen can build, refused because no reader knows its layout. The service's refusals carry
-// words only (API_GAPS.md, 5).
+// The kind of map a refused upload could be taught as, or null: a CSV file, a workbook (.xlsx or .xls) or a PDF in a
+// workflow that reads a kind this screen can build, refused because no reader knows its layout. The service's
+// refusals carry words only (API_GAPS.md, 5).
 export function teachableKind(workflow: Pick<Workflow, "maps">, filename: string, status: number, message: string): string | null {
-  if (status !== 422 || !/\.(csv|xlsx|xls)$/i.test(filename) || !/is not a file ArthTrace reads/.test(message)) return null;
+  if (status !== 422 || !/\.(csv|xlsx|xls|pdf)$/i.test(filename) || !/is not a file ArthTrace reads/.test(message)) return null;
   return workflow.maps?.find((kind) => kind in KINDS) ?? null;
 }
 
@@ -326,12 +389,16 @@ export function describeMap(map: StatementMapJson): [string, string][] {
   const fields = [...labels.keys()].filter((field) => map.columns[field]).map((field): [string, string] => [labels.get(field) ?? field, map.columns[field]]);
   const marks = Object.entries(map.balance_marks ?? {}).map(([mark, sign]) => `${mark} ${sign}`);
   const sides = Object.entries(map.sides ?? {}).map(([marker, side]) => `${marker} ${side}`);
+  const wraps = map.wraps ?? [];
   return [
+    ...(map.form === "pdf" ? [["Form", "A PDF, read line by line"] as [string, string]] : []),
     ...fields,
+    ...(wraps.length ? [["May wrap onto the next line", wraps.join(", ")] as [string, string]] : []),
     ["Dates", map.dates],
     ["Numbers", map.numbers],
     ...(map.order ? [["Order", map.order] as [string, string]] : []),
     ["Table ends at", map.end?.length ? `a row starting ${map.end.join(" or ")}` : "the file's end"],
+    ...(map.skip?.length ? [["Passed over", `lines starting ${map.skip.join(" or ")}`] as [string, string]] : []),
     ...(marks.length ? [["Balance marks", marks.join(", ")] as [string, string]] : []),
     ...(sides.length ? [["Side marks", sides.join(", ")] as [string, string]] : []),
     ...(map.currency ? [[spec.currencyColumn ? `Currency of every ${spec.noun[0]}` : "Currency", map.currency] as [string, string]] : []),
