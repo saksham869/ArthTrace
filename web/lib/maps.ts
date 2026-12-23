@@ -404,8 +404,9 @@ export function nextVersion(history: StoredMap[], id: string): number {
   return (newestVersion(history, id)?.version ?? 0) + 1;
 }
 
-// The kind of map a refused upload could be taught as, or null: a CSV file, a workbook (.xlsx or .xls) or a PDF in a
-// workflow that reads a kind this screen can build, refused because no reader knows its layout. The service's
+// The kind of map a refused upload could be taught as, or null: a CSV file, a workbook (.xlsx or .xls, which may be a
+// web page saved under that name) or a PDF in a workflow that reads a kind this screen can build, refused because no
+// reader knows its layout. The service's
 // refusals carry words only (API_GAPS.md, 5).
 export function teachableKind(workflow: Pick<Workflow, "maps">, filename: string, status: number, message: string): string | null {
   if (status !== 422 || !/\.(csv|xlsx|xls|pdf)$/i.test(filename) || !/is not a file ArthTrace reads/.test(message)) return null;

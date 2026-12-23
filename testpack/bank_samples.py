@@ -20,6 +20,9 @@ ledger (ledger_samples.py) against the bank account its money moves through.
                 lines. No adapter reads it; EXAMPLE_MAP does, a CA's map of the layout (kernel/maps.py)
     EXAMPLE_WORKBOOK  the same download as an Excel workbook: date cells and number cells, read by the same map
     EXAMPLE_XLS  the same download as an Excel 97-2003 workbook (.xls), read by the same map
+    EXAMPLE_WEB  the same download as a web page under an .xls name, as some banks send their "Excel"
+                download: the bank's name in a heading, the account in a table of its own, then the lines'
+                table, each empty cell written &nbsp;, with the summary under the lines. The same map reads it
     EXAMPLE_PDF_LOCKED  the same PDF locked with the made-up password PDF_PASSWORD
     EXAMPLE_PDF  Example Bank's statement of the same lines as a PDF of two pages: the bank's name, the
                 account and the period above a header printed over two lines and again on page 2, an
@@ -38,6 +41,7 @@ files, and Example Bank's layout copies no real bank's.
 from __future__ import annotations
 
 import csv
+import html
 import io
 import json
 import sys
@@ -312,6 +316,44 @@ def example_xls(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, openi
     return xls_writer.workbook(_example_cells(lines, opening), sheet="Statement")
 
 
+def example_web(lines: tuple[tuple[str, str, str, str, str], ...] = LINES, opening: Decimal = OPENING) -> bytes:
+    """The same download as a web page saved under an .xls name, as some banks send their "Excel" download."""
+    rows = _example_rows(lines, opening)
+    at, summary = rows.index(EXAMPLE_HEADER), rows.index(["Statement Summary"])
+    bank, account = rows[0][0], [row for row in rows[1:at] if row]
+
+    def row(cells: list[str], tag: str = "td") -> str:
+        return "<tr>" + "".join(f"<{tag}>{html.escape(text) if text else '&nbsp;'}</{tag}>" for text in cells) + "</tr>"
+
+    page = [
+        "<html>",
+        "<head>",
+        '<meta http-equiv="Content-Type" content="text/html; charset=utf-8">',
+        f"<title>{html.escape(bank)}: statement of account</title>",
+        "<style>td, th { font-family: Arial; font-size: 10pt; }</style>",
+        "</head>",
+        "<body>",
+        f"<h3>{html.escape(bank)}</h3>",
+        '<table border="0">',
+        f'<tr><td colspan="2"><b>{html.escape(account[0][0])}</b></td></tr>',
+        *(row(cells) for cells in account[1:]),
+        "</table>",
+        "<br>",
+        '<table border="1">',
+        row(EXAMPLE_HEADER, "th"),
+        *(row(cells) for cells in rows[at + 1 : summary] if cells),
+        '<tr><td colspan="7">&nbsp;</td></tr>',
+        '<tr><td colspan="6"><b>Statement Summary</b></td><td>&nbsp;</td></tr>',
+        *(f'<tr><td colspan="6">{html.escape(name)}</td><td>{html.escape(value)}</td></tr>'
+          for name, value in rows[summary + 1 :]),
+        "</table>",
+        f"<p>{html.escape(PDF_FOOTER)}</p>",
+        "</body>",
+        "</html>",
+    ]
+    return ("\r\n".join(page) + "\r\n").encode("utf-8")
+
+
 def problems() -> tuple[tuple[str, str, str, str, str], ...]:
     lines = [line for line in LINES if not (line[0] == "2025-09-24" and line[1] == BROKER_OUT)]
     at = next(index for index, line in enumerate(lines) if line[0] == "2025-08-10")
@@ -328,6 +370,7 @@ WORKBOOK_XLS = statement_xls(LINES)
 EXAMPLE = example()
 EXAMPLE_WORKBOOK = example_workbook()
 EXAMPLE_XLS = example_xls()
+EXAMPLE_WEB = example_web()
 EXAMPLE_PDF = example_pdf()
 PDF_PASSWORD = "made-up-1234"  # a test's password, never a real one
 EXAMPLE_PDF_LOCKED = example_pdf(password=PDF_PASSWORD)
@@ -356,6 +399,7 @@ MAPPED_FILES = {
     "example-bank.csv": EXAMPLE,
     "example-bank.xlsx": EXAMPLE_WORKBOOK,
     "example-bank.xls": EXAMPLE_XLS,
+    "example-bank-web.xls": EXAMPLE_WEB,
     "example-bank.map.json": (json.dumps(EXAMPLE_MAP, indent=2) + "\n").encode("utf-8"),
     "example-bank.pdf": EXAMPLE_PDF,
     "example-bank-locked.pdf": EXAMPLE_PDF_LOCKED,

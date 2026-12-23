@@ -87,6 +87,7 @@ describe("a header row as a map compares it", () => {
     expect([0, 25, 26, 701, 702].map((index) => columnName(index, "xlsx"))).toEqual(["A", "Z", "AA", "ZZ", "AAA"]);
     expect(columnName(0, "csv")).toBe("1");
     expect(columnName(27, "xls")).toBe("AB");
+    expect(columnName(2, "html")).toBe("C"); // a web page saved as .xls: lettered as Excel shows it
   });
 
   it("accepts a row of distinct titles near the top", () => {

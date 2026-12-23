@@ -242,6 +242,15 @@ def test_a_banks_own_xls_download_reads_by_the_same_map(tmp_path):
     assert without_rows(mapped) == without_rows(template) and mapped.findings == ()
 
 
+def test_a_banks_web_page_download_reads_by_the_same_map(tmp_path):
+    template = run_case(make_case(tmp_path / "template"))
+    mapped = run_case(mapped_case(tmp_path / "mapped", bank_samples.EXAMPLE_WEB, name="example-bank-web.xls"))
+    assert without_rows(mapped) == without_rows(template) and mapped.findings == ()
+    assert {document.name: document.layout for document in mapped.documents}["example-bank-web.xls"] == (
+        "map:example-bank-savings/v1"
+    )
+
+
 def test_a_banks_pdf_statement_read_by_its_map_pairs_like_the_template(tmp_path):
     template = run_case(make_case(tmp_path / "template"))
     both = (bank_samples.EXAMPLE_MAP, bank_samples.EXAMPLE_PDF_MAP)  # the same titles: only the PDF map reads a PDF

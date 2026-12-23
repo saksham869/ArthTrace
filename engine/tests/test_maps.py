@@ -202,6 +202,17 @@ def test_the_same_download_as_an_excel_workbook_reads_by_the_same_map():
     assert dict(rows[0].cells)["Txn Date"] == "2025-04-01"  # a date cell
 
 
+def test_the_same_download_as_a_web_page_reads_by_the_same_map():
+    rows, lines = read_lines(bank_samples.EXAMPLE_WEB, name="example-bank-web.xls")
+    assert values(lines) == values(template_lines())
+    assert [row.source.row for row in rows] == list(range(7, 31))  # under a heading and the account's own table
+    table = maps.locate(bank_samples.EXAMPLE_WEB, maps.parse(a_map(), "test"))
+    assert (table.form, table.header_row, len(table.rows), table.end_row) == ("html", 6, 24, 32)
+    stray = bank_samples.EXAMPLE_WEB.replace(b"2,05,000.00 Cr</td></tr>", b"2,05,000.00 Cr</td><td>x</td></tr>", 1)
+    with pytest.raises(RowError, match="row 7: has a value in column H, past the header's last column"):
+        read_lines(stray, name="example-bank-web.xls")
+
+
 def test_the_table_is_found_under_the_preamble_and_ends_at_its_marker():
     table = maps.locate(bank_samples.EXAMPLE, maps.parse(a_map(), "test"))
     assert (table.form, table.header_row, len(table.rows), table.end_row) == ("csv", 7, 24, 33)

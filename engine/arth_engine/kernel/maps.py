@@ -18,10 +18,12 @@ bank's download of a savings account:
       "confirmed_by": "CA-01", "confirmed_on": "2026-12-23"
     }
 
-A map that names no form reads a CSV file or an Excel workbook, .xlsx or .xls (kernel/templates.py).
-The file must print that header exactly, in that order, spaces and capitals aside, within its first
-MAX_PREAMBLE rows; the rows above it, such as the bank's name, the account and the period, are not
-read. Every row under the header is a line, until a row whose first cell starts with an end marker;
+A map that names no form reads a CSV file or an Excel workbook, .xlsx or .xls (kernel/templates.py),
+or a web page saved under a spreadsheet's name, as some banks send their "Excel" downloads, its rows
+numbered down the page (kernel/webpage.py). The file must print that header exactly, in that order,
+spaces and capitals aside, within its first MAX_PREAMBLE rows; the rows above it, such as the bank's
+name, the account and the period, are not read. Every row under the header is a line, until a row
+whose first cell starts with an end marker;
 a row repeating the header, as on a new page, is passed over, as is a row whose first cell starts
 with one of the map's skip texts, such as Opening Balance, and a tried map lists each row it passed
 over. A row that does not fit is refused at its row, naming the file's own column, never skipped.
@@ -78,7 +80,7 @@ _DEFINITION = ("format", "id", "version", "kind", "title", "currency", "header",
                "end", "balance_marks", "sides")  # fmt: skip
 _OPTIONAL = {"end": [], "balance_marks": {}, "sides": {}, "order": "", "currency": ""}  # absent reads, and hashes, as empty
 _ADDED = ("form", "skip", "wraps", "types", "tax_sign")  # in a definition, and its hash, only when given
-PDF = "pdf"  # the one form a map names: a map that names none reads a CSV file or an Excel workbook
+PDF = "pdf"  # the one form a map names: a map that names none reads a CSV file, a workbook or a web page
 _ENVELOPE = ("confirmed_by", "confirmed_on", "note")
 _ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,62}")
 _KIND = re.compile(r"[a-z][a-z0-9_.]{0,62}")
@@ -267,7 +269,7 @@ def title_key(text: str) -> str:
 class Table:
     """Where a map finds its table in a file: the header, then the lines under it."""
 
-    form: str  # templates.CSV, XLSX or XLS, or PDF
+    form: str  # templates.CSV, XLSX, XLS or HTML, or PDF
     header_row: int  # the header's row; in a PDF, its line on the first page that prints it
     titles: tuple[str, ...]  # the header as the file prints it; a PDF's, as the map gives it
     rows: tuple[tuple[int | None, int, tuple[str, ...]], ...]  # each line's page (a PDF's), row or line, and cells
@@ -284,7 +286,7 @@ class Table:
         for page, number, cells in self.rows:
             beyond = next((index for index in range(width, len(cells)) if cells[index].strip()), None)
             if beyond is not None:
-                place = xlsx.column_name(beyond + 1) if self.form in templates.WORKBOOKS else str(beyond + 1)
+                place = xlsx.column_name(beyond + 1) if self.form in templates.LETTERED else str(beyond + 1)
                 raise RowError(name, number, None, f"has a value in column {place}, past the header's last column")
             yield page, number, cells[:width] + ("",) * (width - len(cells))
 

@@ -326,11 +326,30 @@ def test_a_password_protected_pdf_is_read_with_its_password_and_kept_nowhere(cli
     assert not any(bank_samples.PDF_PASSWORD.encode() in blob for blob in written)
 
 
-def test_a_web_page_saved_as_a_spreadsheet_is_refused_at_preview_as_what_it_is(client):
-    page = b"<html><body><table><tr><td>Txn Date</td><td>Debit</td></tr></table></body></html>"
-    refused = preview(client, "statement.xls", page)
+def test_a_banks_web_page_download_is_refused_until_mapped_then_previewed_tried_and_run_like_its_csv(client):
+    case_id = new_case(client)
+    refused = upload(client, case_id, "example-bank-web.xls", bank_samples.EXAMPLE_WEB)
+    assert refused.status_code == 422 and "is not a file ArthTrace reads for this case yet" in refused.json()["detail"]
+    shown = preview(client, "example-bank-web.xls", bank_samples.EXAMPLE_WEB).json()
+    assert (shown["form"], shown["sheet"], shown["total_rows"]) == ("html", "", 34)  # 35 rows down the page, one empty
+    (header,) = [row for row in shown["rows"] if row["cells"] == bank_samples.EXAMPLE_HEADER]
+    assert header["row"] == 6  # under the bank's name and the account's own table
+    files = [("file", ("example-bank-web.xls", bank_samples.EXAMPLE_WEB, "application/vnd.ms-excel"))]
+    tried = client.post(f"/firms/{FIRM}/maps/check", files=files, data={"map": json.dumps(DRAFT)}).json()
+    found = (tried["fits"], tried["form"], tried["header_row"], tried["count"], tried["end_row"])
+    assert found == (True, "html", 6, 24, 32)
+    assert record(client).status_code == 200
+    assert upload(client, case_id, "ledger.pdf", ledger_samples.LEDGER).status_code == 200
+    assert upload(client, case_id, "example-bank-web.xls", bank_samples.EXAMPLE_WEB).status_code == 200
+    run = client.post(f"/cases/{case_id}/runs").json()
+    assert (run["counts"]["bank_lines"], run["counts"]["pairings"], run["counts"]["findings"]) == (24, 5, 0)
+
+
+def test_an_excel_2003_xml_file_saved_as_a_spreadsheet_is_refused_at_preview_as_what_it_is(client):
+    xml = b'<?xml version="1.0"?><Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"></Workbook>'
+    refused = preview(client, "statement.xls", xml)
     assert refused.status_code == 422
-    assert "is a web page (HTML) saved under a spreadsheet's name" in refused.json()["detail"]
+    assert "is an Excel 2003 XML file saved under a spreadsheet's name" in refused.json()["detail"]
 
 
 def test_a_report_with_the_tax_on_rows_of_its_own_is_tried_with_each_tax_paired(client):

@@ -171,3 +171,7 @@ No screen changed. GitHub now runs the engine's and the service's tests on Windo
 ## Update 36
 
 A dividend report that lists each dividend's tax on a row of its own, as some brokers' activity reports do, is taught on screen like any other: for a dividend list, the panel's amounts switch now offers "Gross and tax columns" or "Tax on rows of its own". The second names an amount and a type column; the CA gives each marker in the type column its meaning (a dividend, the tax withheld on one, or something else to pass over) and says whether a tax row prints the tax as a negative or a positive amount, beside the amount column's values. The map sends `types` and `tax_sign`, and the Maps page describes them. Each tax row pairs with the dividend of the same date, ISIN and currency; the try shows the paired dividends and the totals by currency. The Windows test job is now required.
+
+## Update 37
+
+A bank's "Excel" download that is really a web page saved under an .xls name is read now, through a map of its layout, instead of being refused. The service's preview gives it as `form` `html`, with no sheet, and the panel that teaches a layout says "Web page saved as a spreadsheet". Its rows are numbered down the page, as the engine numbers them for every citation, and its columns are lettered as Excel shows them. Nothing else on the screens changes: the file uploads, is refused while no map knows its layout, and is taught, tried and confirmed like a CSV file or a workbook.

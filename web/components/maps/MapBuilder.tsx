@@ -42,6 +42,7 @@ const NUMBER_LABELS: Record<string, string> = {
   "123,456.78": "123,456.78 (thousands)",
   "123456.78": "123456.78 (no commas)",
 };
+const FORM_LABELS: Record<string, string> = { csv: "CSV file", html: "Web page saved as a spreadsheet" }; // a workbook names its sheet
 const NOTE_LIMIT = 500;
 const MAX_SKIP = 20; // the engine's: a map passes over lines starting with at most 20 texts
 const LOCKED = /password-protected|password does not open/;
@@ -309,7 +310,7 @@ export default function MapBuilder({
             <p>
               {pdf
                 ? `PDF · ${first.pages ?? 1} ${first.pages === 1 ? "page" : "pages"} · ${rows.total_rows} lines`
-                : `${rows.form === "csv" ? "CSV file" : `${rows.form === "xls" ? "Excel 97-2003 workbook" : "Excel workbook"}, sheet ${rows.sheet}`} · ${rows.total_rows} rows with text`}
+                : `${FORM_LABELS[rows.form] ?? `${rows.form === "xls" ? "Excel 97-2003 workbook" : "Excel workbook"}, sheet ${rows.sheet}`} · ${rows.total_rows} rows with text`}
               {rows.omitted > 0 ? ` · ${rows.omitted} ${pdf ? "lines" : "rows"} after ${place(rows.gap_after_page, rows.gap_after ?? 0)} not shown` : ""}
             </p>
           </div>

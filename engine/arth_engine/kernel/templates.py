@@ -17,8 +17,12 @@ include. Rows with nothing in them are skipped in both forms.
 
 Reading a workbook directly is more exact than asking for a CSV: Excel's own CSV export writes what
 each cell shows rather than what it holds (a rounded amount, a date in the computer's own order),
-which this reader never does. A web page or an Excel 2003 XML file saved under a spreadsheet's name,
-as some banks send their "Excel" downloads, is refused as what it is, not read as a CSV file.
+which this reader never does.
+
+grid() also reads a web page saved under a spreadsheet's name, as some banks send their "Excel"
+downloads (kernel/webpage.py), for a statement map to read: its rows are numbered down the page and
+its columns lettered as in a workbook. A template is never a web page, so read() refuses one. An
+Excel 2003 XML file saved under a spreadsheet's name is refused as what it is, not read as a CSV file.
 """
 from __future__ import annotations
 
@@ -28,11 +32,20 @@ from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 
 from ..errors import RowError
-from . import xls, xlsx
+from . import webpage, xls, xlsx
 
-CSV, XLSX, XLS = "csv", "xlsx", "xls"
+CSV, XLSX, XLS, HTML = "csv", "xlsx", "xls", "html"
 WORKBOOKS = (XLSX, XLS)
+LETTERED = (XLSX, XLS, HTML)  # the forms whose columns a person finds by letter, as Excel shows them
 NEITHER = "not a UTF-8 CSV file or an Excel workbook (.xlsx or .xls)"
+PAGE = (
+    "the file is a web page (HTML) saved under a spreadsheet's name, as some banks send their Excel downloads: "
+    "a map of its layout reads it, and ArthTrace's own templates are a CSV file or an Excel workbook"
+)
+XML = (
+    "the file is an Excel 2003 XML file saved under a spreadsheet's name, as some banks send their Excel downloads, "
+    "and ArthTrace does not read it: open it in Excel and save a copy as .xlsx or as a CSV file"
+)
 
 
 class Unreadable(ValueError):
@@ -79,9 +92,9 @@ class Template:
 
 @dataclass(frozen=True)
 class Grid:
-    """Every row of a CSV file, or of a workbook's one sheet that holds cells, that has any text in it."""
+    """Every row with any text in it: of a CSV file, of a workbook's one sheet that holds cells, or of a web page."""
 
-    form: str  # CSV or XLSX
+    form: str  # CSV, XLSX, XLS or HTML
     rows: tuple[tuple[int, tuple[str, ...]], ...]  # each row's number, as a person finds it, and its cells
     sheet: str = ""  # the sheet's name, for a workbook
 
@@ -89,6 +102,8 @@ class Grid:
 def read(blob: bytes) -> Template:
     """The template's header and rows, from a CSV file or a workbook. Raises Unreadable with the reason."""
     found = grid(blob)
+    if found.form == HTML:
+        raise Unreadable(PAGE)
     first = found.rows[0] if found.rows else None
     if first is None or first[0] != 1:
         if found.form in WORKBOOKS and first is not None:
@@ -98,36 +113,15 @@ def read(blob: bytes) -> Template:
 
 
 def grid(blob: bytes) -> Grid:
-    """The rows of a CSV file or a workbook, with their numbers. Raises Unreadable with the reason."""
+    """The rows of a CSV file, a workbook or a web page, with their numbers. Raises Unreadable with the reason."""
     if xlsx.is_zip(blob) or xlsx.is_ole(blob):
-        return _workbook(blob)
-    disguised = _disguised(blob)
-    if disguised:
-        raise Unreadable(disguised)
+        return _workbook(blob, XLS if xlsx.is_ole(blob) else XLSX)  # OLE: Excel 97-2003, or a locked Office file
+    sniffed = webpage.sniff(blob)
+    if sniffed == webpage.PAGE:
+        return _workbook(blob, HTML)
+    if sniffed == webpage.SPREADSHEET_XML:
+        raise Unreadable(XML)
     return _csv(blob)
-
-
-_BOMS = ((b"\xef\xbb\xbf", "utf-8"), (b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be"))
-
-
-def _disguised(blob: bytes) -> str:
-    """Why a file is a web page or an Excel 2003 XML file under a spreadsheet's name, or "" when it is not."""
-    head, encoding = blob[:4096], "utf-8"
-    for mark, named in _BOMS:
-        if head.startswith(mark):
-            head, encoding = head[len(mark) :], named
-            break
-    text = head.decode(encoding, errors="ignore").lstrip().lower()
-    if not text.startswith("<"):
-        return ""
-    if "urn:schemas-microsoft-com:office:spreadsheet" in text:
-        kind = "an Excel 2003 XML file"
-    elif "<html" in text or "<table" in text or "<!doctype html" in text:
-        kind = "a web page (HTML)"
-    else:
-        return ""
-    return (f"the file is {kind} saved under a spreadsheet's name, as some banks send their Excel downloads, and "
-            "ArthTrace does not read it: open it in Excel and save a copy as .xlsx or as a CSV file")  # fmt: skip
 
 
 def _csv(blob: bytes) -> Grid:
@@ -143,10 +137,12 @@ def _csv(blob: bytes) -> Grid:
     return Grid(CSV, rows)
 
 
-def _workbook(blob: bytes) -> Grid:
-    form = XLS if xlsx.is_ole(blob) else XLSX  # an OLE file: Excel 97-2003, or an Office file locked with a password
+_READERS = {XLSX: xlsx.read, XLS: xls.read, HTML: webpage.read}
+
+
+def _workbook(blob: bytes, form: str) -> Grid:
     try:
-        book = xls.read(blob) if form == XLS else xlsx.read(blob)
+        book = _READERS[form](blob)
     except xlsx.XlsxRefused as exc:
         raise Unreadable(str(exc)) from exc
     filled = book.with_cells()

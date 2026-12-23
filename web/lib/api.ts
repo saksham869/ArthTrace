@@ -411,8 +411,8 @@ export type PreviewRow = {
 };
 
 export type MapPreview = {
-  form: "csv" | "xlsx" | "xls" | "pdf"; // a CSV file, an Excel workbook, an Excel 97-2003 one, or a PDF
-  sheet: string; // a workbook's sheet, "" for a CSV file
+  form: "csv" | "xlsx" | "xls" | "html" | "pdf"; // a CSV file, an Excel workbook, an Excel 97-2003 one, a web page saved under a spreadsheet's name, or a PDF
+  sheet: string; // a workbook's sheet, "" for a CSV file or a web page
   pages?: number; // a PDF's
   titles?: string[]; // a PDF's header, once named
   gap_after_page?: number | null; // a PDF's page of gap_after
@@ -444,7 +444,7 @@ export type StatementMapJson = {
   end?: string[];
   balance_marks?: Record<string, "plus" | "minus">;
   sides?: Record<string, string>;
-  form?: "pdf"; // a PDF's map; none reads a CSV file or a workbook
+  form?: "pdf"; // a PDF's map; none reads a CSV file, a workbook or a web page saved as one
   skip?: string[]; // the texts that start the lines to pass over
   wraps?: string[]; // a PDF's columns whose values may wrap onto the lines below
   types?: Record<string, string>; // a dividend report's type markers: dividend, tax or other
