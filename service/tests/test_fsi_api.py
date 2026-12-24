@@ -188,7 +188,7 @@ def test_a_pdf_statement_runs_like_the_schedule_and_its_evidence_names_page_and_
 
 
 def test_a_locked_or_scanned_pdf_is_refused_at_upload_with_the_reason(client, monkeypatch):
-    monkeypatch.setattr(scans.shutil, "which", lambda name: None)  # a computer without Tesseract, whatever this one has
+    monkeypatch.setattr(scans, "find_tesseract", lambda: None)  # a computer without Tesseract, whatever this one has
     case_id = client.post("/cases", json=CASE).json()["id"]
     for name, blob, reason in (
         ("locked.pdf", pdf_samples.LOCKED, "password-protected"),

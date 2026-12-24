@@ -3,7 +3,6 @@ the scan's pages and correct, and runs reading the scan through it (kernel/scans
 made-up statement (testpack/bank_samples.py), and its reading is the one Tesseract made, kept in the test pack."""
 import json
 import os
-import shutil
 import struct
 import sys
 from pathlib import Path
@@ -25,7 +24,7 @@ FIRM = "FIRM-DEMO"
 SHA = document_id(bank_samples.EXAMPLE_SCAN)
 SCAN = "example-bank-scan.pdf"
 PDF_MAP = {key: value for key, value in bank_samples.EXAMPLE_PDF_MAP.items() if not key.startswith("confirmed")}
-OCR = shutil.which("tesseract") is not None
+OCR = scans.find_tesseract() is not None
 REQUIRED = bool(os.environ.get("ARTH_REQUIRE_OCR"))  # CI's OCR job: the test that reads with Tesseract never skips
 
 
@@ -37,7 +36,7 @@ def client(tmp_path) -> TestClient:
 @pytest.fixture
 def no_tesseract(monkeypatch):
     """A computer without Tesseract, whatever this one has: a scan reads only through a reading the case keeps."""
-    monkeypatch.setattr(scans.shutil, "which", lambda name: None)
+    monkeypatch.setattr(scans, "find_tesseract", lambda: None)
 
 
 def new_case(client) -> str:

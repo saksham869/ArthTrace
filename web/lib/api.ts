@@ -585,6 +585,19 @@ export type ServiceInfo = { service: string; engine: string; see: string };
 // start saves one, and the folder its cases are kept in.
 export type Settings = { firm_ref: string | null; data_dir: string };
 
+// Whether scans can be read on this computer (GET /ocr): the Tesseract found and where, its languages, and when
+// there is none, why (problem) and how to install it (install, and on Windows the installer's page).
+export type OcrStatus = {
+  available: boolean;
+  tesseract: string | null;
+  engine: string | null;
+  language: string;
+  languages: string[];
+  problem: string | null;
+  install: string;
+  installer: string | null;
+};
+
 // A workflow's sample case (POST /samples/{workflow}): made and run the first time, the same case after.
 export type SampleCase = { case: CaseRecord; run_id: string; made: boolean };
 
@@ -795,6 +808,7 @@ export const api = {
     return saved;
   },
   makeSample: (workflow: string) => call<SampleCase>(`/samples/${path(workflow)}`, { method: "POST" }),
+  ocr: () => call<OcrStatus>("/ocr"),
   // The backup downloads from this address as a file, so the browser writes it straight to disk.
   backupUrl: () => `${API}/backup`,
   checkRestore: (file: File) => call<RestorePlan>("/restore/check", { method: "POST", body: backupForm(file) }),

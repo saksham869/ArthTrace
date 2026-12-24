@@ -12,7 +12,6 @@ import copy
 import importlib.util
 import json
 import os
-import shutil
 from collections import Counter
 from pathlib import Path
 
@@ -31,7 +30,7 @@ from arth_engine.runner import run
 import bank_samples  # testpack is on the path (conftest.py)
 import ledger_samples
 
-OCR = shutil.which("tesseract") is not None and importlib.util.find_spec("pypdfium2") is not None
+OCR = scans.find_tesseract() is not None and importlib.util.find_spec("pypdfium2") is not None
 REQUIRED = bool(os.environ.get("ARTH_REQUIRE_OCR"))  # CI's formula-check job: the OCR tests run, never skip
 
 
@@ -298,3 +297,47 @@ def test_a_scans_page_is_drawn_as_a_grey_picture_to_check_the_reading_against():
         scans.picture(bank_samples.EXAMPLE_SCAN, 3)
     with pytest.raises(scans.ScanRefused, match="too large to draw"):
         scans.picture(bank_samples.EXAMPLE_SCAN, 1, dpi=5000)
+
+
+def test_tesseract_is_found_where_it_is_named_on_the_path_or_where_its_windows_installer_puts_it(tmp_path):
+    named = tmp_path / "tools" / "tesseract"
+    named.parent.mkdir()
+    named.write_text("")
+    on_path = lambda name: "/usr/bin/tesseract"  # noqa: E731
+    nowhere = lambda name: None  # noqa: E731
+    assert scans.find_tesseract({"ARTH_TESSERACT": str(named)}, windows=False, which=on_path) == str(named)
+    assert scans.find_tesseract({"ARTH_TESSERACT": str(tmp_path / "gone")}, windows=False, which=on_path) is None
+    assert scans.find_tesseract({}, windows=False, which=on_path) == "/usr/bin/tesseract"
+    every = tmp_path / "Program Files" / "Tesseract-OCR" / "tesseract.exe"  # installed for every user
+    one = tmp_path / "Local" / "Programs" / "Tesseract-OCR" / "tesseract.exe"  # or for one
+    places = {"ProgramFiles": str(tmp_path / "Program Files"), "LOCALAPPDATA": str(tmp_path / "Local")}
+    assert scans.find_tesseract(places, windows=True, which=nowhere) is None
+    one.parent.mkdir(parents=True)
+    one.write_text("")
+    assert scans.find_tesseract(places, windows=True, which=nowhere) == str(one)
+    every.parent.mkdir(parents=True)
+    every.write_text("")
+    assert scans.find_tesseract(places, windows=True, which=nowhere) == str(every)
+    assert scans.find_tesseract(places, windows=False, which=nowhere) is None  # elsewhere, the PATH alone
+    assert scans.find_tesseract(places, windows=True, which=on_path) == "/usr/bin/tesseract"  # the PATH first
+
+
+def test_how_to_install_tesseract_names_the_windows_installer_on_windows():
+    assert scans.WINDOWS_INSTALLER in scans.how_to_install(windows=True)
+    assert "tesseract" in scans.how_to_install(windows=False)
+
+
+def test_with_no_tesseract_the_ocr_status_says_why_and_how_to_install_it(monkeypatch):
+    monkeypatch.setattr(scans, "find_tesseract", lambda: None)
+    status = scans.ocr_status()
+    assert status["available"] is False and status["tesseract"] is None and status["engine"] is None
+    assert "not installed" in status["problem"] and status["install"] == scans.how_to_install()
+    monkeypatch.setenv("ARTH_TESSERACT", "/nowhere/tesseract")
+    assert scans.ocr_status()["problem"] == "ARTH_TESSERACT names /nowhere/tesseract, and there is no program there"
+
+
+@pytest.mark.skipif(not OCR and not REQUIRED, reason="Tesseract or pypdfium2 is not installed")
+def test_the_ocr_status_names_the_tesseract_that_reads_scans_and_its_languages():
+    status = scans.ocr_status()
+    assert status["available"] is True and status["problem"] is None
+    assert status["engine"].startswith("tesseract ") and "eng" in status["languages"] and status["tesseract"]

@@ -106,3 +106,17 @@ def test_the_shipped_sample_is_the_test_pack_seeded_case(tmp_path):
     assert sorted(shipped) == [make_pack.EQ_FILE, make_pack.FO_FILE]
     for name, blob in shipped.items():
         assert blob == (seeded / name).read_bytes(), f"{name} differs: copy testpack/out/seeded/{name} again"
+
+
+def test_the_service_says_whether_scans_can_be_read_here_and_how_to_install_tesseract(client, monkeypatch):
+    from arth_engine.kernel import scans
+
+    monkeypatch.setattr(scans, "find_tesseract", lambda: None)
+    status = client.get("/ocr").json()
+    assert status["available"] is False and status["tesseract"] is None
+    assert "not installed" in status["problem"] and status["install"] == scans.how_to_install()
+    monkeypatch.undo()
+    status = client.get("/ocr").json()
+    keys = {"available", "tesseract", "engine", "language", "languages", "problem", "install", "installer"}
+    assert set(status) >= keys
+    assert status["available"] is (status["problem"] is None)

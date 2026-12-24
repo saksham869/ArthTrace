@@ -4,6 +4,8 @@
     GET  /settings                   what this copy keeps for the firm that uses it: the firm's own reference,
                                      given once at first start, and the data folder its cases are kept in
     PUT  /settings                   save the firm's reference; new cases start with it
+    GET  /ocr                        whether scans can be read on this computer: the Tesseract found and where,
+                                     its languages, and when there is none, why and how to install it
     POST /samples/{workflow}         the workflow's sample case of made-up files, made and run under the firm
                                      reference SAMPLE; asked again, it answers with the same case
     GET  /backup                     a backup of the data folder: one zip of every case, run, sign-off, map and
@@ -948,6 +950,11 @@ def create_app(root: Path | None = None) -> FastAPI:
             raise HTTPException(422, problem)
         store.save_settings({**store.settings(), "firm_ref": firm_ref})
         return settings_view()
+
+    @app.get("/ocr")
+    def ocr() -> dict:
+        """Whether a scan uploaded here can be read, asked of Tesseract each time, so an install shows at once."""
+        return dict(scans.ocr_status(), installer=scans.WINDOWS_INSTALLER if os.name == "nt" else None)
 
     @app.post("/samples/{workflow}")
     def make_sample(workflow: str) -> dict:

@@ -32,12 +32,14 @@ with confidence under LOW, and each correction's line and CA: never a word's tex
 """
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import zlib
 from collections.abc import Iterable, Sequence
@@ -325,6 +327,76 @@ def check(used: Sequence[ScanReading], records: Iterable[Any]) -> list[Finding]:
     return findings
 
 
+TESSERACT = "ARTH_TESSERACT"  # names Tesseract's program when it is neither on the PATH nor where its installer puts it
+WINDOWS_INSTALLER = "https://github.com/UB-Mannheim/tesseract/wiki"  # the build Tesseract's own pages list for Windows
+# Where Tesseract's Windows installer puts it, for every user or for one, so a firm need not change the PATH
+_WINDOWS_PLACES = (("ProgramFiles", ("Tesseract-OCR",)), ("ProgramFiles(x86)", ("Tesseract-OCR",)),
+                   ("LOCALAPPDATA", ("Programs", "Tesseract-OCR")))  # fmt: skip
+
+
+def find_tesseract(environ=None, windows: bool | None = None, which=None) -> str | None:
+    """Tesseract's program: the one ARTH_TESSERACT names, else the one on the PATH, else, on Windows, the one where
+    its installer puts it. None when there is none."""
+    environ = os.environ if environ is None else environ
+    which = shutil.which if which is None else which
+    named = environ.get(TESSERACT, "").strip()
+    if named:
+        return named if Path(named).is_file() else None
+    found = which("tesseract")
+    if found:
+        return found
+    if os.name == "nt" if windows is None else windows:
+        for variable, folders in _WINDOWS_PLACES:
+            base = environ.get(variable, "").strip()
+            if base and Path(base, *folders, "tesseract.exe").is_file():
+                return str(Path(base, *folders, "tesseract.exe"))
+    return None
+
+
+def _missing() -> str:
+    """Why no Tesseract was found: the place ARTH_TESSERACT names holds none, or it is not installed."""
+    named = os.environ.get(TESSERACT, "").strip()
+    if named:
+        return f"{TESSERACT} names {named}, and there is no program there"
+    return "Tesseract is not installed, and ArthTrace reads scans with it"
+
+
+def how_to_install(windows: bool | None = None) -> str:
+    """How to install Tesseract with English on this computer's system, in a few words."""
+    if os.name == "nt" if windows is None else windows:
+        return (f"install it with the Windows installer from {WINDOWS_INSTALLER}, keeping English; ArthTrace finds "
+                "it there")  # fmt: skip
+    if sys.platform == "darwin":
+        return "brew install tesseract"
+    return "apt install tesseract-ocr tesseract-ocr-eng, or your system's packages of them"
+
+
+def ocr_status(language: str = LANGUAGE) -> dict[str, Any]:
+    """Whether scans can be read on this computer: by which Tesseract, found where, with which languages, and when
+    they cannot, why and how to make it so. Runs Tesseract twice, briefly."""
+    tesseract = find_tesseract()
+    status: dict[str, Any] = {"available": False, "tesseract": tesseract, "engine": None, "language": language,
+                              "languages": [], "problem": None, "install": how_to_install()}  # fmt: skip
+    if tesseract is None:
+        status["problem"] = _missing()
+        return status
+    try:
+        status["engine"] = _run([tesseract, "--version"]).splitlines()[0].strip()
+        listed = _run([tesseract, "--list-langs"]).splitlines()[1:]  # under its first line, which names the folder
+        status["languages"] = sorted(line.strip() for line in listed if line.strip())
+    except ScanRefused as exc:
+        status["problem"] = f"Tesseract was found at {tesseract} but did not answer: {exc}"
+        return status
+    if language not in status["languages"]:
+        status["problem"] = f"Tesseract has no data for the language {language}"
+    elif importlib.util.find_spec("pypdfium2") is None:
+        status["problem"] = ("pypdfium2, which draws a scan's pages for Tesseract, is not installed: "
+                             "uv sync --extra ocr")  # fmt: skip
+    else:
+        status["available"] = True
+    return status
+
+
 def read(blob: bytes, *, dpi: int = DPI, language: str = LANGUAGE) -> dict[str, Any]:
     """A scanned PDF's reading, by OCR, ready to keep as JSON: each page rendered at dpi and read by
     Tesseract. Needs pypdfium2 (uv sync --extra ocr) and Tesseract with the language's data. Raises
@@ -341,12 +413,9 @@ def read(blob: bytes, *, dpi: int = DPI, language: str = LANGUAGE) -> dict[str, 
         raise ScanRefused(str(exc)) from exc
     else:
         raise ScanRefused("the PDF has text of its own, which ArthTrace reads as it is: it needs no reading")
-    tesseract = shutil.which("tesseract")
+    tesseract = find_tesseract()
     if tesseract is None:
-        raise ScanRefused(
-            "Tesseract is not installed, and ArthTrace reads scans with it: brew install tesseract on a Mac, "
-            "apt install tesseract-ocr on Linux, or the Windows installer the Tesseract project lists"
-        )
+        raise ScanRefused(f"{_missing()}: {how_to_install()}")
     try:
         import pypdfium2
         import pypdfium2.version
@@ -355,7 +424,7 @@ def read(blob: bytes, *, dpi: int = DPI, language: str = LANGUAGE) -> dict[str, 
         raise ScanRefused(said) from None
     version = _run([tesseract, "--version"]).splitlines()[0].strip()
     if language not in _run([tesseract, "--list-langs"]).split():
-        raise ScanRefused(f"Tesseract has no data for the language {language}: install it (tesseract-ocr-{language})")
+        raise ScanRefused(f"Tesseract has no data for the language {language}: {how_to_install()}")
     try:
         document = pypdfium2.PdfDocument(blob)
     except pypdfium2.PdfiumError as exc:

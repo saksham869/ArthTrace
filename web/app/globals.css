@@ -455,3 +455,9 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .file-input::file-selector-button:hover { background: var(--surface-2); }
 .restore-plan ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .restore-plan li + li { margin-top: 2px; }
+
+/* Reading scans: whether Tesseract reads scanned PDFs here (components/settings/OcrPanel.tsx) */
+.ocr-ready { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.ocr-ready svg { flex: none; margin-top: 2px; color: var(--good); }
+.ocr-ready p { margin: 0 0 4px; }
+.ocr-how { margin: 0; max-width: 72ch; color: var(--text-2); font-size: 13px; }

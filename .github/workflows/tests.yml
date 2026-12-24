@@ -158,6 +158,7 @@ jobs:
           test -f components/settings/SettingsPage.tsx
           test -f components/settings/Welcome.tsx
           test -f components/settings/BackupPanel.tsx
+          test -f components/settings/OcrPanel.tsx
       - name: Install
         working-directory: web
         run: npm ci
@@ -203,3 +204,47 @@ jobs:
           name: ArthTrace-windows
           path: dist/ArthTrace-windows.zip
           retention-days: 30
+
+  windows-ocr:
+    # Scans on Windows: Tesseract installed as a firm installs it, with its Windows installer and not on the PATH,
+    # found by the engine where the installer puts it, then reading the test pack's scan with the same English
+    # data as the Linux ocr job. The installer and the data are pinned by SHA-256: a new version is a change here.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Tesseract with its Windows installer, and the English data the Linux job reads with
+        shell: pwsh
+        run: |
+          $ProgressPreference = "SilentlyContinue"
+          $installer = Join-Path $env:RUNNER_TEMP "tesseract-ocr-w64-setup-5.5.3.20260724.exe"
+          Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tesseract/releases/download/5.5.3/tesseract-ocr-w64-setup-5.5.3.20260724.exe" -OutFile $installer
+          $sha = (Get-FileHash $installer -Algorithm SHA256).Hash
+          if ($sha -ne "BEE9E3434BD94FD65387D9BE28CD467A41F61B1275383B55B0F59A1331270AE4") { throw "the installer is not the one pinned here: $sha" }
+          Start-Process -FilePath $installer -ArgumentList "/S" -Wait
+          $folder = Join-Path $env:ProgramFiles "Tesseract-OCR"
+          New-Item -ItemType Directory -Force -Path (Join-Path $folder "tessdata") | Out-Null
+          $data = Join-Path $folder "tessdata\eng.traineddata"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/4.1.0/eng.traineddata" -OutFile $data
+          $sha = (Get-FileHash $data -Algorithm SHA256).Hash
+          if ($sha -ne "7D4322BD2A7749724879683FC3912CB542F19906C83BCC1A52132556427170B2") { throw "eng.traineddata is not the one pinned here: $sha" }
+          & (Join-Path $folder "tesseract.exe") --version
+      - name: Install the versions in uv.lock, with the ocr extra
+        working-directory: engine
+        run: pip install uv && uv sync --locked --extra ocr
+      - name: The engine finds Tesseract off the PATH and reads the test pack's scan
+        working-directory: engine
+        env:
+          ARTH_REQUIRE_OCR: "1"
+        run: |
+          uv run --locked --extra ocr python -c "import shutil; assert shutil.which('tesseract') is None, 'Tesseract is on the PATH, so finding it is not tested'"
+          uv run --locked --extra ocr python -c "import json; from arth_engine.kernel import scans; print(json.dumps(scans.ocr_status(), indent=1))"
+          uv run --locked --extra ocr pytest -q -rs tests/test_scans.py
+      - name: A scan uploaded to a case is read there, and every scan test of the service
+        working-directory: service
+        env:
+          ARTH_REQUIRE_OCR: "1"
+        run: uv sync --locked && uv run --locked pytest -q -rs tests/test_scans_api.py
