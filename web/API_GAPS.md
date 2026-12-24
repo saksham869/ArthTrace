@@ -4,7 +4,7 @@ What the screens need that the service does not offer yet, and how the web app c
 
 | # | Gap | Effect on the screens | What the web app does now | What would close it |
 |---|---|---|---|---|
-| 1 | No endpoint lists cases | Recent cases cannot come from the service | Keeps a list in this browser (`arthtrace.recent-cases.v1`): case id, firm reference, client reference, tax year, workflow, last run id. Labelled "On this computer" | `GET /cases` (filtered by firm), returning the same fields |
+| 1 | Closed in update 45: `GET /cases` lists every case in the data folder (`?firm=` keeps one firm's) | None now | The Cases page lists every case from the service. The list kept in this browser (`arthtrace.recent-cases.v1`) only gives the Rules and Maps pages a firm when no firm reference is saved | Nothing |
 | 2 | `Content-Disposition` is not exposed to other origins (CORS has no `expose_headers`) | The browser cannot read the evidence pack's filename | Names the download `arthtrace-evidence-{run_id}.zip`, the service's own rule | `expose_headers=["Content-Disposition"]` in the CORS middleware |
 | 3 | A run's figures carry the rule id only | The figures table cannot show a rule's version or legal basis | Shows the id; the evidence drawer shows the version, basis and confirmation from the evidence endpoint. Since update 26 the run lists each rule it applied, with its version and sign-off, under `rules` | Rule version and basis on each figure in `GET /runs/{id}` |
 | 4 | Uploads are all or nothing per request | One refused file would refuse the others | Sends one file per request, so each file has its own progress and outcome | Per-file results in one response, with the accepted files kept |

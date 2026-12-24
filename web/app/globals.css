@@ -426,3 +426,20 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .data-folder { display: flex; gap: 10px; align-items: flex-start; margin: 0; color: var(--text-2); font-size: 13px; }
 .data-folder svg { flex: none; margin-top: 2px; color: var(--text-3); }
 .data-folder code, .data-path { color: var(--text); overflow-wrap: anywhere; }
+
+/* Cases: every case in the data folder, filtered in place (components/cases/CaseList.tsx) */
+.case-filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.case-filters .field { gap: 4px; }
+.case-filters .field > label { font-size: 12px; font-weight: 500; color: var(--text-2); }
+.case-filters select, .case-filters input[type="search"] { min-height: 32px; padding: 5px 8px; font-size: 13px; }
+.case-filters select { width: auto; min-width: 110px; }
+.case-search { flex: 1 1 200px; max-width: 280px; }
+.case-clear { align-self: flex-end; margin-bottom: 3px; }
+.case-count { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 10px 16px; border-bottom: 1px solid var(--border); color: var(--text-2); font-size: 13px; }
+.case-table { min-width: 680px; } /* on a narrow screen the table scrolls sideways, each value whole */
+.case-table .nowrap { white-space: nowrap; }
+.case-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; font-weight: 500; }
+.case-id { display: block; margin-top: 2px; }
+.case-step { display: inline-flex; border-radius: 4px; text-decoration: none; }
+.case-step:hover .badge { filter: brightness(0.97); text-decoration: underline; }
+.case-count .link-button { text-decoration: underline; text-underline-offset: 2px; }

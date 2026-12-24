@@ -85,10 +85,10 @@ Status is never shown by colour alone: every badge carries its words.
 | `lib/navigation.ts` | Where to go after a decision, new inputs or a change in sign-offs, and the banner on the new run |
 | `lib/rules.ts` | Rule versions and sign-offs: keys, dates, the CA reference check, rules by workflow, and what changed at the firm since a run |
 | `lib/holders.ts` | The holder check in words, and where each file prints its holder |
-| `lib/storage.ts` | Recent cases and the theme in this browser |
+| `lib/storage.ts` | Cases opened in this browser (the Rules and Maps pages' fallback firm) and the theme |
 | `lib/uploads.ts`, `lib/download.ts` | Reading an upload refusal; saving the evidence pack |
 | `components/shell` | Sidebar, top bar, toasts |
-| `components/cases` | The new case stepper, consent, uploads, references, CA inputs, review, the case page, recent cases, workflows |
+| `components/cases` | The new case stepper, consent, uploads, references, CA inputs, review, the case page, the list of every case, workflows |
 | `components/run` | The run workspace, header, figures, workflow counts, credit, evidence pack |
 | `components/evidence` | The evidence drawer and one view per evidence shape |
 | `components/exceptions` | The exceptions table and the decision drawer |
@@ -103,7 +103,7 @@ Status is never shown by colour alone: every badge carries its words.
 
 ## Known limitations
 
-- Recent cases live in one browser on one computer, until the service can list cases (`API_GAPS.md`).
+- The Cases page reads every case at once and filters in the browser: quick for a firm's cases on one computer, but a service holding many thousands of cases would want the service to filter and page them.
 - The download name is the service's naming rebuilt in the browser, because the service does not expose its `Content-Disposition` header to other origins.
 - A locked PDF is recognised by the words of the service's refusal; a machine-readable reason would be sturdier.
 - Uploading one file per request means N requests for N files.
@@ -205,3 +205,9 @@ Versions. Pushing a tag such as `v0.1` on a commit of `main` makes a version for
 The first start. On a copy with no firm reference yet, the new case page asks for it once: a short code, such as FIRM-001, checked as the service checks it (2 to 40 letters, digits, dots, dashes or underscores; never a name, which has a space; never a PAN or SAMPLE), with the reason in plain words when it is refused, the field focused and the reason read with it. Beside it, the one new element of the design: a filing label, in the shape of a case folder's tab, showing how each case will be filed, firm reference / client reference / tax year, the firm's part filled as it is typed. Save and start a case keeps the reference in the data folder (`settings.json`, through `PUT /settings`), where it stays after a restart, and opens the new case page with focus on it; the case form starts with that reference, and the Rules and Maps pages show that firm when the address names none. Open the sample case asks the service to make and run the sample case (`POST /samples/itr3_fno`): the test pack's seeded tradebooks, shipped inside the service, filed under the firm reference SAMPLE so a sign-off tried on it never reaches the firm's cases, then opens its run. A link that continues a case (`?case=`) skips the first start. The new Settings page, at the foot of the sidebar, changes the firm's reference, saying first that sign-offs and maps stay with the old one, and shows the data folder.
 
 Checked through the one program on an empty data folder in a browser: errors and their focus, the sample's run, saving, the case form, Settings, keyboard order and focus ring, 720 and 390 pixel windows with no sideways scroll (720 is 1440 at 200% zoom), and the dark theme. The audit's one failure was older than this update: a form field's border, all that shows where the field is, was 1.49:1 against its surface. Fields and the segmented control now take `--border-control`, 3.35:1 in the light theme and 3.54:1 in the dark (WCAG 1.4.11). The text this update adds is 5.71:1 or more in both themes. The Windows zip's start check now also saves a firm reference and runs the sample case, so a zip whose engine cannot run in its own Python, or that lacks the sample's files, fails CI.
+
+## Update 45
+
+The Cases page lists every case in the data folder, from the service's new `GET /cases`, instead of the cases opened in one browser: a CA who clears the browser's history, or uses another browser, still finds every case. Each row gives the client reference and case id, the workflow, tax year, firm, when the case last changed, and its next step in the order a case is made: Needs consent, Needs source files, Not run yet, N exceptions to decide, or Every exception decided (No exceptions when the run raised none), the last two opening the latest run. Open exceptions are those with no decision in the latest run, as that run's exception list counts them. Search takes part of a client reference or the start of a case id; Firm, Workflow, Tax year, Next step and Files narrow the list, each shown only when the cases differ in it, and the filters stay in the address, so Back from a case returns to the same list. A line above the table says how many cases are shown, read out as it changes, with one click to every case that has exceptions to decide. With no cases, the page offers Start a case and Open the sample case. The sidebar's Recent cases is now Cases. Cases now keep when they were made and last changed; one made before shows when its file last changed.
+
+Checked through the one program in a browser on eight made-up cases in every state, two firms beside the sample's, two years, two workflows and one case marked real (with no files): each filter and the search, Back from a case, the count's button, an empty data folder with the sample case opened from it, keyboard order, the dark theme, and 720 and 390 pixel windows, where the page never scrolls sideways and the table scrolls inside its own box with every value whole.

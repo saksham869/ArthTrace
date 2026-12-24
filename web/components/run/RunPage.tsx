@@ -15,7 +15,7 @@ export default function RunPage() {
         title="No run named here"
         action={
           <Link href="/cases/" className="btn">
-            Recent cases
+            Cases
           </Link>
         }
       >

@@ -175,7 +175,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
         title="No such run"
         action={
           <Link href="/cases" className="btn">
-            Recent cases
+            Cases
           </Link>
         }
       >

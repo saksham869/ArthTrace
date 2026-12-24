@@ -38,7 +38,7 @@ export default function CaseView({ caseId }: { caseId: string }) {
 
   if (failure) {
     return failure.status === 404 ? (
-      <EmptyState title="No such case" action={<Link href="/cases" className="btn">Recent cases</Link>}>
+      <EmptyState title="No such case" action={<Link href="/cases" className="btn">Cases</Link>}>
         {failure.message}
       </EmptyState>
     ) : (

@@ -107,7 +107,7 @@ export default function CaseFlow() {
     [],
   );
 
-  // Continuing a case from Recent cases or its case page: ?case=<id>, an id and nothing else.
+  // Continuing a case from the Cases page or its case page: ?case=<id>, an id and nothing else.
   useEffect(() => {
     if (!resume || !workflows || kase) return;
     if (!/^[0-9a-f]{16}$/.test(resume)) {

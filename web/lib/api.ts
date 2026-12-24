@@ -397,6 +397,27 @@ export type CaseRecord = {
   runs?: string[]; // the case's run ids, first made first
   latest_run?: string | null; // the run the case's inputs gave last: an earlier run again when inputs return to it
   readings?: Record<string, ReadingBrief>; // the readings the case keeps of scans, by the scan's SHA-256
+  created_at?: string | null; // null for a case made before its times were kept
+  updated_at?: string; // when the case last changed, such as by its latest run
+};
+
+// A case as the Cases page lists it (GET /cases): what it holds, and its latest run's exceptions, of which those
+// with no decision in that run are open. exceptions and open_exceptions are null when it has no run.
+export type CaseBrief = {
+  id: string;
+  firm_ref: string;
+  case_ref: string;
+  tax_year: string;
+  workflow: string;
+  origin: "real" | "synthetic";
+  created_at: string | null;
+  updated_at: string;
+  consent: boolean;
+  documents: number;
+  runs: number;
+  latest_run: string | null;
+  exceptions: number | null;
+  open_exceptions: number | null;
 };
 
 // A scan, a PDF of pictures with no text, is read once by OCR and its reading kept with the case: what each
@@ -741,6 +762,8 @@ export const api = {
     return saved;
   },
   makeSample: (workflow: string) => call<SampleCase>(`/samples/${path(workflow)}`, { method: "POST" }),
+  // Every case in the data folder, the one changed last first.
+  listCases: async (signal?: AbortSignal): Promise<CaseBrief[]> => (await call<{ cases: CaseBrief[] }>("/cases", { signal })).cases,
   createCase: (body: NewCaseBody) => call<CaseRecord>("/cases", json("POST", body)),
   getCase: (caseId: string, signal?: AbortSignal) => call<CaseRecord>(`/cases/${path(caseId)}`, { signal }),
   recordConsent: (caseId: string, consent: ConsentRecord) =>

@@ -6,6 +6,8 @@
     PUT  /settings                   save the firm's reference; new cases start with it
     POST /samples/{workflow}         the workflow's sample case of made-up files, made and run under the firm
                                      reference SAMPLE; asked again, it answers with the same case
+    GET  /cases                      every case in the data folder, last changed first, with its files, runs and
+                                     the exceptions of its latest run still open; ?firm= keeps one firm's
     POST /cases                      create a case for a client reference, year and workflow
     POST /cases/{id}/consent         record consent; runs are refused without it
     POST /cases/{id}/documents       upload files; a file the case's workflow cannot read is refused here.
@@ -962,6 +964,43 @@ def create_app(root: Path | None = None) -> FastAPI:
             return {"case": case_view(case), "run_id": case["latest_run"], "made": made}
         except (ArthError, NotFound, Conflict) as exc:
             raise fail(exc) from exc
+
+    def case_brief(case: dict) -> dict:
+        """A case as a list shows it: its references, what it holds, and its latest run's exceptions, of which
+        those with no decision in that run are open, as the run's own exception list says."""
+        latest, exceptions, still_open = case["latest_run"], None, None
+        if latest:
+            try:
+                manifest = store.read_output(latest, "manifest.json")["manifest"]
+                decided = {item["exception_id"] for item in manifest["decisions"]}
+                findings = store.read_output(latest, "findings.json")
+                exceptions, still_open = len(findings), sum(1 for finding in findings if finding["id"] not in decided)
+            except (NotFound, OSError, KeyError, ValueError):  # a run folder that is missing or unreadable
+                latest = None
+        consent = case["consent"]
+        return {
+            "id": case["id"],
+            "firm_ref": case["firm_ref"],
+            "case_ref": case["case_ref"],
+            "tax_year": case["tax_year"],
+            "workflow": case["workflow"],
+            "origin": case["origin"],
+            "created_at": case["created_at"],
+            "updated_at": case["updated_at"],
+            "consent": bool(consent) and not consent.get("withdrawn_at"),
+            "documents": len(case["documents"]),
+            "runs": len(case["runs"]),
+            "latest_run": latest,
+            "exceptions": exceptions,
+            "open_exceptions": still_open,
+        }
+
+    @app.get("/cases")
+    def list_cases(firm: str | None = None) -> dict:
+        """Every case in the data folder, the one changed last first, or only the cases of one firm."""
+        kept = [case_brief(case) for case in store.all_cases() if firm is None or case["firm_ref"] == firm.strip()]
+        kept.sort(key=lambda brief: (brief["updated_at"], brief["id"]), reverse=True)
+        return {"cases": kept}
 
     @app.post("/cases")
     def create_case(body: NewCase) -> dict:

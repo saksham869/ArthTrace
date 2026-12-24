@@ -1,29 +1,25 @@
 "use client";
 
 import { FolderLock, Loader2 } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
-import { api, FNO, problemText, type Settings } from "@/lib/api";
-import { runPath } from "@/lib/navigation";
+import { api, problemText, type Settings } from "@/lib/api";
 import { firmRefProblem, SAMPLE_FIRM } from "@/lib/settings";
-import { rememberCase } from "@/lib/storage";
 import { usePageContext, useShell } from "../shell/AppShell";
 import { Notice, PageHeader } from "../common/ui";
 import FilingLabel from "./FilingLabel";
 import FirmRefField from "./FirmRefField";
+import { useSampleCase } from "./useSampleCase";
 
 // First start: the firm's reference, given once and kept in the data folder, or the sample case to look at
 // first. Shown on the new case page until a reference is saved.
 export default function Welcome({ settings, onSaved }: { settings: Settings; onSaved: (saved: Settings) => void }) {
-  const router = useRouter();
   const { toast } = useShell();
+  const sample = useSampleCase();
   const field = useRef<HTMLInputElement>(null);
   const [firmRef, setFirmRef] = useState("");
   const [tried, setTried] = useState(false); // the reason shows once a save is tried, then as they type
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
-  const [opening, setOpening] = useState(false);
-  const [sampleError, setSampleError] = useState("");
   usePageContext("Set up", null);
 
   async function save(event: FormEvent) {
@@ -43,21 +39,6 @@ export default function Welcome({ settings, onSaved }: { settings: Settings; onS
     } catch (problem) {
       setSaveError(problemText(problem, "The service did not answer."));
       setSaving(false);
-    }
-  }
-
-  async function openSample() {
-    if (opening) return;
-    setOpening(true);
-    setSampleError("");
-    try {
-      const sample = await api.makeSample(FNO);
-      const { id, firm_ref, case_ref, tax_year, workflow } = sample.case;
-      rememberCase({ case_id: id, firm_ref, case_ref, tax_year, workflow, last_run_id: sample.run_id });
-      router.push(runPath(sample.run_id));
-    } catch (problem) {
-      setSampleError(problemText(problem, "The service did not answer."));
-      setOpening(false);
     }
   }
 
@@ -88,11 +69,11 @@ export default function Welcome({ settings, onSaved }: { settings: Settings; onS
             engine raised and the line in a file behind each figure. It is filed under {SAMPLE_FIRM}, apart from your
             firm&apos;s cases.
           </p>
-          {sampleError ? <Notice tone="bad">The sample case did not open. {sampleError}</Notice> : null}
+          {sample.error ? <Notice tone="bad">The sample case did not open. {sample.error}</Notice> : null}
           <div className="row">
-            <button type="button" className="btn" onClick={openSample} disabled={opening}>
-              {opening ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
-              {opening ? "Opening the sample case…" : "Open the sample case"}
+            <button type="button" className="btn" onClick={sample.open} disabled={sample.opening}>
+              {sample.opening ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
+              {sample.opening ? "Opening the sample case…" : "Open the sample case"}
             </button>
           </div>
         </section>

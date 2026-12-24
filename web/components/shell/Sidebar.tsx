@@ -1,6 +1,6 @@
 "use client";
 
-import { FilePlus2, History, PanelLeftClose, PanelLeftOpen, Settings as SettingsIcon, ShieldCheck, TableProperties, Workflow as WorkflowIcon } from "lucide-react";
+import { FilePlus2, FolderOpen, PanelLeftClose, PanelLeftOpen, Settings as SettingsIcon, ShieldCheck, TableProperties, Workflow as WorkflowIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -33,9 +33,9 @@ export default function Sidebar({ collapsed, onToggle }: { collapsed: boolean; o
           <FilePlus2 size={16} aria-hidden="true" />
           <span className="nav-text">New case</span>
         </Link>
-        <Link href="/cases" aria-current={current("/cases") ? "page" : undefined} title="Recent cases">
-          <History size={16} aria-hidden="true" />
-          <span className="nav-text">Recent cases</span>
+        <Link href="/cases" aria-current={current("/cases") ? "page" : undefined} title="Cases">
+          <FolderOpen size={16} aria-hidden="true" />
+          <span className="nav-text">Cases</span>
         </Link>
         <Link href="/workflows" aria-current={current("/workflows") ? "page" : undefined} title="Workflows">
           <WorkflowIcon size={16} aria-hidden="true" />

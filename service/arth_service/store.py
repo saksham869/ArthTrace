@@ -4,8 +4,9 @@ The data directory must sit outside the repository, because client files never e
 defaults to ~/arth-private/service; set ARTH_DATA to move it. A run's folder is named after its
 manifest hash and never changes once written (Engine Spec: "a run never changes once finished").
 
-A case belongs to one workflow (ITR-3 F&O unless it says otherwise). Its documents and its reference
-files, such as a rate file, sit side by side in its documents folder, so no two may share a name.
+A case belongs to one workflow (ITR-3 F&O unless it says otherwise), and keeps when it was made and when it last
+changed. Its documents and its reference files, such as a rate file, sit side by side in its documents folder, so
+no two may share a name.
 
 A scanned PDF's OCR reading (kernel/scans.py) sits in the case's readings folder, named by the scan's
 SHA-256, with the scan beside it: a CA checks the reading against the scan's pages and corrects it, even
@@ -26,6 +27,7 @@ import hashlib
 import json
 import os
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +47,14 @@ class NotFound(LookupError):
 
 class Conflict(ValueError):
     pass
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def _file_time(path: Path) -> str:
+    return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
 
 
 def data_dir() -> Path:
@@ -114,20 +124,31 @@ class Store:
             "decisions": [],
             "runs": [],  # first made first, each once
             "latest_run": None,  # the run the case's inputs gave last, which can be an earlier one again
+            "created_at": _now(),
         }
+        case["updated_at"] = case["created_at"]  # each save of the case keeps when it last changed
         _write(folder / "case.json", case)
         return case
 
     def load_case(self, case_id: str) -> dict:
-        case = _read(self.case_folder(case_id) / "case.json")
+        path = self.case_folder(case_id) / "case.json"
+        case = _read(path)
         case.setdefault("workflow", DEFAULT_WORKFLOW)  # cases made before workflows were chosen
         case.setdefault("references", {})
         case.setdefault("ca_inputs", {})  # cases made before the CA could give inputs
         case.setdefault("latest_run", case["runs"][-1] if case["runs"] else None)  # cases made before it was kept
+        case.setdefault("created_at", None)  # a case made before its times were kept has no time it was made,
+        case.setdefault("updated_at", _file_time(path))  # and last changed when its file did
         return case
 
     def save_case(self, case: dict) -> None:
+        case["updated_at"] = _now()
         _write(self.case_folder(case["id"]) / "case.json", case)
+
+    def all_cases(self) -> list[dict]:
+        """Every case in the data folder, as load_case gives it, in no set order."""
+        return [self.load_case(folder.name) for folder in self.cases.iterdir()
+                if re.fullmatch(r"[0-9a-f]{16}", folder.name) and (folder / "case.json").is_file()]  # fmt: skip
 
     def add_documents(
         self, case_id: str, items: list[tuple[str, bytes]], unlocked: dict[str, dict] | None = None

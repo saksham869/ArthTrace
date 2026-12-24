@@ -1,4 +1,5 @@
-// Recent cases, kept in this browser only: the service has no endpoint that lists cases (API_GAPS.md).
+// Cases opened in this browser, kept here only: the Rules and Maps pages take the most recent one's firm when no
+// firm reference is saved. The Cases page lists every case from the service (GET /cases).
 // Only references are kept: the case id, the firm and client references, the tax year, the workflow
 // and the last run id. Never documents, figures, names, PANs, passwords or consent records.
 
