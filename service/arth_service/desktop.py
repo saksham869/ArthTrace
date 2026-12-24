@@ -109,8 +109,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"arthtrace: {exc}", file=sys.stderr)
         return 2
     url = f"http://{HOST}:{port}/"
-    print(f"ArthTrace is open at {url} on this computer only. Its cases are kept in {data}.")
-    print("To stop it, close this window or press Ctrl+C.")
+    print(f"ArthTrace is open at {url} on this computer only. Its cases are kept in {data}.", flush=True)
+    print("To stop it, close this window or press Ctrl+C.", flush=True)
     if not args.no_browser:
         threading.Thread(target=open_when_ready, args=(url, port), daemon=True).start()
     import uvicorn

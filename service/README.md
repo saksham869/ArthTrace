@@ -9,7 +9,7 @@ uv run arthtrace           # the screens and the service as one program, opened 
 uv run pytest -q           # the API end to end, on the test pack
 ```
 
-`arthtrace` is ArthTrace as one program on a CA firm's own computer: the service's API under `/api` and the screens at `/`, built as plain files (`ARTH_EXPORT=1 npm run build` in `web/`), on one address that listens on that computer only (`127.0.0.1`, port 8710 or the next free one). It opens the browser once it answers, and keeps cases in `--data` (default: `ARTH_DATA`, else `~/arth-private/service`); `--screens` names the built screens' folder (default: `ARTH_SCREENS`, else `web/out`), and `--no-browser` starts it without the browser. Without built screens it says how to build them and stops.
+`arthtrace` is ArthTrace as one program on a CA firm's own computer: the service's API under `/api` and the screens at `/`, built as plain files (`ARTH_EXPORT=1 npm run build` in `web/`), on one address that listens on that computer only (`127.0.0.1`, port 8710 or the next free one). It opens the browser once it answers, and keeps cases in `--data` (default: `ARTH_DATA`, else `~/arth-private/service`); `--screens` names the built screens' folder (default: `ARTH_SCREENS`, else `web/out`), and `--no-browser` starts it without the browser. Without built screens it says how to build them and stops. On Windows, CI builds a zip a CA firm unzips and starts with a double-click, holding its own Python, ArthTrace and the screens (`packaging/README.md`).
 
 Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points. The service refuses a data folder inside the repository, because client files never go there.
 

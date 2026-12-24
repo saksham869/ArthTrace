@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from arth_service import desktop
 
-BUILT = os.environ.get("ARTH_SCREENS")  # CI's desktop job: the real screens, built with ARTH_EXPORT=1
+BUILT = os.environ.get("ARTH_SCREENS")  # CI's web job: the real screens, built with ARTH_EXPORT=1
 RUN, CASE = "0123456789abcdef", "fedcba9876543210"
 
 
@@ -60,7 +60,7 @@ def test_a_busy_port_gives_way_to_the_next_free_one():
         assert desktop.free_port(busy) not in (busy, None)
 
 
-@pytest.mark.skipif(not BUILT, reason="the screens are built in CI's desktop job, which sets ARTH_SCREENS")
+@pytest.mark.skipif(not BUILT, reason="the screens are built in CI's web job, which sets ARTH_SCREENS")
 def test_the_built_screens_load_from_the_program(tmp_path):
     client = TestClient(desktop.create_desktop_app(tmp_path / "data", Path(BUILT)))
     home = client.get("/")

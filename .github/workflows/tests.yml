@@ -173,3 +173,40 @@ jobs:
         run: |
           pip install -e ../engine -e . pytest httpx
           ARTH_SCREENS="$GITHUB_WORKSPACE/web/out" pytest -q -rs tests/test_desktop.py
+
+  windows-zip:
+    # The zip a CA firm unzips and starts on Windows (packaging/): a standalone Python holding ArthTrace and the
+    # versions in uv.lock, the screens as plain files, and ArthTrace.bat. Built and started here on Windows as a
+    # double-click starts it, then kept as this run's artifact, ArthTrace-windows.
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the screens as plain files
+        working-directory: web
+        shell: bash
+        run: npm ci && ARTH_EXPORT=1 npm run build
+      - name: Get the Python the zip carries (python-build-standalone, as this version of uv installs it)
+        shell: bash
+        run: pip install uv==0.11.32 && uv python install 3.12.13
+      - name: Build the zip
+        shell: bash
+        run: python packaging/build_bundle.py --python "$(uv python find --managed-python 3.12.13)" --screens web/out --out dist
+      - name: Start the zip's ArthTrace as a double-click does, and check it answers
+        run: dist\ArthTrace\python\python.exe packaging\check_bundle.py dist\ArthTrace
+      - name: The zip's size
+        shell: bash
+        run: ls -l dist/ArthTrace-windows.zip && du -sh dist/ArthTrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ArthTrace-windows
+          path: dist/ArthTrace-windows.zip
+          retention-days: 30
