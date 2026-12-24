@@ -6,6 +6,7 @@ How ArthTrace reaches a CA firm's computer: one folder they unzip and start, hol
 |---|---|
 | `build_bundle.py` | Builds the folder and its zip: a standalone Python ([python-build-standalone](https://github.com/astral-sh/python-build-standalone), as uv installs it) holding ArthTrace and the exact versions in `service/uv.lock`, the screens built as plain files, the start file and `BUILD.txt`, which names the commit and every package. What the folder never runs is left out: Tk and Tcl, IDLE, Python's own tests, pip and the C headers |
 | `check_bundle.py` | Starts a built folder as a CA firm would (on Windows through `ArthTrace.bat`), waits for it to answer on this computer, and checks the screens open, their scripts load, a run's page opens, the service lists its workflows, a case is kept in the data folder and a missing page is a 404; then stops it |
+| `build_zip.sh` | Builds and checks the Windows zip as CI does: the screens as plain files, the standalone Python, `build_bundle.py`, then `check_bundle.py`. Given a version, such as `v0.1`, the zip and `BUILD.txt` are named for it |
 | `windows/ArthTrace.bat` | The start file: runs the folder's own Python with `arthtrace`, keeping cases in `ArthTrace data` in the user's folder |
 | `windows/README.txt` | The note for the CA firm, in the zip beside the start file |
 
@@ -19,5 +20,15 @@ uv python install 3.12.13
 python packaging/build_bundle.py --python "$(uv python find --managed-python 3.12.13)" --screens web/out --out dist
 dist/ArthTrace/python/bin/python3 packaging/check_bundle.py dist/ArthTrace    # on Windows: dist\ArthTrace\python\python.exe
 ```
+
+## Versions
+
+A version is what a CA firm is given: a name, such as `v0.1`, on a commit of `main`, and a release page on GitHub that keeps its Windows zip for good, unlike the 30 days of each run's artifact. Pushing the tag makes it (`.github/workflows/release.yml`): CI checks the commit is on `main`, builds the zip from it, starts it as a double-click does, and puts it on the page with its SHA-256. A tag with a hyphen, such as `v0.1-rc.1`, makes a pre-release to try first.
+
+```bash
+git tag -a v0.1 -m "ArthTrace v0.1" && git push origin v0.1
+```
+
+The repository is private, so the page is too: the zip reaches a firm as a file sent to it.
 
 Scanned PDFs need Tesseract on the computer, and the working paper's formula check needs LibreOffice; without them ArthTrace still runs, refuses a scan with how to give it a reading made elsewhere, and makes the working paper without the check. The zip is not signed yet, so Windows may warn on its first start.

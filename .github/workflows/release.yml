@@ -1,0 +1,58 @@
+name: release
+
+# A version for CA firms. Pushing a tag such as v0.1 on a commit of main builds the Windows zip from that commit,
+# starts it as a double-click does, and keeps it on the version's release page for good, with its SHA-256. A tag
+# with a hyphen, such as v0.1-rc.1, makes a pre-release to try first.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows-zip:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: The version is a commit of main
+        shell: bash
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
+            || { echo "$GITHUB_REF_NAME is not on main, so no version is made"; exit 1; }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the zip for this version, start it as a double-click does, and check it answers
+        shell: bash
+        run: bash packaging/build_zip.sh "$GITHUB_REF_NAME"
+      - name: Keep it on the version's release page
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          zip="dist/ArthTrace-$GITHUB_REF_NAME-windows.zip"
+          sum=$(sha256sum "$zip" | cut -d" " -f1)
+          {
+            echo "ArthTrace $GITHUB_REF_NAME for Windows, built from commit $GITHUB_SHA."
+            echo
+            echo "Unzip it and double-click ArthTrace.bat: it opens in the browser. Nothing is installed and it needs no"
+            echo "administrator rights. Only that computer can reach it, and cases are kept in ArthTrace data in the"
+            echo "user's folder. README.txt in the zip says more, and BUILD.txt names every package it carries."
+            echo
+            echo "SHA-256 of the zip: $sum"
+          } > notes.md
+          case "$GITHUB_REF_NAME" in *-*) early=--prerelease ;; *) early= ;; esac
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$zip" --title "ArthTrace $GITHUB_REF_NAME" --notes-file notes.md $early
+          fi

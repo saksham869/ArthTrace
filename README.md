@@ -12,7 +12,7 @@ This repository holds the engine, the service API around it and the screens. On 
 | `testpack/` | `make_pack.py`: writes Zerodha-style tradebooks on real NSE prices, a clean case and a seeded case with planted problems. `market/` holds the NSE rows it uses. `fsi_samples.py` and `pdf_samples.py` hold made-up dividend files: a schedule as a CSV file and as an Excel workbook, SBI rates and PDF statements. `ledger_samples.py` writes made-up funds ledgers in Groww's layout, and `bank_samples.py` a made-up bank statement for the same year, as a CSV file and as Excel workbooks, and a made-up bank's own download and PDF statement (`xlsx_writer.py` and `xls_writer.py` write workbooks byte by byte, the way Excel saves them, and `pdf_writer.py` PDFs) |
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
 | `web/` | The web app: a case from consent to the evidence pack, on the service API (see `web/README.md`; a two-minute walkthrough in `web/DEMO.md`) |
-| `packaging/` | The Windows zip a CA firm unzips and starts: a standalone Python with ArthTrace and the screens, built and started on Windows by CI (see `packaging/README.md`) |
+| `packaging/` | The Windows zip a CA firm unzips and starts: a standalone Python with ArthTrace and the screens, built and started on Windows by CI, and kept for good on a release page for each version, such as `v0.1` (see `packaging/README.md`) |
 | `demo.sh` | Makes the test files and starts ArthTrace as one program for the demo (`arthtrace`: the screens and the service on one address) |
 
 ## Rules

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 NAME = "ArthTrace"
+VERSION = re.compile(r"v[0-9]+(\.[0-9]+){1,2}(-[0-9A-Za-z.]+)?")  # v0.1, v1.2.3, or v0.1-rc.1 before it
 
 
 def python_folder(given: Path) -> Path:
@@ -65,7 +67,9 @@ def windows_text(source: Path, target: Path) -> None:
     target.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))
 
 
-def build(python: Path, screens: Path, out: Path) -> Path:
+def build(python: Path, screens: Path, out: Path, version: str = "") -> Path:
+    if version and not VERSION.fullmatch(version):
+        raise SystemExit(f"{version} is not a version: write v0.1, v1.2.3 or v0.1-rc.1")
     if not (screens / "index.html").is_file():
         raise SystemExit(f"the screens are not built in {screens}: build them with ARTH_EXPORT=1 npm run build in web/")
     source = python_folder(python)
@@ -89,16 +93,18 @@ def build(python: Path, screens: Path, out: Path) -> Path:
     if windows:
         for item in sorted((REPO / "packaging" / "windows").iterdir()):
             windows_text(item, bundle / item.name)
-    version = run(target, "-c", "import sys; print(sys.version.split()[0])", capture=True).strip()
+    python_version = run(target, "-c", "import sys; print(sys.version.split()[0])", capture=True).strip()
     frozen = run("uv", "pip", "freeze", "--python", target, capture=True)
     try:
         commit = run("git", "-C", REPO, "rev-parse", "HEAD", capture=True).strip()
     except (OSError, subprocess.CalledProcessError):
         commit = "unknown"
-    built = f"ArthTrace built from commit {commit}\nPython {version}\n\n{frozen}"
+    named = f"ArthTrace {version}, built" if version else "ArthTrace built"
+    built = f"{named} from commit {commit}\nPython {python_version}\n\n{frozen}"
     (bundle / "BUILD.txt").write_text(built.replace("\n", "\r\n") if windows else built, encoding="utf-8")
     system = "windows" if windows else platform.system().lower()
-    archive = shutil.make_archive(str(out / f"{NAME}-{system}"), "zip", root_dir=out, base_dir=NAME)
+    stem = f"{NAME}-{version}-{system}" if version else f"{NAME}-{system}"
+    archive = shutil.make_archive(str(out / stem), "zip", root_dir=out, base_dir=NAME)
     print(f"built {archive}", flush=True)
     return Path(archive)
 
@@ -108,8 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--python", type=Path, required=True, help="the standalone Python's folder or interpreter")
     parser.add_argument("--screens", type=Path, default=REPO / "web" / "out", help="the screens built as plain files")
     parser.add_argument("--out", type=Path, default=REPO / "dist", help="where the folder and the zip go")
+    parser.add_argument("--version", default="", help="the version it is, such as v0.1, named in BUILD.txt and the zip")
     args = parser.parse_args(argv)
-    build(args.python.resolve(), args.screens.resolve(), args.out.resolve())
+    build(args.python.resolve(), args.screens.resolve(), args.out.resolve(), args.version)
     return 0
 
 

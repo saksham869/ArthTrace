@@ -190,21 +190,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build the screens as plain files
-        working-directory: web
+      - name: Build the zip, start it as a double-click does, and check it answers (packaging/build_zip.sh)
         shell: bash
-        run: npm ci && ARTH_EXPORT=1 npm run build
-      - name: Get the Python the zip carries (python-build-standalone, as this version of uv installs it)
-        shell: bash
-        run: pip install uv==0.11.32 && uv python install 3.12.13
-      - name: Build the zip
-        shell: bash
-        run: python packaging/build_bundle.py --python "$(uv python find --managed-python 3.12.13)" --screens web/out --out dist
-      - name: Start the zip's ArthTrace as a double-click does, and check it answers
-        run: dist\ArthTrace\python\python.exe packaging\check_bundle.py dist\ArthTrace
-      - name: The zip's size
-        shell: bash
-        run: ls -l dist/ArthTrace-windows.zip && du -sh dist/ArthTrace
+        run: bash packaging/build_zip.sh
       - uses: actions/upload-artifact@v4
         with:
           name: ArthTrace-windows
