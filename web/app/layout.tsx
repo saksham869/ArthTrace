@@ -4,46 +4,75 @@ import type { ReactNode } from "react";
 import AppShell from "@/components/shell/AppShell";
 import "./globals.css";
 
-// Self-hosted from app/fonts (SIL Open Font License, see the LICENSE files there): nothing is fetched from a
-// font service at build time or at runtime. Each face comes in two subsets; the second carries ₹. The
-// unicode ranges are written out in each call because next/font reads its options as literals.
+// The brand's faces, as on the website: Instrument Sans for text, Unbounded for page titles and the name, JetBrains
+// Mono for figures. Self-hosted from app/fonts (SIL Open Font License, see the LICENSE files there): nothing is
+// fetched from a font service at build time or at runtime. Text and figures come in two subsets, latin and
+// latin-ext. Neither face has ₹, so ₹ alone comes from Inter (text) and IBM Plex Mono (figures, the same 0.6em
+// width as JetBrains Mono, so columns of amounts stay aligned), each file as published and used for U+20B9 only.
+// No face gets next/font's fallback: it would take ₹ before the face that carries it. The unicode ranges are
+// written out in each call because next/font reads its options as literals.
 
-const inter = localFont({
-  src: "./fonts/inter-latin-wght-normal.woff2",
-  weight: "100 900",
-  variable: "--font-inter",
-  display: "swap",
-  adjustFontFallback: false, // its fallback would take ₹ before the second subset could
-  declarations: [{ prop: "unicode-range", value: "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD" }],
-});
-const interExt = localFont({
-  src: "./fonts/inter-latin-ext-wght-normal.woff2",
-  weight: "100 900",
-  variable: "--font-inter-ext",
-  display: "swap",
-  declarations: [{ prop: "unicode-range", value: "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF" }],
-});
-const plex = localFont({
-  src: [
-    { path: "./fonts/ibm-plex-mono-latin-400-normal.woff2", weight: "400" },
-    { path: "./fonts/ibm-plex-mono-latin-500-normal.woff2", weight: "500" },
-    { path: "./fonts/ibm-plex-mono-latin-600-normal.woff2", weight: "600" },
-  ],
-  variable: "--font-plex",
+const instrument = localFont({
+  src: "./fonts/instrument-sans-latin-wght-normal.woff2",
+  weight: "400 700",
+  variable: "--font-instrument",
   display: "swap",
   adjustFontFallback: false,
   declarations: [{ prop: "unicode-range", value: "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD" }],
 });
-const plexExt = localFont({
+const instrumentExt = localFont({
+  src: "./fonts/instrument-sans-latin-ext-wght-normal.woff2",
+  weight: "400 700",
+  variable: "--font-instrument-ext",
+  display: "swap",
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF" }],
+});
+const rupeeText = localFont({
+  src: "./fonts/inter-latin-ext-wght-normal.woff2",
+  weight: "100 900",
+  variable: "--font-rupee-text",
+  display: "swap",
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+20B9" }],
+});
+const unbounded = localFont({
+  src: "./fonts/unbounded-latin-wght-normal.woff2",
+  weight: "200 900",
+  variable: "--font-unbounded",
+  display: "swap",
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD" }],
+});
+const jetbrains = localFont({
+  src: "./fonts/jetbrains-mono-latin-wght-normal.woff2",
+  weight: "100 800",
+  variable: "--font-jetbrains",
+  display: "swap",
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD" }],
+});
+const jetbrainsExt = localFont({
+  src: "./fonts/jetbrains-mono-latin-ext-wght-normal.woff2",
+  weight: "100 800",
+  variable: "--font-jetbrains-ext",
+  display: "swap",
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF" }],
+});
+const rupeeFigures = localFont({
   src: [
     { path: "./fonts/ibm-plex-mono-latin-ext-400-normal.woff2", weight: "400" },
     { path: "./fonts/ibm-plex-mono-latin-ext-500-normal.woff2", weight: "500" },
     { path: "./fonts/ibm-plex-mono-latin-ext-600-normal.woff2", weight: "600" },
   ],
-  variable: "--font-plex-ext",
+  variable: "--font-rupee-figures",
   display: "swap",
-  declarations: [{ prop: "unicode-range", value: "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF" }],
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+20B9" }],
 });
+
+const faces = [instrument, instrumentExt, rupeeText, unbounded, jetbrains, jetbrainsExt, rupeeFigures];
 
 export const metadata: Metadata = {
   title: "ArthTrace",
@@ -57,11 +86,7 @@ const THEME = `try{var t=localStorage.getItem("arthtrace.theme");if(t!=="light"&
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html
-      lang="en-IN"
-      className={`${inter.variable} ${interExt.variable} ${plex.variable} ${plexExt.variable}`}
-      suppressHydrationWarning
-    >
+    <html lang="en-IN" className={faces.map((face) => face.variable).join(" ")} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME }} />
       </head>

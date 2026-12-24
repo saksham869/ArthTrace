@@ -19,13 +19,14 @@ export default function Sidebar({ collapsed, onToggle }: { collapsed: boolean; o
 
   return (
     <aside className="sidebar" aria-label="ArthTrace">
-      <Link className="brand" href="/" aria-label="ArthTrace, new case">
+      <Link className="brand" href="/" aria-label="ArthTrace, financial evidence infrastructure, new case">
         <span className="brand-mark" aria-hidden="true">
-          AT
+          {/* the logo's mark, from public/brand: a plain file, as the screens are built as plain files */}
+          <img src="/brand/arthtrace-mark.png" width={194} height={128} alt="" />
         </span>
         <span className="brand-text">
-          <span className="brand-name">ARTH TRACE</span>
-          <span className="brand-sub">Financial evidence &amp; reconciliation</span>
+          <span className="brand-name">ArthTrace</span>{" "}
+          <span className="brand-sub">Financial evidence infrastructure</span>
         </span>
       </Link>
       <nav className="nav" aria-label="Main">

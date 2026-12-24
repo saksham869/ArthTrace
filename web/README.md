@@ -14,7 +14,7 @@ ARTH_EXPORT=1 npm run build    # the screens as plain files in out/, for the one
 
 On a CA firm's computer the screens and the service run as one program: built with `ARTH_EXPORT=1`, the screens are plain files in `out/`, and `cd service && uv run arthtrace` shows them at `/` and the service under `/api`, on one address that only that computer can reach (`http://127.0.0.1:8710`, or the next free port), opening it in the browser. A run's page is `/runs/?id=` and a case's `/cases/?id=`, so no page needs a server of its own; the old `/runs/<id>` and `/cases/<id>` addresses move to them.
 
-`NEXT_PUBLIC_ARTH_API` points the app at another service address (default `http://127.0.0.1:8000`, or `/api` when built with `ARTH_EXPORT=1`). Fonts (Inter, IBM Plex Mono) are self-hosted under `app/fonts`; nothing is fetched from a font service.
+`NEXT_PUBLIC_ARTH_API` points the app at another service address (default `http://127.0.0.1:8000`, or `/api` when built with `ARTH_EXPORT=1`). Fonts (Instrument Sans, Unbounded and JetBrains Mono, with ₹ from Inter and IBM Plex Mono) are self-hosted under `app/fonts`; nothing is fetched from a font service.
 
 | Screen | What it does |
 |---|---|

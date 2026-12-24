@@ -17,7 +17,7 @@ The app ran every workflow, but as thin demo pages:
 
 ## What changed
 
-**Shell and design.** A collapsible sidebar (ARTH TRACE, "Financial evidence & reconciliation"; New case, Recent cases, Workflows, and the workflows the service lists), a top bar (workspace, page, firm reference, service status with retry, theme toggle) and one page header pattern. Flat surfaces with fine borders, one level of surface (no cards in cards), 6px radius, a 4px spacing scale, text from 12 to 24px, 150ms transitions, and `prefers-reduced-motion` respected. Inter and IBM Plex Mono are self-hosted through `next/font/local` in two subsets each, the second carrying ₹. Icons are lucide-react only. Light and dark themes; the choice is kept on this computer and applied before the first paint.
+**Shell and design.** A collapsible sidebar (the logo's mark and ArthTrace, "Financial evidence infrastructure"; New case, Cases, Workflows, and the workflows the service lists), a top bar (workspace, page, firm reference, service status with retry, theme toggle) and one page header pattern. Flat surfaces with fine borders, one level of surface (no cards in cards), 6px radius, a 4px spacing scale, text from 12 to 24px, 150ms transitions, and `prefers-reduced-motion` respected. Since update 52 the screens wear the website's brand: ultramarine for the brand and every action, teal for what is checked and done, ink on paper, and an ultramarine sidebar in both themes. Instrument Sans (text), Unbounded (page titles and the name) and JetBrains Mono (figures) are self-hosted through `next/font/local`; neither text face has ₹, so ₹ alone comes from Inter and IBM Plex Mono, each file as published. Icons are lucide-react only. Light and dark themes; the choice is kept on this computer and applied before the first paint.
 
 **New case.** A stepper that opens each step only when the one before is complete: workflow (from `GET /workflows`, F&O first), case details, consent, documents, reference files (only for workflows that read them), CA inputs (only for workflows that take them), review and run. The tax year shows as "FY 2025-26" and goes to the service as "2025-26". The same firm, client reference and year give the same case id, so an existing case is continued, with a notice saying so and keeping its own origin; buttons are disabled while a request is in flight, so nothing is submitted twice.
 
@@ -43,34 +43,30 @@ The app ran every workflow, but as thin demo pages:
 
 ## Colour contrast (WCAG 2.1 AA)
 
-Three tokens in the brief failed AA and were corrected:
-
-| Token | Brief | Used | Why |
-|---|---|---|---|
-| Light `--text-3` | #6B7380 | #5F6774 | 4.30:1 on `--surface-2`; now 5.14:1 |
-| Light `--accent` | #0B5FFF | #0A56E6 | 4.48:1 on `--accent-weak`; now 5.26:1 (white on it 6.02:1) |
-| Dark `--on-accent` | white | #0B0D10 | white on #4C8DFF is 3.20:1; dark text is 6.08:1 |
-
-Every text and background pair the screens use, both themes (all at least 4.5:1):
+The brand palette of update 52. Every text and background pair the screens use, both themes, is at least 4.5:1; the ratios below were worked out from the tokens in `app/globals.css`:
 
 | Theme | Text | Background | Ratio |
 |---|---|---|---|
-| Light | `--text` #0E1116 | `--bg` / `--surface` / `--surface-2` | 17.80 / 18.91 / 17.01 |
-| Light | `--text-2` #4A5260 | `--bg` / `--surface` / `--surface-2` | 7.41 / 7.87 / 7.08 |
-| Light | `--text-3` #5F6774 | `--bg` / `--surface` / `--surface-2` | 5.37 / 5.71 / 5.14 |
-| Light | `--accent` #0A56E6 | `--surface` / `--accent-weak` | 6.02 / 5.26 |
-| Light | `--good` #0A7D4F | `--surface` / `--good-weak` | 5.17 / 4.56 |
-| Light | `--bad` #C2352B | `--surface` / `--bad-weak` | 5.47 / 4.73 |
-| Light | `--warn` #9A5B00 | `--surface` / `--warn-weak` / `--accent-weak` | 5.43 / 4.81 / 4.74 |
-| Light | `--info` #2F5BA8 | `--surface` / `--info-weak` | 6.60 / 5.76 |
-| Dark | `--text` #E8EBEF | `--bg` / `--surface` / `--surface-2` | 16.27 / 15.30 / 14.30 |
-| Dark | `--text-2` #A3ABB8 | `--bg` / `--surface` / `--surface-2` | 8.41 / 7.91 / 7.39 |
-| Dark | `--text-3` #8A93A1 | `--bg` / `--surface` / `--surface-2` | 6.27 / 5.90 / 5.51 |
-| Dark | `--accent` #4C8DFF | `--surface` / `--accent-weak` | 5.72 / 4.79 |
-| Dark | `--good` #34C38F | `--surface` / `--good-weak` | 8.14 / 6.81 |
-| Dark | `--bad` #F0645A | `--surface` / `--bad-weak` | 5.82 / 5.34 |
-| Dark | `--warn` #E3A33B | `--surface` / `--warn-weak` / `--accent-weak` | 8.34 / 7.10 / 6.99 |
-| Dark | `--info` #6E9BE8 | `--surface` / `--info-weak` | 6.55 / 5.71 |
+| Light | `--text` #0A1033 | `--bg` / `--surface` / `--surface-2` / `--accent-weak` | 17.16 / 18.51 / 16.27 / 15.49 |
+| Light | `--text-2` #4A5384 | `--bg` / `--surface` / `--surface-2` / `--accent-weak` | 6.80 / 7.34 / 6.45 / 6.14 |
+| Light | `--text-3` #5B6390 | `--bg` / `--surface` / `--surface-2` / `--accent-weak` | 5.36 / 5.78 / 5.08 / 4.84 |
+| Light | `--accent` #1733D1 | `--bg` / `--surface` / `--surface-2` / `--accent-weak` | 8.01 / 8.64 / 7.59 / 7.23 (white on it 8.64) |
+| Light | `--good` #08676D | `--surface` / `--surface-2` / `--good-weak` / `--accent-weak` | 6.62 / 5.82 / 5.80 / 5.54 |
+| Light | `--bad` #B42F10 | `--surface` / `--surface-2` / `--bad-weak` / `--accent-weak` | 6.26 / 5.50 / 5.37 / 5.24 |
+| Light | `--warn` #7A4A00 | `--surface` / `--surface-2` / `--warn-weak` / `--accent-weak` | 7.48 / 6.58 / 6.65 / 6.26 |
+| Light | `--info` #2A3592 | `--surface` / `--surface-2` / `--info-weak` / `--accent-weak` | 10.38 / 9.13 / 8.72 / 8.69 |
+| Light | sidebar: white / `--side-text-2` #C9D2FF | `--side` #1733D1, and `--side-hover` #2E48DA | 8.64 / 5.82, and 6.87 / 4.63 |
+| Dark | `--text` #EEF1FF | `--bg` / `--surface` / `--surface-2` / `--accent-weak` | 17.02 / 15.87 / 14.41 / 12.47 |
+| Dark | `--text-2` #B6BFE9 | `--bg` / `--surface` / `--surface-2` / `--accent-weak` | 10.60 / 9.88 / 8.97 / 7.77 |
+| Dark | `--text-3` #99A3D6 | `--bg` / `--surface` / `--surface-2` / `--accent-weak` | 7.81 / 7.28 / 6.61 / 5.72 |
+| Dark | `--accent` #8FA0FF | `--bg` / `--surface` / `--surface-2` / `--accent-weak` | 7.88 / 7.35 / 6.67 / 5.77 (#070B2E on it 7.88) |
+| Dark | `--good` #19E0CC | `--surface` / `--surface-2` / `--good-weak` / `--accent-weak` | 10.69 / 9.71 / 7.87 / 8.41 |
+| Dark | `--bad` #FF8A6E | `--surface` / `--surface-2` / `--bad-weak` / `--accent-weak` | 7.75 / 7.03 / 6.94 / 6.09 |
+| Dark | `--warn` #FFC861 | `--surface` / `--surface-2` / `--warn-weak` / `--accent-weak` | 11.64 / 10.57 / 9.62 / 9.15 |
+| Dark | `--info` #8FA0FF | `--surface` / `--surface-2` / `--info-weak` / `--accent-weak` | 7.35 / 6.67 / 6.05 / 5.77 |
+| Dark | sidebar: white / `--side-text-2` #C9D2FF | `--side` #0B1C97, and `--side-hover` #1A2BA6 | 12.91 / 8.69, and 10.82 / 7.29 |
+
+The page a sidebar link opens is marked white with the sidebar's colour on it (8.64 light, 12.91 dark), and a focus ring in the sidebar is white. A form field's border, all that shows where the field is, takes `--border-control` (WCAG 1.4.11, at least 3:1): light #7880A8 is 3.57 / 3.85 / 3.39 on `--bg` / `--surface` / `--surface-2`, dark #6B77C0 is 4.58 / 4.27 / 3.88.
 
 Status is never shown by colour alone: every badge carries its words.
 
@@ -239,3 +235,9 @@ Checked through the one program in a browser that every screen still works from 
 Deleting a case. A case's page ends with Delete this case, which says what deleting takes from the computer: the case, its files, its runs and their working papers, with no undo, while a backup made before keeps its copy. The button opens a short form that asks for the case's client reference, typed as the case has it; Delete case SYN-101 stays off until it matches, and Keep the case closes the form and puts focus back on the button. Deleted, the case goes from the Cases page and from the browser's recent cases, and a toast says what went. The service's new `DELETE /cases/{id}?confirm=` deletes only when confirm names the client reference. It first renames the case's folder and each of its runs' to a hidden name, so on Windows a file another program holds open, such as a working paper open in Excel, stops the delete before anything goes, and the page says to close it and delete again; then it removes the hidden folders, waiting out a brief hold by an antivirus scan. A delete stopped part way, as by a power cut, is finished at the next start, and nothing lists, counts or backs up its hidden folders meanwhile. The Windows zip's start check now deletes the sample case and checks that nothing of it is left.
 
 Checked through the one program in a browser on made-up cases: the notice, the form opening with focus on the field, the reference typed wrong and in the wrong case, Keep the case, a held file's refusal, the delete, the Cases page and the data folder after, the deleted run's page, keyboard only, the dark theme and a 390 pixel window.
+
+## Update 52
+
+The brand. The screens now wear the website's brand, so the program a firm runs and the site it first sees are one company: ultramarine for the brand and every action, teal for what is checked and done (as "built" is on the website), ink on paper, and an ultramarine sidebar in both themes, with the logo's mark on a white tile, ArthTrace set in Unbounded and "Financial evidence infrastructure" under it. Page titles are set in Unbounded, text in Instrument Sans and figures in JetBrains Mono, all three self-hosted in `app/fonts` with their licences. Neither of the new faces for text and figures has ₹, so ₹ alone still comes from Inter and IBM Plex Mono, each file as published; the mono one has the same 0.6em width, so a column of amounts stays aligned. The browser tab shows the logo's mark (`app/icon.png`, in place of the A). Every colour pair is in the contrast table above, WCAG AA in both themes, and a focus ring in the sidebar is white. Two fixes on the way: the menu button meant for narrow windows also showed beside the sidebar on a wide screen (`.btn` came after `.menu-button` and won), and the logo link's spoken name now holds the words it shows (WCAG 2.5.3).
+
+Checked through the one program in a browser on a new data folder: the first start, the new case form, the sample case's run (still 31ab87fe0c45beaa) and its evidence panel, Cases, Settings and Rules, both themes, the collapsed sidebar, and a 390 pixel window with the navigation open and no sideways scroll. An automatic accessibility check found nothing on any of the twelve screens, and the run's page loads the ₹ face for figures.
