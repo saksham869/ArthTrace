@@ -16,6 +16,9 @@ A firm's sign-offs on rule versions sit in firms/, one file per firm, named by a
 reference. A withdrawn sign-off stays in the file with the time it was withdrawn, so the record of who
 confirmed what, and when, is never lost. The firm's maps of statement layouts sit beside them, every
 version kept: a map is never changed, only followed by a new version or withdrawn.
+
+What this copy of ArthTrace keeps for the firm that uses it, such as the firm's own reference, given once at
+first start, sits in settings.json at the top of the data directory.
 """
 from __future__ import annotations
 
@@ -68,6 +71,15 @@ class Store:
         self.firms = root / "firms"
         for folder in (self.cases, self.runs, self.firms):
             folder.mkdir(parents=True, exist_ok=True)
+
+    # Settings: what this copy keeps for the firm that uses it, such as the firm's own reference
+
+    def settings(self) -> dict:
+        path = self.root / "settings.json"
+        return _read(path) if path.is_file() else {}
+
+    def save_settings(self, settings: dict) -> None:
+        _write(self.root / "settings.json", settings)
 
     # Cases
 

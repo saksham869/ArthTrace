@@ -8,7 +8,8 @@ Everything here uses the made-up files in `testpack/out`. Never use a real clien
 
 | Time | Do | Point out |
 |---|---|---|
-| 0:00 | New case. F&O is selected. Continue. Client reference `SYN-DEMO-01`, Create case | A reference, not a name; the tax year is FY 2025-26 |
+| 0:00 | On a new data folder, ArthTrace asks for the firm's reference first: `FIRM-DEMO`, Save and start a case | Asked once; every case is filed under it. A name is refused |
+| 0:05 | New case. F&O is selected. Continue. The firm is filled in; client reference `SYN-DEMO-01`, Create case | A reference, not a name; the tax year is FY 2025-26 |
 | 0:10 | Tick the synthetic consent, Record consent, Continue | Consent comes before any file; real clients' consent is never preselected |
 | 0:20 | Drop `testpack/out/seeded/tradebook-EQ-2025-26.csv` and `tradebook-FO-2025-26.csv`. Continue, Run reconciliation | Each file is checked as a run would check it |
 | 0:35 | The run: the manifest SHA-256, "Working paper formulas checked: 12 of 12 match", F&O gross profit ₹4,77,541.75 | The hash is the run's identity: same files, rules and decisions give the same hash |
@@ -19,6 +20,7 @@ Everything here uses the made-up files in `testpack/out`. Never use a real clien
 
 ## If there is more time
 
+- **The sample case:** on a new data folder (`ARTH_DATA=~/arth-private/demo-sample ./demo.sh`), press Open the sample case on the first screen, before giving a firm reference. ArthTrace makes the case from the made-up tradebooks it ships, under the firm reference SAMPLE, runs it and opens the run: the same figures as the path above, and E4 to review. Pressed again, it opens the same case. Sign-offs tried on it stay with SAMPLE, never the firm's own reference. Settings, in the sidebar, changes the firm's reference later and shows the data folder.
 - **Dividends from abroad:** workflow Schedule FSI; upload `testpack/out/pdf/statement.pdf` (or `statement-locked.pdf`, password `1234`, to show the password asked for only when needed) and the reference file `testpack/out/fsi/sbi-tt-rates.csv`. The run shows US ₹13,261.18, GB ₹8,420.00, total ₹21,681.18, and the foreign tax credit "Waiting for CA input". In CA inputs give 31.2 and, for US, 25; Save and run again: the US credit is ₹3,315.09 in a new run.
 - **A refused file:** upload `testpack/out/pdf/scanned.pdf` to a dividend case: it is refused with the service's reason. On a computer with Tesseract it is read by OCR first, which finds no words in it, and Check the scan's reading says so; without Tesseract, the reason says how to give it a reading made elsewhere.
 - **A scanned bank statement:** with Example Bank's PDF layout taught to the firm (below), make a "Ledger against the bank" case with `ledger.pdf` and then `example-bank-scan.pdf` from `testpack/out/bank-scan`, on a computer with Tesseract. OCR reads the scan at upload and misreads five words, so it is refused; Check the scan's reading shows each line of the scan above the words OCR read in it. Correct "No/" to "No./" in the header on each page, and on page 1, lines 18, 22 and 24, pick the balance's first half, Take in the next word, and type it whole ("2,31,649.60", "3,81,808.85", "4,51,808.85"). Give a CA reference and Save and add the scan again: it is added, and the run raises E19, the figures read by OCR, for the CA to accept.

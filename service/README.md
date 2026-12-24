@@ -16,6 +16,9 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 | Call | Does |
 |---|---|
 | `GET /workflows` | The workflows this engine runs: what each reads, the reference data it needs and the CA inputs it takes |
+| `GET /settings` | What this copy keeps for the firm that uses it: `firm_ref`, the firm's own reference (`null` until one is saved), and `data_dir`, the folder its cases are kept in |
+| `PUT /settings` | Save the firm's reference, `{"firm_ref": "FIRM-001"}`, in `settings.json` in the data folder, where it stays after a restart; the screens start each new case with it. Refused unless it is 2 to 40 letters, digits, dots, dashes or underscores starting with a letter or digit (so never a name, which has a space), and when it looks like a PAN or is `SAMPLE` |
+| `POST /samples/{workflow}` | The workflow's sample case, for a firm to look at before it gives ArthTrace a real file: made the first time under the firm reference `SAMPLE`, never the firm's own, with synthetic consent and the made-up files shipped inside the service (for `itr3_fno`, the test pack's seeded tradebooks), and run. Asked again, it answers with the same case as it stands. Returns the case, `run_id` and whether this call `made` the run |
 | `POST /cases` | Create a case for a client reference, year and `workflow` (default `itr3_fno`), marked `real` or `synthetic` |
 | `POST /cases/{id}/consent` | Record consent; runs are refused without it |
 | `POST /cases/{id}/documents` | Upload files; each keeps the name it came with, commas and all. A file the case's workflow cannot read, the same file twice, or a name some systems do not allow (one starting with a dot, or holding / \ : * ? " < > \|) is refused, with the reason. A password-protected PDF comes with a `password` field: the service keeps an unlocked copy and the locked file's hash, and never stores the password |

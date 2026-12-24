@@ -1,9 +1,10 @@
 "use client";
 
 import { Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, problemText, type CaseRecord, type Workflow } from "@/lib/api";
 import { taxYearLabel } from "@/lib/format";
+import { FIRM_EXAMPLE } from "@/lib/settings";
 import { Notice } from "../common/ui";
 
 const YEARS = ["2025-26", "2026-27"];
@@ -19,13 +20,29 @@ export default function CaseDetailsForm({
   kase: CaseRecord | null;
   onCreated: (kase: CaseRecord, existing: boolean) => void;
 }) {
-  const [firmRef, setFirmRef] = useState(kase?.firm_ref ?? "FIRM-DEMO");
+  const [firmRef, setFirmRef] = useState(kase?.firm_ref ?? "");
   const [caseRef, setCaseRef] = useState(kase?.case_ref ?? "");
   const [taxYear, setTaxYear] = useState(kase?.tax_year ?? "2025-26");
   const [origin, setOrigin] = useState<"real" | "synthetic">(kase?.origin ?? "synthetic");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [touched, setTouched] = useState(false);
+
+  // A new case starts with the firm's own reference, saved at first start; the CA can type another one.
+  const fresh = !kase;
+  useEffect(() => {
+    if (!fresh) return;
+    let live = true;
+    api.settings().then(
+      ({ firm_ref }) => {
+        if (live && firm_ref) setFirmRef((typed) => typed || firm_ref);
+      },
+      () => undefined, // without it, the CA types the firm's reference
+    );
+    return () => {
+      live = false;
+    };
+  }, [fresh]);
 
   // The service checks the rest (a client reference that looks like a PAN is refused there, with its reason).
   const refProblem = (value: string, what: string) => (!value.trim() ? `Give a ${what}.` : "");
@@ -67,7 +84,7 @@ export default function CaseDetailsForm({
       <div className="fields">
         <div className="field">
           <label htmlFor="firm-ref">Firm reference</label>
-          <input id="firm-ref" type="text" value={firmRef} onChange={(e) => setFirmRef(e.target.value)} aria-invalid={touched && Boolean(firmProblem)} autoComplete="off" />
+          <input id="firm-ref" type="text" value={firmRef} onChange={(e) => setFirmRef(e.target.value)} placeholder={FIRM_EXAMPLE} aria-invalid={touched && Boolean(firmProblem)} autoComplete="off" />
           {touched && firmProblem && <span className="field-error">{firmProblem}</span>}
         </div>
         <div className="field">

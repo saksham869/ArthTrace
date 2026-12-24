@@ -2,7 +2,7 @@
 
 ArthTrace reconciles a trader's broker files and AIS into a source-linked ITR-3 working paper for CA firms. Every figure walks back to the file and row it came from, and every run ends in a manifest hash that anyone can recompute.
 
-This repository holds the engine, the service API around it and the screens. On a CA firm's computer they run as one program, `arthtrace`, that listens on that computer only and keeps every case in its own data folder.
+This repository holds the engine, the service API around it and the screens. On a CA firm's computer they run as one program, `arthtrace`, that listens on that computer only and keeps every case in its own data folder. On first start it asks once for the firm's reference, which every case is filed under, and offers a sample case of made-up files, run by the engine, to look at first.
 
 ## Layout
 
@@ -231,6 +231,6 @@ Download the tradebook from Console as CSV; the XLSX export has a different layo
 
 ## Next
 
-Done early: FIFO P&L and ICAI turnover (week 2), the BP and CG figures with the Excel working paper and its formula check (week 3), the service API with CA decisions as inputs, and the screens with two-click evidence (week 4). Run `./demo.sh` and open http://localhost:3000.
+Done early: FIFO P&L and ICAI turnover (week 2), the BP and CG figures with the Excel working paper and its formula check (week 3), the service API with CA decisions as inputs, and the screens with two-click evidence (week 4). Run `./demo.sh`: ArthTrace opens in your browser.
 
 Still to come in week 2 (17–23 Dec): contract-note XML (Annexure A and the weighted-average table) and checks R1 and R8, which need a real contract note to build against, then matching the funds ledger's settlement bills to the contract notes, and checks R5 and R6, which compare with the Tax P&L.

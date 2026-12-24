@@ -1,6 +1,11 @@
 """The service: the engine's API (Engine Spec), for the demo screens and for other systems.
 
     GET  /workflows                  the workflows this engine runs, what they read and need
+    GET  /settings                   what this copy keeps for the firm that uses it: the firm's own reference,
+                                     given once at first start, and the data folder its cases are kept in
+    PUT  /settings                   save the firm's reference; new cases start with it
+    POST /samples/{workflow}         the workflow's sample case of made-up files, made and run under the firm
+                                     reference SAMPLE; asked again, it answers with the same case
     POST /cases                      create a case for a client reference, year and workflow
     POST /cases/{id}/consent         record consent; runs are refused without it
     POST /cases/{id}/documents       upload files; a file the case's workflow cannot read is refused here.
@@ -59,6 +64,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import zipfile
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -82,6 +88,7 @@ from arth_engine.local import (
     EventList,
     SystemClock,
     check_case_refs,
+    looks_like_pan,
     parse_ca_inputs,
     parse_consent,
     parse_decisions,
@@ -95,6 +102,7 @@ from arth_engine.runner import mapped_adapters, run
 from arth_engine.version import ENGINE_VERSION
 from arth_engine.workflow import WorkflowPack, check_ca_inputs
 
+from . import samples
 from .store import Conflict, NotFound, Store, data_dir
 
 FIGURES = {
@@ -146,6 +154,28 @@ class NewCase(BaseModel):
     tax_year: str
     origin: Literal["real", "synthetic"] = "real"
     workflow: str = ITR3_FNO.id
+
+
+class NewSettings(BaseModel):
+    firm_ref: str
+
+
+# The firm's own reference, saved once at first start: a short code with no spaces, so never a person's name
+FIRM_REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{1,39}")
+
+
+def firm_ref_problem(value: str) -> str | None:
+    """Why a firm's reference cannot be saved, or None. The screens give the same reasons in their words."""
+    if not value:
+        return "firm_ref is missing"
+    if not FIRM_REF.fullmatch(value):
+        return ("firm_ref must be 2 to 40 letters, digits, dots, dashes or underscores, starting with a letter "
+                "or digit, such as FIRM-001")  # fmt: skip
+    if looks_like_pan(value):
+        return "firm_ref looks like a PAN; use a short code for the firm instead"
+    if value.upper() == samples.FIRM:
+        return f"{samples.FIRM} is the firm reference of the sample cases; use another"
+    return None
 
 
 class NewConsent(BaseModel):
@@ -891,6 +921,47 @@ def create_app(root: Path | None = None) -> FastAPI:
             }
             for pack in PACKS.values()
         ]
+
+    def settings_view() -> dict:
+        return {"firm_ref": store.settings().get("firm_ref"), "data_dir": str(store.root.resolve())}
+
+    @app.get("/settings")
+    def get_settings() -> dict:
+        return settings_view()
+
+    @app.put("/settings")
+    def put_settings(body: NewSettings) -> dict:
+        firm_ref = body.firm_ref.strip()
+        problem = firm_ref_problem(firm_ref)
+        if problem:
+            raise HTTPException(422, problem)
+        store.save_settings({**store.settings(), "firm_ref": firm_ref})
+        return settings_view()
+
+    @app.post("/samples/{workflow}")
+    def make_sample(workflow: str) -> dict:
+        """The workflow's sample case under the firm reference SAMPLE: made, given its made-up files and run
+        the first time; after that, the case as it stands, with the decisions or sign-offs tried on it."""
+        sample = samples.SAMPLES.get(workflow)
+        if sample is None:
+            raise HTTPException(404, f"there is no sample case for {workflow!r}; there is one for "
+                                     f"{', '.join(samples.SAMPLES)}")  # fmt: skip
+        try:
+            case = store.create_case(samples.FIRM, sample.case_ref, sample.tax_year, "synthetic", sample.workflow)
+            made = not case["latest_run"]
+            if made:  # each step once, so a sample left half made by a stopped program is finished here
+                if case["consent"] is None:
+                    case["consent"] = samples.consent(sample, PACKS[sample.workflow].purpose, _now())
+                    store.save_case(case)
+                kept = {document["name"] for document in case["documents"]}
+                missing = [(name, blob) for name, blob in sample.files() if name not in kept]
+                if missing:
+                    store.add_documents(case["id"], missing)
+                execute(case["id"])
+            case = store.load_case(case["id"])
+            return {"case": case_view(case), "run_id": case["latest_run"], "made": made}
+        except (ArthError, NotFound, Conflict) as exc:
+            raise fail(exc) from exc
 
     @app.post("/cases")
     def create_case(body: NewCase) -> dict:

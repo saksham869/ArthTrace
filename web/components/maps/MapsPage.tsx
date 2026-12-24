@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, problemText, type FirmMaps, type StoredMap } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { describeMap, versionState } from "@/lib/maps";
+import { firmToShow } from "@/lib/settings";
 import { readRecent } from "@/lib/storage";
 import { usePageContext, useShell } from "../shell/AppShell";
 import { Badge, CopyButton, EmptyState, ErrorState, Hash, Loading, Notice, PageHeader } from "../common/ui";
@@ -28,9 +29,22 @@ export default function MapsPage() {
   usePageContext("Maps", firm || null);
 
   useEffect(() => {
-    const chosen = asked || readRecent()[0]?.firm_ref || DEMO_FIRM; // localStorage is read only in the browser
-    setFirm(chosen);
-    setDraft(chosen);
+    if (asked) {
+      setFirm(asked);
+      setDraft(asked);
+      return;
+    }
+    let live = true;
+    const show = (saved: string | null) => {
+      if (!live) return;
+      const chosen = firmToShow(saved, readRecent()[0]?.firm_ref, DEMO_FIRM); // localStorage is read only in the browser
+      setFirm(chosen);
+      setDraft(chosen);
+    };
+    api.settings().then(({ firm_ref }) => show(firm_ref), () => show(null));
+    return () => {
+      live = false;
+    };
   }, [asked]);
 
   useEffect(() => {

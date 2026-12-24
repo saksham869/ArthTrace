@@ -67,6 +67,6 @@ def test_the_built_screens_load_from_the_program(tmp_path):
     assert home.status_code == 200 and "ArthTrace" in home.text
     scripts = re.findall(r'src="(/_next/static/[^"]+\.js)"', home.text)
     assert scripts and all(client.get(script).status_code == 200 for script in scripts)
-    for page in ("/cases/", f"/cases/?id={CASE}", f"/runs/?id={RUN}", "/rules/", "/maps/", "/workflows/"):
+    for page in ("/cases/", f"/cases/?id={CASE}", f"/runs/?id={RUN}", "/rules/", "/maps/", "/workflows/", "/settings/"):
         assert client.get(page).status_code == 200, page
     assert client.get("/no-such-page/").status_code == 404

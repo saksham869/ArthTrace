@@ -560,6 +560,13 @@ export type MapRecordBody = { map: StatementMapJson; confirmed_by: string; note:
 
 export type ServiceInfo = { service: string; engine: string; see: string };
 
+// What this copy keeps for the firm that uses it (GET /settings): the firm's own reference, null until first
+// start saves one, and the folder its cases are kept in.
+export type Settings = { firm_ref: string | null; data_dir: string };
+
+// A workflow's sample case (POST /samples/{workflow}): made and run the first time, the same case after.
+export type SampleCase = { case: CaseRecord; run_id: string; made: boolean };
+
 export type NewCaseBody = { firm_ref: string; case_ref: string; tax_year: string; origin: "real" | "synthetic"; workflow: string };
 
 export type ConsentRecord = {
@@ -708,6 +715,7 @@ export function uploadDocument(
 }
 
 let workflowsOnce: Promise<Workflow[]> | null = null;
+let settingsOnce: Promise<Settings> | null = null;
 
 export const api = {
   service: () => call<ServiceInfo>("/"),
@@ -719,6 +727,20 @@ export const api = {
     });
     return workflowsOnce;
   },
+  // Fetched once per page load and kept up to date by saveSettings, so every screen shares one answer.
+  settings: (): Promise<Settings> => {
+    settingsOnce ??= call<Settings>("/settings").catch((problem) => {
+      settingsOnce = null;
+      throw problem;
+    });
+    return settingsOnce;
+  },
+  saveSettings: async (firmRef: string): Promise<Settings> => {
+    const saved = await call<Settings>("/settings", json("PUT", { firm_ref: firmRef.trim() }));
+    settingsOnce = Promise.resolve(saved);
+    return saved;
+  },
+  makeSample: (workflow: string) => call<SampleCase>(`/samples/${path(workflow)}`, { method: "POST" }),
   createCase: (body: NewCaseBody) => call<CaseRecord>("/cases", json("POST", body)),
   getCase: (caseId: string, signal?: AbortSignal) => call<CaseRecord>(`/cases/${path(caseId)}`, { signal }),
   recordConsent: (caseId: string, consent: ConsentRecord) =>

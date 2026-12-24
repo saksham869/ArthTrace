@@ -1,6 +1,6 @@
 """Starts a built ArthTrace folder as a CA firm would, checks that the screens and the service answer on this
-computer and that a case can be kept, then stops it. CI runs it on the Windows zip; it exits 0 when every check
-passes. Run it with any Python 3.12, such as the folder's own:
+computer, that a case and the firm's reference are kept and that the sample case runs, then stops it. CI runs it
+on the Windows zip; it exits 0 when every check passes. Run it with any Python 3.12, such as the folder's own:
 
     dist/ArthTrace/python/python.exe packaging/check_bundle.py dist/ArthTrace
 """
@@ -32,11 +32,11 @@ def command(bundle: Path, data: Path) -> list[str]:
     return [str(python), "-m", "arth_service.desktop", "--screens", str(bundle / "screens"), *extra]
 
 
-def ask(url: str, body: dict | None = None) -> tuple[int, str]:
+def ask(url: str, body: dict | None = None, method: str | None = None, timeout: int = 10) -> tuple[int, str]:
     data = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(url, data, {"content-type": "application/json"} if data else {})
+    request = urllib.request.Request(url, data, {"content-type": "application/json"} if data else {}, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=10) as answer:
+        with urllib.request.urlopen(request, timeout=timeout) as answer:
             return answer.status, answer.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read().decode("utf-8", "replace")
@@ -61,12 +61,17 @@ def checks(url: str, data: Path) -> list[tuple[str, bool]]:
     _, listed = ask(url + "api/workflows")
     workflows = [pack["id"] for pack in json.loads(listed or "[]")]
     made, case = ask(url + "api/cases", CASE)
+    saved, _ = ask(url + "api/settings", {"firm_ref": CASE["firm_ref"]}, "PUT")
+    sampled, sample = ask(url + "api/samples/itr3_fno", method="POST", timeout=120)  # the engine runs, once
+    run_id = json.loads(sample)["run_id"] if sampled == 200 else ""
     return [
         ("the screens open", status == 200 and "ArthTrace" in home),
         ("their scripts load", bool(scripts) and all(ask(url + script.lstrip("/"))[0] == 200 for script in scripts)),
         ("a run's page opens", ask(url + f"runs/?id={RUN}")[0] == 200),
         ("the service lists its four workflows", len(workflows) == 4),
         ("a case is kept in the data folder", made == 200 and (data / "cases" / json.loads(case)["id"]).is_dir()),
+        ("the firm's reference is kept there too", saved == 200 and (data / "settings.json").is_file()),
+        ("the sample case runs", bool(run_id) and (data / "runs" / run_id / "manifest.json").is_file()),
         ("nothing is served where nothing is", ask(url + "no-such-page/")[0] == 404),
     ]
 

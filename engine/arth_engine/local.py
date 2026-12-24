@@ -75,12 +75,17 @@ def parse_consent(raw, path) -> Consent | None:
     )
 
 
+def looks_like_pan(value: str) -> bool:
+    """Whether a reference has a PAN's shape: five letters, four digits and a letter."""
+    return bool(_PAN.fullmatch(value.strip()))
+
+
 def check_case_refs(firm_ref, case_ref, tax_year, where: str) -> None:
     """The checks every case passes, from a folder or from the service."""
     for key, value in (("firm_ref", firm_ref), ("case_ref", case_ref), ("tax_year", tax_year)):
         if not isinstance(value, str) or not value.strip():
             raise CaseFileError(f"{where}: {key} is missing")
-    if _PAN.fullmatch(case_ref.strip()):
+    if looks_like_pan(case_ref):
         raise CaseFileError(f"{where}: case_ref looks like a PAN; use a client reference instead")
     year = _TAX_YEAR.fullmatch(tax_year)
     if not year or (int(year.group(1)) + 1) % 100 != int(year.group(2)):

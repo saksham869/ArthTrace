@@ -17,7 +17,7 @@ What the screens need that the service does not offer yet, and how the web app c
 | 11 | The synthetic consent values are documented, not served | The values are copied from `service/README.md` | `lib/workflow.ts` holds them, with the workflow's data categories | An endpoint for the current consent notice and its categories |
 | 12 | No way to withdraw consent or delete a case or document set from the screens | — | Not offered | Endpoints for withdrawal and deletion, with what they keep for the record |
 | 13 | Sign-offs and maps have no login | The service cannot know which CA is at the screen | The CA types a reference, checked as the service checks it (no spaces, so no names); the Rules and Maps pages say anyone using the service can record or withdraw a sign-off or a map | Logins and roles: a sign-off or a map recorded by the signed-in CA, and withdrawal limited to that CA or the firm's administrator |
-| 14 | A firm is a typed reference, not a record | A typo shows another firm, with no sign-offs and no cases | Takes the firm from the address or the most recent case in this browser, and shows it in the top bar | Firms as records, with their cases and sign-offs under a firm id |
+| 14 | A firm is a typed reference, not a record | A typo shows another firm, with no sign-offs and no cases | Since update 44 the firm's own reference is saved once at first start (`GET` and `PUT /settings`) and new cases, the Rules page and the Maps page start with it; otherwise the firm comes from the address or the most recent case in this browser, and shows in the top bar | Firms as records, with their cases and sign-offs under a firm id |
 
 ## Closed
 

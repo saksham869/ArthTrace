@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { api, problemText, type FirmRules, type Workflow } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { confirmedCount, rulesByWorkflow, signOffKey } from "@/lib/rules";
+import { firmToShow } from "@/lib/settings";
 import { readRecent } from "@/lib/storage";
 import { orderWorkflows } from "@/lib/workflow";
 import { usePageContext, useShell } from "../shell/AppShell";
@@ -16,7 +17,8 @@ type Load = { state: "loading" } | { state: "ok"; value: FirmRules } | { state: 
 const DEMO_FIRM = "FIRM-DEMO";
 
 // Every rule the engine applies, with a firm's sign-off on each (GET /firms/{firm}/rules). The firm comes from
-// the address (?firm=), else from the most recent case in this browser, else the demo firm.
+// the address (?firm=), else it is the firm's own reference, else the firm of the most recent case in this
+// browser, else the demo firm.
 export default function RulesPage() {
   const router = useRouter();
   const params = useSearchParams();
@@ -35,9 +37,17 @@ export default function RulesPage() {
       setDraft(asked);
       return;
     }
-    const recent = readRecent()[0]?.firm_ref || DEMO_FIRM; // localStorage is read only in the browser
-    setFirm(recent);
-    setDraft(recent);
+    let live = true;
+    const show = (saved: string | null) => {
+      if (!live) return;
+      const chosen = firmToShow(saved, readRecent()[0]?.firm_ref, DEMO_FIRM); // localStorage is read only in the browser
+      setFirm(chosen);
+      setDraft(chosen);
+    };
+    api.settings().then(({ firm_ref }) => show(firm_ref), () => show(null));
+    return () => {
+      live = false;
+    };
   }, [asked]);
 
   useEffect(() => {
