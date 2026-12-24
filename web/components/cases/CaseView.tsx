@@ -10,6 +10,7 @@ import { rememberCase } from "@/lib/storage";
 import { latestRun, readiness, referenceTitle, workflowShort } from "@/lib/workflow";
 import { usePageContext } from "../shell/AppShell";
 import { Badge, EmptyState, ErrorState, Loading, Notice, OriginBadge, PageHeader } from "../common/ui";
+import DeleteCase from "./DeleteCase";
 
 // One case as the service holds it: what it has, what it still needs, and every run it has had.
 export default function CaseView({ caseId }: { caseId: string }) {
@@ -170,6 +171,7 @@ export default function CaseView({ caseId }: { caseId: string }) {
           </div>
         </section>
       </div>
+      <DeleteCase kase={kase} />
     </>
   );
 }

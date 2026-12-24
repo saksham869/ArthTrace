@@ -1,6 +1,7 @@
 // Every case in the data folder (GET /cases), as the Cases page lists it: each case's next step, and the
 // filters a CA narrows the list with, kept in the page's address so Back returns to the same list.
-import type { CaseBrief } from "./api";
+import type { CaseBrief, DeletedCase } from "./api";
+import { plural } from "./format";
 
 export type Step = "consent" | "files" | "run" | "decide" | "done";
 export type CaseStatus = { step: Step; label: string; tone: "good" | "warn" | "neutral" };
@@ -66,4 +67,32 @@ export function choices(cases: CaseBrief[]): { firms: string[]; workflows: strin
     years: distinct((brief) => brief.tax_year).reverse(),
     origins: distinct((brief) => brief.origin),
   };
+}
+
+// What deleting a case takes from this computer, said before the CA confirms it.
+export function deleteNotice(documents: number, runs: number): string {
+  const parts: string[] = [];
+  if (documents) parts.push(`its ${plural(documents, "file")}`);
+  if (runs) parts.push(runs === 1 ? "its run and the run's working papers" : `its ${plural(runs, "run")} and their working papers`);
+  const what = parts.length ? `This deletes the case from this computer, with ${parts.join(", ")}.` : "This deletes the case from this computer.";
+  return `${what} It cannot be undone. A backup made before keeps its copy.`;
+}
+
+// Deleting goes ahead only when the client reference is typed as the case has it, spaces around it aside.
+export function deleteConfirmed(typed: string, caseRef: string): boolean {
+  return typed.trim() === caseRef;
+}
+
+export function deletedWords(result: DeletedCase): string {
+  const held = [result.documents ? plural(result.documents, "file") : "", result.runs ? plural(result.runs, "run") : ""].filter(Boolean);
+  return `Case ${result.case_ref} is deleted from this computer${held.length ? `, with its ${held.join(" and ")}` : ""}.`;
+}
+
+// Why a delete did not happen, in one sentence that names the case once: the service's own reason when a file is
+// held open says so already.
+export function notDeletedWords(caseRef: string, problem: string): string {
+  const text = problem.trim().replace(/\.$/, "");
+  const upper = (words: string) => words.charAt(0).toUpperCase() + words.slice(1);
+  const said = text.toLowerCase().startsWith(`case ${caseRef.toLowerCase()} was not deleted`);
+  return said ? `${upper(text)}.` : `Case ${caseRef} was not deleted. ${upper(text)}.`;
 }

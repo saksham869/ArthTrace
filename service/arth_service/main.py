@@ -29,6 +29,8 @@ come from ArthTrace's own address or from no page at all, and no other website m
                                      an unlocked copy and the locked file's hash, never the password
                                      A scanned PDF is read once by OCR here, and the case keeps the reading
     DELETE /cases/{id}/documents/{n} take a file out of the case, and a scan's reading with it
+    DELETE /cases/{id}?confirm=      delete the case and every run made of it, once confirm names its client
+                                     reference; a file another program holds open stops it, and nothing goes (409)
     GET  /cases/{id}/readings/{sha}  a scan's reading as a CA checks it: its lines of words, corrections made
     PUT  /cases/{id}/readings/{sha}/corrections
                                      the CA's corrections to the words OCR misread; a run reads them from then on
@@ -126,7 +128,7 @@ from arth_engine.workflow import WorkflowPack, check_ca_inputs
 
 from . import about as this_copy
 from . import backups, guard, samples
-from .store import Conflict, NotFound, Store, data_dir
+from .store import Busy, Conflict, NotFound, Store, data_dir
 
 FIGURES = {
     "fo.realised_pnl": ("F&O gross profit or loss", "PNL-FIFO"),
@@ -1142,6 +1144,20 @@ def create_app(root: Path | None = None) -> FastAPI:
             return {"case_id": case_id, "added": store.add_documents(case_id, items, unlocked)}
         except (NotFound, Conflict) as exc:
             raise fail(exc) from exc
+
+    @app.delete("/cases/{case_id}")
+    def delete_case(case_id: str, confirm: str = "") -> dict:
+        """Deletes the case from the data folder, with its files and readings and every run made of it, once
+        confirm names its client reference. A backup made before keeps its copy."""
+        try:
+            case = store.load_case(case_id)
+            if confirm.strip() != case["case_ref"]:
+                raise HTTPException(422, f"to delete case {case['case_ref']}, confirm it with its client reference")
+            return store.delete_case(case_id)
+        except NotFound as exc:
+            raise fail(exc) from exc
+        except Busy as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.delete("/cases/{case_id}/documents/{name}")
     def remove_document(case_id: str, name: str) -> dict:

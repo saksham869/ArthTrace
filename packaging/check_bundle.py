@@ -1,9 +1,9 @@
-"""Starts a built ArthTrace folder as a CA firm would, checks that the screens and the service answer on this
-computer, that a case and the firm's reference are kept, that the sample case runs, that a backup of the data
-folder checks out, that it names the build it is, in a support report with no firm's or client's reference, and
-that another website can neither reach it by a name of its own, change it from its page nor show it in a frame,
-then stops it. CI runs it on the Windows zip; it exits 0 when every check passes. Run it with any
-Python 3.12, such as the folder's own:
+"""Starts a built ArthTrace folder as a CA firm would, checks that the screens and the service answer on this computer,
+that a case and the firm's reference are kept, that the sample case runs, that a backup of the data folder checks
+out, that it names the build it is, in a support report with no firm's or client's reference, that another website
+can neither reach it by a name of its own, change it from its page nor show it in a frame, and that the sample case
+is deleted with its files and run, then stops it. CI runs it on the Windows zip; it exits 0 when every check passes.
+Run it with any Python 3.12, such as the folder's own:
 
     dist/ArthTrace/python/python.exe packaging/check_bundle.py dist/ArthTrace
 """
@@ -94,6 +94,8 @@ def checks(url: str, data: Path, bundle: Path) -> list[tuple[str, bool]]:
     saved, _ = ask(url + "api/settings", {"firm_ref": CASE["firm_ref"]}, "PUT")
     sampled, sample = ask(url + "api/samples/itr3_fno", method="POST", timeout=120)  # the engine runs, once
     run_id = json.loads(sample)["run_id"] if sampled == 200 else ""
+    sample_id = json.loads(sample)["case"]["id"] if sampled == 200 else ""
+    ran = bool(run_id) and (data / "runs" / run_id / "manifest.json").is_file()  # looked at now: it is deleted below
     saved_up, backup = fetch(url + "api/backup", timeout=120)
     checked, plan = upload(url + "api/restore/check", "arthtrace-backup.zip", backup) if saved_up == 200 else (0, "{}")
     plan = json.loads(plan) if checked == 200 else {}
@@ -107,6 +109,8 @@ def checks(url: str, data: Path, bundle: Path) -> list[tuple[str, bool]]:
     about = json.loads(about or "{}")
     report = about.get("report", "")
     built = (bundle / "BUILD.txt").read_text(encoding="utf-8").splitlines()[0].strip()
+    deleted, _ = fetch(url + f"api/cases/{sample_id}?confirm=SAMPLE-FNO", method="DELETE", timeout=60)
+    left = [path.name for top in ("cases", "runs") for path in (data / top).iterdir()]
     return [
         ("the screens open", status == 200 and "ArthTrace" in home),
         ("their scripts load", bool(scripts) and all(ask(url + script.lstrip("/"))[0] == 200 for script in scripts)),
@@ -114,7 +118,7 @@ def checks(url: str, data: Path, bundle: Path) -> list[tuple[str, bool]]:
         ("the service lists its four workflows", len(workflows) == 4),
         ("a case is kept in the data folder", made == 200 and (data / "cases" / json.loads(case)["id"]).is_dir()),
         ("the firm's reference is kept there too", saved == 200 and (data / "settings.json").is_file()),
-        ("the sample case runs", bool(run_id) and (data / "runs" / run_id / "manifest.json").is_file()),
+        ("the sample case runs", ran),
         ("a backup of the data folder checks out",
          plan.get("can_restore") is True and plan.get("same") == plan.get("files", 0) > 0),  # each file here already
         ("it names the build it is",
@@ -126,6 +130,8 @@ def checks(url: str, data: Path, bundle: Path) -> list[tuple[str, bool]]:
         ("a change sent from another website's page is refused", forged == 403),  # and Cases: 2 above, so none made
         ("no other website can show its pages in a frame", framing.get("x-frame-options") == "SAMEORIGIN"
          and framing.get("content-security-policy") == "frame-ancestors 'self'"),
+        ("the sample case is deleted with its files and run, and nothing of it is left", deleted == 200
+         and sample_id not in left and run_id not in left and not any(name.startswith(".") for name in left)),
         ("nothing is served where nothing is", ask(url + "no-such-page/")[0] == 404),
     ]
 

@@ -151,6 +151,7 @@ jobs:
           test -f app/cases/page.tsx
           test -f components/cases/CasesPage.tsx
           test -f components/cases/CaseList.tsx
+          test -f components/cases/DeleteCase.tsx
           test -f components/run/RunWorkspace.tsx
           test -f app/rules/page.tsx
           test -f components/rules/RulesPage.tsx

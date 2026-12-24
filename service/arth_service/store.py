@@ -20,6 +20,11 @@ version kept: a map is never changed, only followed by a new version or withdraw
 
 What this copy of ArthTrace keeps for the firm that uses it, such as the firm's own reference, given once at
 first start, sits in settings.json at the top of the data directory.
+
+Deleting a case takes its folder and every run made of it. Each folder is first renamed to a hidden name beside
+it (.deleting-...), so a file another program holds open, such as a working paper open in Excel on Windows, stops
+the delete before anything goes; then the hidden folders are removed. Nothing lists, counts or backs up a hidden
+folder, and one left by a stop part way, as by a power cut, is removed at the next start.
 """
 from __future__ import annotations
 
@@ -27,6 +32,10 @@ import hashlib
 import json
 import os
 import re
+import secrets
+import shutil
+import stat
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -47,6 +56,46 @@ class NotFound(LookupError):
 
 class Conflict(ValueError):
     pass
+
+
+class Busy(RuntimeError):
+    """A file the change needs is held open by another program, so nothing was changed."""
+
+
+TRASH = ".deleting-"  # a folder on its way out, which nothing lists, counts or backs up
+
+
+def _rename(source: Path, target: Path, tries: int = 5, wait: float = 0.2) -> None:
+    """os.replace, tried again for a moment when refused: on Windows an antivirus scan or the search indexer can
+    hold a file briefly, where a program the CA has open holds it until it closes."""
+    for attempt in range(tries):
+        try:
+            os.replace(source, target)
+            return
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            time.sleep(wait)
+
+
+def _remove_tree(path: Path, tries: int = 5, wait: float = 0.2) -> bool:
+    """Removes a folder and all it holds, clearing a read-only mark where Windows keeps one and trying again for a
+    moment, as _rename does; False when something stays, as a file another program still holds open, which the
+    next start removes."""
+    def clear_and_retry(function, target, _exception) -> None:
+        try:
+            os.chmod(target, stat.S_IWRITE)
+            function(target)
+        except OSError:
+            pass
+
+    for attempt in range(tries):
+        shutil.rmtree(path, onexc=clear_and_retry)
+        if not path.exists():
+            return True
+        if attempt < tries - 1:
+            time.sleep(wait)
+    return False
 
 
 def _now() -> str:
@@ -81,6 +130,9 @@ class Store:
         self.firms = root / "firms"
         for folder in (self.cases, self.runs, self.firms):
             folder.mkdir(parents=True, exist_ok=True)
+        for folder in (self.cases, self.runs):
+            for left in folder.glob(f"{TRASH}*"):  # a delete stopped part way, as by a power cut: finish it
+                _remove_tree(left)
 
     # Settings: what this copy keeps for the firm that uses it, such as the firm's own reference
 
@@ -144,6 +196,34 @@ class Store:
     def save_case(self, case: dict) -> None:
         case["updated_at"] = _now()
         _write(self.case_folder(case["id"]) / "case.json", case)
+
+    def delete_case(self, case_id: str) -> dict:
+        """Deletes a case and every run made of it, or nothing: its runs' folders and then its own are renamed to
+        hidden names, and when another program holds one of their files open, those renamed so far are put back
+        and Busy says so. Then the hidden folders are removed. A run another case made is left alone."""
+        case = self.load_case(case_id)
+        folders = []
+        for run_id in dict.fromkeys(case["runs"]):
+            kept = self.runs / run_id / "service_run.json"
+            if re.fullmatch(r"[0-9a-f]{16}", run_id) and kept.is_file() and _read(kept).get("case_id") == case_id:
+                folders.append(self.runs / run_id)
+        runs = len(folders)
+        folders.append(self.case_folder(case_id))  # last: a run's working paper open in Excel stops it first
+        moved: list[tuple[Path, Path]] = []
+        try:
+            for folder in folders:
+                hidden = folder.with_name(f"{TRASH}{folder.name}-{secrets.token_hex(4)}")
+                _rename(folder, hidden)
+                moved.append((folder, hidden))
+        except OSError as exc:
+            for folder, hidden in reversed(moved):
+                _rename(hidden, folder)
+            raise Busy(f"case {case['case_ref']} was not deleted: one of its files is open in another program, such "
+                       "as a working paper in Excel. Close it, then delete the case again") from exc  # fmt: skip
+        for _, hidden in moved:
+            _remove_tree(hidden)
+        return {"deleted": case_id, "firm_ref": case["firm_ref"], "case_ref": case["case_ref"],
+                "tax_year": case["tax_year"], "documents": len(case["documents"]), "runs": runs}  # fmt: skip
 
     def all_cases(self) -> list[dict]:
         """Every case in the data folder, as load_case gives it, in no set order."""

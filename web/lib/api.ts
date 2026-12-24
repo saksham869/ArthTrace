@@ -403,6 +403,16 @@ export type CaseRecord = {
 
 // A case as the Cases page lists it (GET /cases): what it holds, and its latest run's exceptions, of which those
 // with no decision in that run are open. exceptions and open_exceptions are null when it has no run.
+// What deleting a case took from the data folder (DELETE /cases/{id}): its files and every run made of it.
+export type DeletedCase = {
+  deleted: string;
+  firm_ref: string;
+  case_ref: string;
+  tax_year: string;
+  documents: number;
+  runs: number;
+};
+
 export type CaseBrief = {
   id: string;
   firm_ref: string;
@@ -854,6 +864,9 @@ export const api = {
   uploadDocument,
   removeDocument: (caseId: string, name: string) =>
     call<CaseRecord>(`/cases/${path(caseId)}/documents/${path(name)}`, { method: "DELETE" }),
+  // The service deletes only when confirm names the case's client reference, as the CA typed it.
+  deleteCase: (caseId: string, caseRef: string) =>
+    call<DeletedCase>(`/cases/${path(caseId)}?confirm=${encodeURIComponent(caseRef)}`, { method: "DELETE" }),
   // Answers with the stored file, not the case: read the case again to show it.
   putReference: (caseId: string, kind: string, file: File) => {
     const form = new FormData();
