@@ -1,5 +1,8 @@
 """The service: the engine's API (Engine Spec), for the demo screens and for other systems.
 
+Only ArthTrace's own pages use it (guard.py): each request must name this computer as its host, each change must
+come from ArthTrace's own address or from no page at all, and no other website may show its pages in a frame.
+
     GET  /workflows                  the workflows this engine runs, what they read and need
     GET  /settings                   what this copy keeps for the firm that uses it: the firm's own reference,
                                      given once at first start, and the data folder its cases are kept in
@@ -122,7 +125,7 @@ from arth_engine.version import ENGINE_VERSION
 from arth_engine.workflow import WorkflowPack, check_ca_inputs
 
 from . import about as this_copy
-from . import backups, samples
+from . import backups, guard, samples
 from .store import Conflict, NotFound, Store, data_dir
 
 FIGURES = {
@@ -265,10 +268,11 @@ def create_app(root: Path | None = None) -> FastAPI:
     app = FastAPI(title="ArthTrace service", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_origins=list(guard.DEV_ORIGINS),  # the screens' dev server alone may read answers from another port
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(guard.LocalOnly)  # added last, so it runs first: before CORS answers anything
 
     def fail(exc: Exception) -> HTTPException:
         if isinstance(exc, NotFound):

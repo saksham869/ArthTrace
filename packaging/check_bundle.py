@@ -1,6 +1,7 @@
 """Starts a built ArthTrace folder as a CA firm would, checks that the screens and the service answer on this
 computer, that a case and the firm's reference are kept, that the sample case runs, that a backup of the data
-folder checks out and that it names the build it is, in a support report with no firm's or client's reference,
+folder checks out, that it names the build it is, in a support report with no firm's or client's reference, and
+that another website can neither reach it by a name of its own, change it from its page nor show it in a frame,
 then stops it. CI runs it on the Windows zip; it exits 0 when every check passes. Run it with any
 Python 3.12, such as the folder's own:
 
@@ -18,6 +19,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -35,8 +37,9 @@ def command(bundle: Path, data: Path) -> list[str]:
 
 
 def fetch(url: str, data: bytes | None = None, kind: str = "", method: str | None = None,
-          timeout: int = 10) -> tuple[int, bytes]:  # fmt: skip
-    request = urllib.request.Request(url, data, {"content-type": kind} if kind else {}, method=method)
+          timeout: int = 10, headers: dict[str, str] | None = None) -> tuple[int, bytes]:  # fmt: skip
+    sent = {"content-type": kind} if kind else {}
+    request = urllib.request.Request(url, data, {**sent, **(headers or {})}, method=method)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as answer:
             return answer.status, answer.read()
@@ -50,6 +53,15 @@ def ask(url: str, body: dict | None = None, method: str | None = None, timeout: 
     data = json.dumps(body).encode() if body is not None else None
     status, answer = fetch(url, data, "application/json" if data else "", method, timeout)
     return status, answer.decode("utf-8", "replace")
+
+
+def headers_of(url: str) -> dict[str, str]:
+    """The headers of the answer at an address, by lower-case name."""
+    try:
+        with urllib.request.urlopen(url, timeout=10) as answer:
+            return {name.lower(): value for name, value in answer.headers.items()}
+    except OSError:
+        return {}
 
 
 def upload(url: str, name: str, blob: bytes) -> tuple[int, str]:
@@ -85,6 +97,12 @@ def checks(url: str, data: Path, bundle: Path) -> list[tuple[str, bool]]:
     saved_up, backup = fetch(url + "api/backup", timeout=120)
     checked, plan = upload(url + "api/restore/check", "arthtrace-backup.zip", backup) if saved_up == 200 else (0, "{}")
     plan = json.loads(plan) if checked == 200 else {}
+    port = urllib.parse.urlsplit(url).port
+    rebound, _ = fetch(url + "api/cases", headers={"Host": f"news.example:{port}"})  # a website's own name for it
+    other = {**CASE, "case_ref": "SYN-CHECK-002"}
+    forged, _ = fetch(url + "api/cases", json.dumps(other).encode(), "application/json", "POST",
+                      headers={"Origin": "https://news.example"})  # fmt: skip
+    framing = headers_of(url)
     _, about = ask(url + "api/about")
     about = json.loads(about or "{}")
     report = about.get("report", "")
@@ -104,6 +122,10 @@ def checks(url: str, data: Path, bundle: Path) -> list[tuple[str, bool]]:
         ("its support report holds no firm's or client's reference",
          report.startswith("ArthTrace support report") and "Cases: 2; " in report
          and CASE["firm_ref"] not in report and CASE["case_ref"] not in report),  # the case made here and the sample
+        ("a request by another website's name for it is refused", rebound == 403),
+        ("a change sent from another website's page is refused", forged == 403),  # and Cases: 2 above, so none made
+        ("no other website can show its pages in a frame", framing.get("x-frame-options") == "SAMEORIGIN"
+         and framing.get("content-security-policy") == "frame-ancestors 'self'"),
         ("nothing is served where nothing is", ask(url + "no-such-page/")[0] == 404),
     ]
 

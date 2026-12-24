@@ -5,8 +5,10 @@ To start ArthTrace, double-click ArthTrace.bat. A black window opens, and then A
 Keep the window open while you work. To stop ArthTrace, close the window.
 
 Only this computer can reach ArthTrace. It does not listen on your network, and it sends nothing to the
-internet. Your cases are kept in the folder "ArthTrace data" in your user folder. In ArthTrace, Settings makes a
-backup of it as one zip, which restores on another computer: keep it as safely as your other client files.
+internet. Websites open in your browser cannot use it either: it takes changes only from its own pages, and no
+website can show it inside its own page. Your cases are kept in the folder "ArthTrace data" in your user folder.
+In ArthTrace, Settings makes a backup of it as one zip, which restores on another computer: keep it as safely as
+your other client files.
 
 The first time, Windows may say it protected your PC, because the file came from the internet. Click
 "More info", then "Run anyway".

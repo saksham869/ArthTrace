@@ -21,6 +21,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
+from .guard import LocalOnly
 from .main import create_app
 from .store import data_dir
 
@@ -62,6 +63,7 @@ def create_desktop_app(data: Path | None = None, screens: Path | None = None) ->
 
     app.mount("/api", create_app(data))
     app.mount("/", StaticFiles(directory=folder, html=True), name="screens")
+    app.add_middleware(LocalOnly)  # the screens too: only this computer's address, and no other site's frame
     return app
 
 
