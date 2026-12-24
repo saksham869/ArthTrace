@@ -7,9 +7,9 @@ import { firmRefProblem } from "@/lib/settings";
 import { usePageContext, useShell } from "../shell/AppShell";
 import { ErrorState, Loading, Notice, PageHeader } from "../common/ui";
 import BackupPanel from "./BackupPanel";
-import OcrPanel from "./OcrPanel";
 import FilingLabel from "./FilingLabel";
 import FirmRefField from "./FirmRefField";
+import ThisComputer from "./ThisComputer";
 
 type Load = { state: "loading" } | { state: "ok"; value: Settings } | { state: "failed"; message: string };
 
@@ -115,8 +115,8 @@ export default function SettingsPage() {
           <code className="data-path">{load.value.data_dir}</code>
         </div>
       </section>
-      <OcrPanel />
       <BackupPanel />
+      <ThisComputer />
     </>
   );
 }

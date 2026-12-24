@@ -6,6 +6,10 @@
     PUT  /settings                   save the firm's reference; new cases start with it
     GET  /ocr                        whether scans can be read on this computer: the Tesseract found and where,
                                      its languages, and when there is none, why and how to install it
+    GET  /about                      this copy: its version, the computer's system, how many cases and runs the
+                                     data folder has, the tools found (Tesseract, LibreOffice), and the report
+    GET  /about/report               the support report: the same as plain text, with no client's name, reference
+                                     or file, and paths under the user's folder written from ~
     POST /samples/{workflow}         the workflow's sample case of made-up files, made and run under the firm
                                      reference SAMPLE; asked again, it answers with the same case
     GET  /backup                     a backup of the data folder: one zip of every case, run, sign-off, map and
@@ -74,6 +78,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import platform
 import re
 import tempfile
 import zipfile
@@ -85,13 +90,14 @@ from typing import Literal
 
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse, PlainTextResponse, Response
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from arth_engine import registry
 from arth_engine.errors import AmbiguousLayout, ArthError, CaseFileError, ConsentMissing, DuplicateDocument, UnknownLayout
+from arth_engine.export import formula_check
 from arth_engine.kernel import pdf, scans, templates
 from arth_engine.kernel import maps as statement_maps
 from arth_engine.kernel.ids import document_id
@@ -115,6 +121,7 @@ from arth_engine.runner import mapped_adapters, run
 from arth_engine.version import ENGINE_VERSION
 from arth_engine.workflow import WorkflowPack, check_ca_inputs
 
+from . import about as this_copy
 from . import backups, samples
 from .store import Conflict, NotFound, Store, data_dir
 
@@ -951,10 +958,42 @@ def create_app(root: Path | None = None) -> FastAPI:
         store.save_settings({**store.settings(), "firm_ref": firm_ref})
         return settings_view()
 
+    def ocr_view() -> dict:
+        return dict(scans.ocr_status(), installer=scans.WINDOWS_INSTALLER if os.name == "nt" else None)
+
     @app.get("/ocr")
     def ocr() -> dict:
         """Whether a scan uploaded here can be read, asked of Tesseract each time, so an install shows at once."""
-        return dict(scans.ocr_status(), installer=scans.WINDOWS_INSTALLER if os.name == "nt" else None)
+        return ocr_view()
+
+    def about_view() -> dict:
+        line = this_copy.build_line()
+        version, commit = this_copy.parsed(line)
+        return {
+            "arthtrace": version,
+            "commit": commit,
+            "build": line,
+            "engine": ENGINE_VERSION,
+            "python": platform.python_version(),
+            **this_copy.system(),
+            "data_dir": str(store.root.resolve()),
+            "counts": this_copy.counts(store.root),
+            "firm_ref_saved": bool(store.settings().get("firm_ref")),
+            "workflows": list(PACKS),
+            "tools": {"ocr": ocr_view(), "formula_check": formula_check.status()},  # asked each time, as /ocr is
+        }
+
+    @app.get("/about")
+    def about() -> dict:
+        """This copy: its version, the computer's system, what the data folder holds, the tools found, and the
+        support report made from them, so a page shows the report it copies with one request."""
+        view = about_view()
+        return dict(view, report=this_copy.report(view, _now()))
+
+    @app.get("/about/report", response_class=PlainTextResponse)
+    def support_report() -> str:
+        """The support report a firm sends when something goes wrong: no client's name, reference or file."""
+        return this_copy.report(about_view(), _now())
 
     @app.post("/samples/{workflow}")
     def make_sample(workflow: str) -> dict:

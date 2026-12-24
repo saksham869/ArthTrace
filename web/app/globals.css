@@ -456,8 +456,14 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .restore-plan ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
 .restore-plan li + li { margin-top: 2px; }
 
-/* Reading scans: whether Tesseract reads scanned PDFs here (components/settings/OcrPanel.tsx) */
-.ocr-ready { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
-.ocr-ready svg { flex: none; margin-top: 2px; color: var(--good); }
-.ocr-ready p { margin: 0 0 4px; }
-.ocr-how { margin: 0; max-width: 72ch; color: var(--text-2); font-size: 13px; }
+/* Tools on this computer and this copy (components/settings/ToolsPanel.tsx, AboutPanel.tsx) */
+.tool-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; }
+.tool { display: grid; gap: 8px; }
+.tool + .tool { padding-top: 18px; border-top: 1px solid var(--border); }
+.tool-use { margin: 0; max-width: 72ch; color: var(--text-2); font-size: 13px; }
+.tool-ready { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; }
+.tool-ready svg { flex: none; margin-top: 2px; color: var(--good); }
+.tool-ready p { margin: 0 0 4px; }
+.tool-how { margin: 0; max-width: 72ch; color: var(--text-2); font-size: 13px; }
+.about-commit { display: block; color: var(--text-3); font-family: var(--mono); font-size: 12px; }
+.report-text { max-width: 96ch; field-sizing: content; font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--text); background: var(--surface-2); }

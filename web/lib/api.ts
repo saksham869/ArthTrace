@@ -598,6 +598,36 @@ export type OcrStatus = {
   installer: string | null;
 };
 
+// Whether each working paper's formulas can be recalculated on this computer: the LibreOffice found and where,
+// and when there is none, why and how to install it. LibreOffice is not started to ask.
+export type FormulaCheckStatus = {
+  available: boolean;
+  program: string | null;
+  problem: string | null;
+  install: string;
+  installer: string | null;
+};
+
+// This copy of ArthTrace (GET /about): its version from the BUILD.txt of the folder it was unzipped to (none when
+// it runs from the code), the computer's system, how much the data folder holds, the tools found, and the support
+// report made from them, which holds no client's name, reference or file and not the firm's reference.
+export type About = {
+  arthtrace: string | null;
+  commit: string | null;
+  build: string | null;
+  engine: string;
+  python: string;
+  system: string;
+  platform: string;
+  machine: string;
+  data_dir: string;
+  counts: { cases: number; runs: number; firms: number };
+  firm_ref_saved: boolean;
+  workflows: string[];
+  tools: { ocr: OcrStatus; formula_check: FormulaCheckStatus };
+  report: string;
+};
+
 // A workflow's sample case (POST /samples/{workflow}): made and run the first time, the same case after.
 export type SampleCase = { case: CaseRecord; run_id: string; made: boolean };
 
@@ -809,6 +839,8 @@ export const api = {
   },
   makeSample: (workflow: string) => call<SampleCase>(`/samples/${path(workflow)}`, { method: "POST" }),
   ocr: () => call<OcrStatus>("/ocr"),
+  // Asked each time, so Check again shows a tool installed since, with no restart.
+  about: () => call<About>("/about"),
   // The backup downloads from this address as a file, so the browser writes it straight to disk.
   backupUrl: () => `${API}/backup`,
   checkRestore: (file: File) => call<RestorePlan>("/restore/check", { method: "POST", body: backupForm(file) }),

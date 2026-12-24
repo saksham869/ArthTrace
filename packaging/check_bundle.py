@@ -1,6 +1,7 @@
 """Starts a built ArthTrace folder as a CA firm would, checks that the screens and the service answer on this
-computer, that a case and the firm's reference are kept, that the sample case runs and that a backup of the data
-folder checks out, then stops it. CI runs it on the Windows zip; it exits 0 when every check passes. Run it with any
+computer, that a case and the firm's reference are kept, that the sample case runs, that a backup of the data
+folder checks out and that it names the build it is, in a support report with no firm's or client's reference,
+then stops it. CI runs it on the Windows zip; it exits 0 when every check passes. Run it with any
 Python 3.12, such as the folder's own:
 
     dist/ArthTrace/python/python.exe packaging/check_bundle.py dist/ArthTrace
@@ -72,7 +73,7 @@ def stop(process: subprocess.Popen) -> None:
         process.kill()
 
 
-def checks(url: str, data: Path) -> list[tuple[str, bool]]:
+def checks(url: str, data: Path, bundle: Path) -> list[tuple[str, bool]]:
     status, home = ask(url)
     scripts = re.findall(r'src="(/_next/static/[^"]+\.js)"', home)
     _, listed = ask(url + "api/workflows")
@@ -84,6 +85,10 @@ def checks(url: str, data: Path) -> list[tuple[str, bool]]:
     saved_up, backup = fetch(url + "api/backup", timeout=120)
     checked, plan = upload(url + "api/restore/check", "arthtrace-backup.zip", backup) if saved_up == 200 else (0, "{}")
     plan = json.loads(plan) if checked == 200 else {}
+    _, about = ask(url + "api/about")
+    about = json.loads(about or "{}")
+    report = about.get("report", "")
+    built = (bundle / "BUILD.txt").read_text(encoding="utf-8").splitlines()[0].strip()
     return [
         ("the screens open", status == 200 and "ArthTrace" in home),
         ("their scripts load", bool(scripts) and all(ask(url + script.lstrip("/"))[0] == 200 for script in scripts)),
@@ -94,6 +99,11 @@ def checks(url: str, data: Path) -> list[tuple[str, bool]]:
         ("the sample case runs", bool(run_id) and (data / "runs" / run_id / "manifest.json").is_file()),
         ("a backup of the data folder checks out",
          plan.get("can_restore") is True and plan.get("same") == plan.get("files", 0) > 0),  # each file here already
+        ("it names the build it is",
+         about.get("build") == built and f"built from commit {about.get('commit')}" in built),
+        ("its support report holds no firm's or client's reference",
+         report.startswith("ArthTrace support report") and "Cases: 2; " in report
+         and CASE["firm_ref"] not in report and CASE["case_ref"] not in report),  # the case made here and the sample
         ("nothing is served where nothing is", ask(url + "no-such-page/")[0] == 404),
     ]
 
@@ -114,7 +124,7 @@ def main(argv: list[str]) -> int:
             found = [re.search(r"open at (http://127\.0\.0\.1:\d+/)", line) for line in list(said)]
             url = next((match[1] for match in found if match), None)
             if url and ask(url + "api/")[0] == 200:
-                results = checks(url, data)
+                results = checks(url, data, bundle)
                 break
             time.sleep(0.5)
     finally:

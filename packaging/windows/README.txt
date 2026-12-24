@@ -16,8 +16,15 @@ Nothing else needs installing. Two tools are used when they are on this computer
   https://github.com/UB-Mannheim/tesseract/wiki, keeping English: ArthTrace finds it where the installer puts
   it, and its Settings page says whether it does. Without it, ArthTrace refuses a scan and says how to give it a
   reading made on another computer.
-- LibreOffice checks the formulas in each working paper. Without it, the working paper is still made.
+- LibreOffice checks the formulas in each working paper. Install it with the Windows installer from
+  https://www.libreoffice.org/download/download/: ArthTrace finds it where the installer puts it. Without it,
+  the working paper is still made, without the check.
+Settings, under Tools on this computer, says which of the two ArthTrace finds.
 
 A new version: unzip it beside this one and start its ArthTrace.bat. Your cases stay in "ArthTrace data".
 
 BUILD.txt names the version of ArthTrace in this folder and every package it carries.
+
+When something goes wrong, open Settings and use Copy the support report under This copy, then paste it into
+your message about the problem. It holds the version, this computer's system, the tools found and how many
+cases there are, and never a client's name, reference or file. The page shows the whole report first.
