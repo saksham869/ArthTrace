@@ -588,6 +588,33 @@ export type Settings = { firm_ref: string | null; data_dir: string };
 // A workflow's sample case (POST /samples/{workflow}): made and run the first time, the same case after.
 export type SampleCase = { case: CaseRecord; run_id: string; made: boolean };
 
+// A case or a firm's sign-offs or maps that are here and in a backup with other contents: it stops a restore.
+export type RestoreClash = {
+  kind: "case" | "firm";
+  id: string;
+  case_ref?: string | null;
+  firm_ref?: string | null;
+  tax_year?: string | null;
+  files: string[];
+};
+
+// What restoring a backup here would do (POST /restore/check), or did (POST /restore, with restored: true).
+// add counts what the data folder lacks; same, what is here already; kept, what is here with other contents and
+// stays: this copy's settings, its sample cases and its runs.
+export type RestorePlan = {
+  format: string;
+  made_at: string | null;
+  engine: string | null;
+  holds: { cases?: number; runs?: number; firms?: number };
+  files: number;
+  add: { files: number; cases: number; runs: number; firms: number; settings: boolean };
+  same: number;
+  kept: { files: number; settings: boolean; sample_cases: number; runs: number };
+  clashes: RestoreClash[];
+  can_restore: boolean;
+  restored?: boolean;
+};
+
 export type NewCaseBody = { firm_ref: string; case_ref: string; tax_year: string; origin: "real" | "synthetic"; workflow: string };
 
 export type ConsentRecord = {
@@ -735,6 +762,12 @@ export function uploadDocument(
   });
 }
 
+function backupForm(file: File): FormData {
+  const form = new FormData();
+  form.append("file", file, file.name);
+  return form;
+}
+
 let workflowsOnce: Promise<Workflow[]> | null = null;
 let settingsOnce: Promise<Settings> | null = null;
 
@@ -762,6 +795,10 @@ export const api = {
     return saved;
   },
   makeSample: (workflow: string) => call<SampleCase>(`/samples/${path(workflow)}`, { method: "POST" }),
+  // The backup downloads from this address as a file, so the browser writes it straight to disk.
+  backupUrl: () => `${API}/backup`,
+  checkRestore: (file: File) => call<RestorePlan>("/restore/check", { method: "POST", body: backupForm(file) }),
+  restore: (file: File) => call<RestorePlan>("/restore", { method: "POST", body: backupForm(file) }),
   // Every case in the data folder, the one changed last first.
   listCases: async (signal?: AbortSignal): Promise<CaseBrief[]> => (await call<{ cases: CaseBrief[] }>("/cases", { signal })).cases,
   createCase: (body: NewCaseBody) => call<CaseRecord>("/cases", json("POST", body)),

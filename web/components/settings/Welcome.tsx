@@ -1,6 +1,7 @@
 "use client";
 
 import { FolderLock, Loader2 } from "lucide-react";
+import Link from "next/link";
 import { useRef, useState, type FormEvent } from "react";
 import { api, problemText, type Settings } from "@/lib/api";
 import { firmRefProblem, SAMPLE_FIRM } from "@/lib/settings";
@@ -80,7 +81,8 @@ export default function Welcome({ settings, onSaved }: { settings: Settings; onS
         <p className="section-body data-folder">
           <FolderLock size={16} aria-hidden="true" />
           <span>
-            Cases stay on this computer, in <code>{settings.data_dir}</code>
+            Cases stay on this computer, in <code>{settings.data_dir}</code>. Moving from another computer?{" "}
+            <Link href="/settings/#restore">Restore a backup</Link> in Settings.
           </span>
         </p>
       </div>

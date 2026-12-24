@@ -443,3 +443,15 @@ input[type="checkbox"], input[type="radio"] { width: 16px; height: 16px; accent-
 .case-step { display: inline-flex; border-radius: 4px; text-decoration: none; }
 .case-step:hover .badge { filter: brightness(0.97); text-decoration: underline; }
 .case-count .link-button { text-decoration: underline; text-underline-offset: 2px; }
+
+/* Backups: download one, or restore one after its check (components/settings/BackupPanel.tsx) */
+.settings-section .section-body + .section-body { border-top: 1px solid var(--border); }
+.settings-section h3 { font-size: 13px; font-weight: 600; }
+.backup-row { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.backup-text { max-width: 72ch; }
+.backup-text p { margin: 4px 0 0; color: var(--text-2); font-size: 13px; }
+.file-input { font-size: 13px; color: var(--text-2); }
+.file-input::file-selector-button { font: inherit; font-weight: 500; height: 32px; margin-right: 10px; padding: 0 12px; border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); color: var(--text); cursor: pointer; }
+.file-input::file-selector-button:hover { background: var(--surface-2); }
+.restore-plan ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; }
+.restore-plan li + li { margin-top: 2px; }

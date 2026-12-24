@@ -6,6 +6,7 @@ import { api, problemText, type Settings } from "@/lib/api";
 import { firmRefProblem } from "@/lib/settings";
 import { usePageContext, useShell } from "../shell/AppShell";
 import { ErrorState, Loading, Notice, PageHeader } from "../common/ui";
+import BackupPanel from "./BackupPanel";
 import FilingLabel from "./FilingLabel";
 import FirmRefField from "./FirmRefField";
 
@@ -37,6 +38,11 @@ export default function SettingsPage() {
   useEffect(() => {
     read();
   }, [read]);
+
+  // A link to /settings/#restore, as from the first start, lands on Restore once the page is drawn.
+  useEffect(() => {
+    if (load.state === "ok" && window.location.hash === "#restore") document.getElementById("restore")?.scrollIntoView({ block: "start" });
+  }, [load.state]);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -108,6 +114,7 @@ export default function SettingsPage() {
           <code className="data-path">{load.value.data_dir}</code>
         </div>
       </section>
+      <BackupPanel />
     </>
   );
 }

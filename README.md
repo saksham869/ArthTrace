@@ -2,7 +2,7 @@
 
 ArthTrace reconciles a trader's broker files and AIS into a source-linked ITR-3 working paper for CA firms. Every figure walks back to the file and row it came from, and every run ends in a manifest hash that anyone can recompute.
 
-This repository holds the engine, the service API around it and the screens. On a CA firm's computer they run as one program, `arthtrace`, that listens on that computer only and keeps every case in its own data folder. On first start it asks once for the firm's reference, which every case is filed under, and offers a sample case of made-up files, run by the engine, to look at first.
+This repository holds the engine, the service API around it and the screens. On a CA firm's computer they run as one program, `arthtrace`, that listens on that computer only and keeps every case in its own data folder. On first start it asks once for the firm's reference, which every case is filed under, and offers a sample case of made-up files, run by the engine, to look at first. Its Settings page makes a backup of the data folder, one zip with each file's SHA-256, which restores on another computer without changing anything already there.
 
 ## Layout
 

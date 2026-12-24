@@ -1,6 +1,7 @@
 """Starts a built ArthTrace folder as a CA firm would, checks that the screens and the service answer on this
-computer, that a case and the firm's reference are kept and that the sample case runs, then stops it. CI runs it
-on the Windows zip; it exits 0 when every check passes. Run it with any Python 3.12, such as the folder's own:
+computer, that a case and the firm's reference are kept, that the sample case runs and that a backup of the data
+folder checks out, then stops it. CI runs it on the Windows zip; it exits 0 when every check passes. Run it with any
+Python 3.12, such as the folder's own:
 
     dist/ArthTrace/python/python.exe packaging/check_bundle.py dist/ArthTrace
 """
@@ -32,16 +33,32 @@ def command(bundle: Path, data: Path) -> list[str]:
     return [str(python), "-m", "arth_service.desktop", "--screens", str(bundle / "screens"), *extra]
 
 
-def ask(url: str, body: dict | None = None, method: str | None = None, timeout: int = 10) -> tuple[int, str]:
-    data = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(url, data, {"content-type": "application/json"} if data else {}, method=method)
+def fetch(url: str, data: bytes | None = None, kind: str = "", method: str | None = None,
+          timeout: int = 10) -> tuple[int, bytes]:  # fmt: skip
+    request = urllib.request.Request(url, data, {"content-type": kind} if kind else {}, method=method)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as answer:
-            return answer.status, answer.read().decode("utf-8", "replace")
+            return answer.status, answer.read()
     except urllib.error.HTTPError as exc:
-        return exc.code, exc.read().decode("utf-8", "replace")
+        return exc.code, exc.read()
     except OSError:
-        return 0, ""
+        return 0, b""
+
+
+def ask(url: str, body: dict | None = None, method: str | None = None, timeout: int = 10) -> tuple[int, str]:
+    data = json.dumps(body).encode() if body is not None else None
+    status, answer = fetch(url, data, "application/json" if data else "", method, timeout)
+    return status, answer.decode("utf-8", "replace")
+
+
+def upload(url: str, name: str, blob: bytes) -> tuple[int, str]:
+    """A file sent as a form would send it, as the screens send a backup to restore."""
+    boundary = "arthtrace-check-" + os.urandom(8).hex()
+    head = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
+            "Content-Type: application/zip\r\n\r\n")
+    body = head.encode() + blob + f"\r\n--{boundary}--\r\n".encode()
+    status, answer = fetch(url, body, f"multipart/form-data; boundary={boundary}", "POST", timeout=120)
+    return status, answer.decode("utf-8", "replace")
 
 
 def stop(process: subprocess.Popen) -> None:
@@ -64,6 +81,9 @@ def checks(url: str, data: Path) -> list[tuple[str, bool]]:
     saved, _ = ask(url + "api/settings", {"firm_ref": CASE["firm_ref"]}, "PUT")
     sampled, sample = ask(url + "api/samples/itr3_fno", method="POST", timeout=120)  # the engine runs, once
     run_id = json.loads(sample)["run_id"] if sampled == 200 else ""
+    saved_up, backup = fetch(url + "api/backup", timeout=120)
+    checked, plan = upload(url + "api/restore/check", "arthtrace-backup.zip", backup) if saved_up == 200 else (0, "{}")
+    plan = json.loads(plan) if checked == 200 else {}
     return [
         ("the screens open", status == 200 and "ArthTrace" in home),
         ("their scripts load", bool(scripts) and all(ask(url + script.lstrip("/"))[0] == 200 for script in scripts)),
@@ -72,6 +92,8 @@ def checks(url: str, data: Path) -> list[tuple[str, bool]]:
         ("a case is kept in the data folder", made == 200 and (data / "cases" / json.loads(case)["id"]).is_dir()),
         ("the firm's reference is kept there too", saved == 200 and (data / "settings.json").is_file()),
         ("the sample case runs", bool(run_id) and (data / "runs" / run_id / "manifest.json").is_file()),
+        ("a backup of the data folder checks out",
+         plan.get("can_restore") is True and plan.get("same") == plan.get("files", 0) > 0),  # each file here already
         ("nothing is served where nothing is", ask(url + "no-such-page/")[0] == 404),
     ]
 

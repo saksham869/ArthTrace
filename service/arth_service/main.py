@@ -6,6 +6,11 @@
     PUT  /settings                   save the firm's reference; new cases start with it
     POST /samples/{workflow}         the workflow's sample case of made-up files, made and run under the firm
                                      reference SAMPLE; asked again, it answers with the same case
+    GET  /backup                     a backup of the data folder: one zip of every case, run, sign-off, map and
+                                     the settings, with each file's SHA-256 in its backup.json
+    POST /restore/check              what restoring a backup here would add, keep and clash with; nothing is written
+    POST /restore                    restore it: it adds what this data folder lacks and never changes a file here,
+                                     and with any clash it restores nothing (409)
     GET  /cases                      every case in the data folder, last changed first, with its files, runs and
                                      the exceptions of its latest run still open; ?firm= keeps one firm's
     POST /cases                      create a case for a client reference, year and workflow
@@ -66,7 +71,9 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import re
+import tempfile
 import zipfile
 from dataclasses import replace
 from datetime import date, datetime, timezone
@@ -77,6 +84,8 @@ from typing import Literal
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
+from starlette.background import BackgroundTask
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from arth_engine import registry
@@ -104,7 +113,7 @@ from arth_engine.runner import mapped_adapters, run
 from arth_engine.version import ENGINE_VERSION
 from arth_engine.workflow import WorkflowPack, check_ca_inputs
 
-from . import samples
+from . import backups, samples
 from .store import Conflict, NotFound, Store, data_dir
 
 FIGURES = {
@@ -1345,6 +1354,64 @@ def create_app(root: Path | None = None) -> FastAPI:
                 archive.writestr(info, f"{sha}  manifest.json\n")
             pack.write_bytes(buffer.getvalue())
         return FileResponse(pack, media_type="application/zip", filename=f"arthtrace-evidence-{run_id}.zip")
+
+    @app.get("/backup")
+    def download_backup() -> FileResponse:
+        """A backup of the whole data folder, made now, as one zip; the copy made for the download is then removed."""
+        handle, name = tempfile.mkstemp(prefix="arthtrace-backup-", suffix=".zip")
+        os.close(handle)
+        made = Path(name)
+        try:
+            backups.write_backup(store.root, made, _now(), ENGINE_VERSION)
+        except Exception:
+            made.unlink(missing_ok=True)
+            raise
+        when = datetime.now().strftime("%Y-%m-%d-%H%M")  # this computer's own time, as its files show it
+        return FileResponse(made, media_type="application/zip", filename=f"arthtrace-backup-{when}.zip",
+                            background=BackgroundTask(made.unlink, missing_ok=True))  # fmt: skip
+
+    async def received(upload: UploadFile) -> Path:
+        """An uploaded backup in a file of its own, read once: it is checked, then removed."""
+        handle, name = tempfile.mkstemp(prefix="arthtrace-restore-", suffix=".zip")
+        with os.fdopen(handle, "wb") as sink:
+            while chunk := await upload.read(1 << 20):
+                sink.write(chunk)
+        return Path(name)
+
+    def clash_words(clashes: list[dict]) -> str:
+        named = []
+        for clash in clashes:
+            if clash["kind"] == "case":
+                refs = f"{clash.get('case_ref')} of {clash.get('firm_ref')}, {clash.get('tax_year')}"
+                named.append(f"case {refs} ({clash['id']})")
+            else:
+                named.append(f"the sign-offs or maps of {clash.get('firm_ref') or 'a firm'}")
+        return (f"nothing was restored: {len(clashes)} {'thing is' if len(clashes) == 1 else 'things are'} here and in "
+                f"the backup with other contents: {'; '.join(named)}. Restore into a data folder that does not hold "
+                "them, such as a new one")  # fmt: skip
+
+    @app.post("/restore/check")
+    async def check_restore(file: UploadFile = File(...)) -> dict:
+        path = await received(file)
+        try:
+            return (await run_in_threadpool(backups.check, store.root, path)).view()
+        except backups.BadBackup as exc:
+            raise HTTPException(422, f"{file.filename or 'that file'} cannot be restored: {exc}") from exc
+        finally:
+            path.unlink(missing_ok=True)
+
+    @app.post("/restore")
+    async def restore_backup(file: UploadFile = File(...)) -> dict:
+        path = await received(file)
+        try:
+            plan = await run_in_threadpool(backups.restore, store.root, path)
+        except backups.BadBackup as exc:
+            raise HTTPException(422, f"{file.filename or 'that file'} cannot be restored: {exc}") from exc
+        finally:
+            path.unlink(missing_ok=True)
+        if plan.clashes:
+            raise HTTPException(409, clash_words(plan.clashes))
+        return dict(plan.view(), restored=True)
 
     @app.get("/rules")
     def rules() -> list[dict]:
