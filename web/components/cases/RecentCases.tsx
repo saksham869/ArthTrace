@@ -2,6 +2,7 @@
 
 import { FolderOpen, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { casePath, runPath } from "@/lib/navigation";
 import { useEffect, useState } from "react";
 import { taxYearLabel } from "@/lib/format";
 import { forgetCase, readRecent, type RecentCase } from "@/lib/storage";
@@ -71,20 +72,20 @@ export default function RecentCases() {
                   {items.map((item) => (
                     <tr key={item.case_id}>
                       <td>
-                        <Link href={`/cases/${item.case_id}`}>{item.case_ref}</Link>
+                        <Link href={casePath(item.case_id)}>{item.case_ref}</Link>
                         <div className="tiny faint mono">{item.case_id}</div>
                       </td>
                       <td>{item.firm_ref}</td>
                       <td>{taxYearLabel(item.tax_year)}</td>
                       <td className="small">{workflowShort(item.workflow)}</td>
-                      <td>{item.last_run_id ? <Link href={`/runs/${item.last_run_id}`} className="mono small">{item.last_run_id}</Link> : <span className="faint small">No run yet</span>}</td>
+                      <td>{item.last_run_id ? <Link href={runPath(item.last_run_id)} className="mono small">{item.last_run_id}</Link> : <span className="faint small">No run yet</span>}</td>
                       <td className="actions">
                         <span className="row" style={{ justifyContent: "flex-end", flexWrap: "nowrap" }}>
-                          <Link href={`/cases/${item.case_id}`} className="btn sm">
+                          <Link href={casePath(item.case_id)} className="btn sm">
                             <FolderOpen size={14} aria-hidden="true" /> Open case
                           </Link>
                           {item.last_run_id && (
-                            <Link href={`/runs/${item.last_run_id}`} className="btn sm">
+                            <Link href={runPath(item.last_run_id)} className="btn sm">
                               Open last run
                             </Link>
                           )}

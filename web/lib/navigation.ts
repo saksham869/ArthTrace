@@ -16,10 +16,20 @@ export function isRunId(value: string | null | undefined): value is string {
   return typeof value === "string" && RUN_ID.test(value);
 }
 
+// A run's page and a case's: the id rides in the address's query, so the screens can be built as plain files
+// that the service shows itself (arthtrace), with no page per run or case.
+export function runPath(id: string): string {
+  return `/runs/?id=${encodeURIComponent(id)}`;
+}
+
+export function casePath(id: string): string {
+  return `/cases/?id=${encodeURIComponent(id)}`;
+}
+
 // The address of the new run, carrying the old one so the page can say what happened.
 export function runAfterChange(previous: string, next: string, why: RunChange): string {
   if (!isRunId(previous) || !isRunId(next)) throw new Error("not a run id");
-  return `/runs/${next}?from=${previous}&after=${why}`;
+  return `${runPath(next)}&from=${previous}&after=${why}`;
 }
 
 export type RunBanner = { previous: string; why: RunChange } | null;

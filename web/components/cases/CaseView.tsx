@@ -2,6 +2,7 @@
 
 import { ArrowRight, FileText, Play } from "lucide-react";
 import Link from "next/link";
+import { runPath } from "@/lib/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError, problemText, type CaseRecord, type ConsentRecord, type Workflow } from "@/lib/api";
 import { fileSize, formatDateTime, plural, taxYearLabel } from "@/lib/format";
@@ -62,7 +63,7 @@ export default function CaseView({ caseId }: { caseId: string }) {
               {ready.ready ? "Review and run" : "Continue setting up"} <ArrowRight size={14} aria-hidden="true" />
             </Link>
             {latest && (
-              <Link href={`/runs/${latest}`} className="btn primary">
+              <Link href={runPath(latest)} className="btn primary">
                 <Play size={14} aria-hidden="true" /> Open latest run
               </Link>
             )}
@@ -148,12 +149,12 @@ export default function CaseView({ caseId }: { caseId: string }) {
                 {runs.map((id) => (
                   <li key={id} style={{ gridTemplateColumns: "minmax(0, 1fr) auto" }}>
                     <span className="row">
-                      <Link href={`/runs/${id}`} className="mono">
+                      <Link href={runPath(id)} className="mono">
                         {id}
                       </Link>
                       {id === latest && <Badge tone="accent" title="The run the case's inputs give now">Latest</Badge>}
                     </span>
-                    <Link href={`/runs/${id}`} className="btn sm">
+                    <Link href={runPath(id)} className="btn sm">
                       Open
                     </Link>
                   </li>

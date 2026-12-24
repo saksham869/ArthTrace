@@ -2,6 +2,7 @@
 
 import { CheckCircle2, CircleDashed, Loader2, Play } from "lucide-react";
 import Link from "next/link";
+import { runPath } from "@/lib/navigation";
 import { type CaseRecord, type ConsentRecord, type Workflow } from "@/lib/api";
 import { formatDateTime, plural, taxYearLabel } from "@/lib/format";
 import { isFamily, latestRun, readiness, referenceTitle } from "@/lib/workflow";
@@ -82,10 +83,10 @@ export default function ReviewStep({
         )}
       </dl>
 
-      {runs.length > 0 && (
+      {runs.length > 0 && latest && (
         <Notice tone="info">
           This case has {plural(runs.length, "run")} already. The latest is{" "}
-          <Link href={`/runs/${latest}`} className="mono">
+          <Link href={runPath(latest)} className="mono">
             {latest}
           </Link>
           . A run with the same files, inputs and decisions is the same run; anything new makes a new one, and earlier runs stay as they were.

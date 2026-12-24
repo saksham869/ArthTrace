@@ -2,7 +2,7 @@
 
 Everything here uses the made-up files in `testpack/out`. Never use a real client's files in a demo, a screenshot or a recording.
 
-**Before you start:** from the repository root, run `./demo.sh`. It makes the test files, starts the service on port 8000 and the app on port 3000. Open http://localhost:3000. Use a new client reference for each case (SYN-DEMO-01, SYN-DEMO-02, …): the same reference continues the same case, by design. To start from an empty list of cases, point the service at a new data folder: `ARTH_DATA=~/arth-private/demo-fresh ./demo.sh`.
+**Before you start:** from the repository root, run `./demo.sh`. It makes the test files, builds the screens and starts ArthTrace as one program, which opens in your browser (at http://127.0.0.1:8710, or the next free port, as it prints). Use a new client reference for each case (SYN-DEMO-01, SYN-DEMO-02, …): the same reference continues the same case, by design. To start from an empty list of cases, point the service at a new data folder: `ARTH_DATA=~/arth-private/demo-fresh ./demo.sh`.
 
 ## The path (about two minutes)
 

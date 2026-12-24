@@ -31,5 +31,7 @@ nse-small/
 # Web build output and packages
 node_modules/
 .next/
+# the screens built as plain files (ARTH_EXPORT=1 npm run build), which the one program shows
+web/out/
 web/next-env.d.ts
 *.tsbuildinfo

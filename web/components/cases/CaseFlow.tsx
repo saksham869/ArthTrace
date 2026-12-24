@@ -2,6 +2,7 @@
 
 import { ArrowLeft, ArrowRight, Check } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { runPath } from "@/lib/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, FNO, problemText, type CaseRecord, type Workflow } from "@/lib/api";
 import { rememberCase } from "@/lib/storage";
@@ -153,7 +154,7 @@ export default function CaseFlow() {
       const known = (kase.runs ?? []).includes(result.id);
       rememberCase({ case_id: kase.id, firm_ref: kase.firm_ref, case_ref: kase.case_ref, tax_year: kase.tax_year, workflow: kase.workflow, last_run_id: result.id });
       if (known) toast("info", "Nothing has changed since this run: the same files and inputs give the same run.");
-      router.push(`/runs/${result.id}`);
+      router.push(runPath(result.id));
     } catch (problem) {
       setRunError(problemText(problem, "The run did not start."));
       setRunning(false);

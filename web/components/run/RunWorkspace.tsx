@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, ApiError, DIVIDENDS, problemText, type CaseRecord, type DecisionRecord, type Exception, type Figure, type Run, type Workflow } from "@/lib/api";
 import { plural } from "@/lib/format";
-import { afterChange, afterDecision, bannerText, readRunBanner, type RunChange } from "@/lib/navigation";
+import { afterChange, afterDecision, bannerText, casePath, readRunBanner, runPath, type RunChange } from "@/lib/navigation";
 import { rememberCase } from "@/lib/storage";
 import { groupFigures, latestRun } from "@/lib/workflow";
 import { usePageContext, useShell } from "../shell/AppShell";
@@ -197,11 +197,11 @@ export default function RunWorkspace({ runId }: { runId: string }) {
       {misfiled && (
         <Notice tone="bad">
           <strong>Your decision was recorded in another case.</strong> The service found this exception in case{" "}
-          <Link href={`/cases/${misfiled.caseId}`} className="mono">
+          <Link href={casePath(misfiled.caseId)} className="mono">
             {misfiled.caseId}
           </Link>
           , which holds the same files, and made its run{" "}
-          <Link href={`/runs/${misfiled.runId}`} className="mono">
+          <Link href={runPath(misfiled.runId)} className="mono">
             {misfiled.runId}
           </Link>{" "}
           there. This case and this run are unchanged.
@@ -210,7 +210,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
       {banner && (
         <Notice tone="good">
           <strong>{bannerText(banner)}.</strong> This is the new run, <span className="mono">{current.id}</span>. The run before it,{" "}
-          <Link href={`/runs/${banner.previous}`} className="mono">
+          <Link href={runPath(banner.previous)} className="mono">
             {banner.previous}
           </Link>
           , stays exactly as it was.
@@ -219,7 +219,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
       {stale && newest && (
         <Notice tone="warn">
           This is an earlier run of the case. A newer one exists:{" "}
-          <Link href={`/runs/${newest}`} className="mono">
+          <Link href={runPath(newest)} className="mono">
             {newest}
           </Link>
           . This run stays as it was, for the record.
@@ -242,7 +242,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
         {kase && (kase.runs?.length ?? 0) > 1 && (
           <>
             <span className="faint">·</span>
-            <Link href={`/cases/${kase.id}`} className="row" style={{ gap: 4 }}>
+            <Link href={casePath(kase.id)} className="row" style={{ gap: 4 }}>
               <History size={14} aria-hidden="true" /> {plural(kase.runs?.length ?? 0, "run")} of this case
             </Link>
           </>
@@ -328,7 +328,7 @@ export default function RunWorkspace({ runId }: { runId: string }) {
 
       {kase && (
         <p className="small faint row">
-          <Link href={`/cases/${kase.id}`} className="row" style={{ gap: 4 }}>
+          <Link href={casePath(kase.id)} className="row" style={{ gap: 4 }}>
             Case {kase.case_ref} <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </p>

@@ -146,8 +146,10 @@ jobs:
         working-directory: web
         run: |
           test -f app/page.tsx
-          test -f "app/runs/[id]/page.tsx"
-          test -f "app/cases/[id]/page.tsx"
+          test -f app/runs/page.tsx
+          test -f components/run/RunPage.tsx
+          test -f app/cases/page.tsx
+          test -f components/cases/CasesPage.tsx
           test -f components/run/RunWorkspace.tsx
           test -f app/rules/page.tsx
           test -f components/rules/RulesPage.tsx
@@ -160,3 +162,14 @@ jobs:
       - name: Build (type-checks every page and test)
         working-directory: web
         run: npm run build
+      - name: Build the screens as plain files, as ArthTrace shows them on a CA firm's computer
+        working-directory: web
+        run: ARTH_EXPORT=1 npm run build && test -f out/index.html && test -f out/runs/index.html && test -f out/404.html
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Show the built screens and the service as one program (arthtrace)
+        working-directory: service
+        run: |
+          pip install -e ../engine -e . pytest httpx
+          ARTH_SCREENS="$GITHUB_WORKSPACE/web/out" pytest -q -rs tests/test_desktop.py

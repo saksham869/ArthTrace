@@ -12,6 +12,7 @@ dependencies = [
 
 [project.scripts]
 arth-service = "arth_service.main:serve"
+arthtrace = "arth_service.desktop:main"
 
 [tool.uv.sources]
 arth-engine = { path = "../engine", editable = true }
