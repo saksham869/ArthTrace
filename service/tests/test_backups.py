@@ -36,6 +36,15 @@ def backup_of(client: TestClient) -> bytes:
     return response.content
 
 
+def made_later(path: Path) -> None:
+    """Give a record the times of another day, as a copy made on another computer has, whatever the clock read."""
+    record = json.loads(path.read_text(encoding="utf-8"))
+    for key in ("created_at", "updated_at"):
+        if key in record:
+            record[key] = "2026-12-25T09:00:00+00:00"
+    path.write_text(json.dumps(record, indent=2, sort_keys=True), encoding="utf-8")
+
+
 def upload(blob: bytes, name: str = "arthtrace-backup.zip") -> dict:
     return {"file": (name, blob, "application/zip")}
 
@@ -112,8 +121,10 @@ def test_the_sample_case_runs_and_firm_reference_here_are_kept(first, tmp_path):
     blob = backup_of(client)
     other, elsewhere = computer(tmp_path, "second")
     other.put("/settings", json={"firm_ref": "FIRM-002"})
-    other.post("/samples/itr3_fno")  # its own sample case, made at another time
+    other.post("/samples/itr3_fno")  # its own sample case and run, the same run id as the first computer's
     sample = next(case for case in other.get("/cases").json()["cases"] if case["firm_ref"] == "SAMPLE")
+    made_later(elsewhere / "cases" / sample["id"] / "case.json")  # made in the same second, they would match
+    made_later(elsewhere / "runs" / sample["latest_run"] / "service_run.json")
     sample_before = (elsewhere / "cases" / sample["id"] / "case.json").read_bytes()
     plan = other.post("/restore/check", files=upload(blob)).json()
     assert plan["can_restore"] is True
