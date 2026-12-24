@@ -1,0 +1,1463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ArthTrace: financial evidence infrastructure</title>
+<meta name="description" content="ArthTrace is financial evidence infrastructure: one engine that reads the records behind a number, checks every row, and shows the file, the page and the row each figure came from.">
+<meta name="theme-color" content="#000000">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ArthTrace">
+<meta property="og:title" content="ArthTrace: financial evidence infrastructure">
+<meta property="og:description" content="One engine that reads the records behind a number, checks every row, and shows the file, the page and the row each figure came from.">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="logo/mark-64.png">
+<link rel="preload" href="fonts/instrument-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/instrument-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:"Instrument Serif";font-weight:400;font-display:swap;src:url(fonts/instrument-serif-400.woff2) format("woff2")}
+@font-face{font-family:"Instrument Sans";font-weight:400;font-display:swap;src:url(fonts/instrument-sans-400.woff2) format("woff2")}
+@font-face{font-family:"Instrument Sans";font-weight:500;font-display:swap;src:url(fonts/instrument-sans-500.woff2) format("woff2")}
+@font-face{font-family:"Instrument Sans";font-weight:600;font-display:swap;src:url(fonts/instrument-sans-600.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(fonts/jetbrains-mono-400.woff2) format("woff2")}
+@font-face{font-family:Unbounded;font-weight:600;font-display:swap;src:url(fonts/unbounded-600.woff2) format("woff2")}
+@font-face{font-family:"Rupee Text";font-weight:100 900;font-display:swap;unicode-range:U+20B9;src:url(fonts/rupee-text.woff2) format("woff2")}
+@font-face{font-family:"Rupee Mono";font-weight:400;font-display:swap;unicode-range:U+20B9;src:url(fonts/rupee-mono.woff2) format("woff2")}
+:root{color-scheme:dark;--ink:#f3f5ff;--mist:#bfc7ee;--dim:#9aa5d8;--line:rgba(255,255,255,.13);--line2:rgba(255,255,255,.26);--glass:rgba(255,255,255,.045);--teal:#19e0cc;--blue:#3d5cff;--link:#a3b3ff;--red:#ff7a5c;--serif:"Instrument Serif","Rupee Text",Georgia,serif;--sans:"Instrument Sans","Rupee Text",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono","Rupee Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--brand:Unbounded,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{background:#000;scroll-behavior:smooth;scroll-padding-top:88px}
+body{margin:0;background:#000;color:var(--ink);font:16px/1.6 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;font-weight:400}
+p,ul,ol,dl,dd,figure{margin:0}
+a{color:var(--link);text-underline-offset:3px}
+img{display:block;max-width:100%}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+#space{position:fixed;inset:0;z-index:0;display:block;width:100%;height:100%;background:#000}
+.no-gl #space{background:#000 radial-gradient(1.2px 1.2px at 12% 18%,#fff,transparent) 0 0/420px 420px,radial-gradient(1px 1px at 63% 41%,#c9d2ff,transparent) 0 0/360px 360px,radial-gradient(1px 1px at 37% 77%,#fff,transparent) 0 0/300px 300px,radial-gradient(1.4px 1.4px at 85% 62%,#19e0cc,transparent) 0 0/520px 520px}
+.tags{position:fixed;inset:0;z-index:1;pointer-events:none;overflow:hidden;transition:opacity .4s}
+.tag3{position:absolute;left:0;top:0;padding:4px 8px 4px 10px;font:400 11px/1.25 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:#e3e8ff;white-space:nowrap;background:rgba(0,0,0,.42);opacity:0;transition:opacity .6s;will-change:transform}
+.tag3::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;border:1px solid rgba(227,232,255,.6);border-right:0}
+.tag3.on{opacity:1}
+.tag3 small{display:block;margin-top:2px;font:500 11px/1.2 var(--sans);letter-spacing:0;text-transform:none;color:#9ff3e9}
+@media(max-width:700px){.tag3{font-size:10px;padding:3px 6px 3px 8px}.tag3 small{font-size:10px}}
+
+.top{position:fixed;top:0;left:0;right:0;z-index:30;padding:16px max(3vw,16px) 26px;background:linear-gradient(rgba(0,0,0,.78),rgba(0,0,0,0))}
+.bar{position:relative;max-width:1320px;margin:0 auto;display:flex;align-items:center;gap:12px 20px}
+.brand{display:flex;align-items:center;gap:10px;flex:none;color:#fff;text-decoration:none;font:600 18px/1 var(--brand);letter-spacing:-.01em}
+.mk{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:8px;background:#fff}
+.mk img{width:25px;height:auto}
+.menu{display:flex;gap:2px;margin:0 0 0 auto;padding:0;list-style:none}
+.menu a{display:block;padding:10px 12px;border-radius:6px;color:#dfe3fd;font-size:15px;text-decoration:none}
+.menu a:hover,.menu a[aria-current=location]{color:#fff;background:rgba(255,255,255,.1)}
+.toggle{display:none;min-height:44px;margin-left:auto;padding:0 16px;border-radius:6px;border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.4);color:#fff;font:600 15px/1 var(--sans);cursor:pointer}
+@media(max-width:1000px){.toggle{display:inline-flex;align-items:center}.top .cta{display:none}.menu{display:none;position:absolute;top:calc(100% + 10px);left:0;right:0;flex-direction:column;padding:8px;border-radius:12px;background:rgba(6,8,20,.97);border:1px solid var(--line2)}.menu.open{display:flex}.menu a{padding:13px 14px}}
+
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:6px;border:1px solid rgba(255,255,255,.42);background:rgba(0,0,0,.35);color:#fff;font:600 15px/1 var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn:hover{background:rgba(255,255,255,.1)}
+.btn.blue{background:var(--blue);border-color:var(--blue)}
+.btn.blue:hover{background:#5370ff}
+.motion{position:fixed;right:max(2vw,12px);bottom:max(2vw,12px);z-index:25;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.32);background:rgba(0,0,0,.6);color:#e6e9ff;font:500 13px/1 var(--sans);cursor:pointer}
+@media(prefers-reduced-motion:reduce){.motion{display:none}}
+
+main{position:relative;z-index:2}
+.chap{position:relative;height:var(--h,160vh)}
+.pin{position:sticky;top:0;display:flex;align-items:center;justify-content:center;height:100vh;height:100svh;padding:110px max(5vw,20px) 72px;pointer-events:none}
+.pin.high{align-items:flex-start;padding-top:max(118px,14vh)}
+.copy{width:100%;max-width:1060px;text-align:center;pointer-events:auto}
+.copy h1,.copy h2,.copy .say{font:400 clamp(42px,5.8vw,86px)/1.02 var(--serif);letter-spacing:-.012em;text-wrap:balance;text-shadow:0 0 34px #000,0 0 12px #000,0 0 3px #000}
+.copy h3{font:400 clamp(36px,4.4vw,64px)/1.04 var(--serif);text-wrap:balance;text-shadow:0 0 30px #000,0 0 10px #000}
+.copy p{max-width:60ch;margin:20px auto 0;font-size:clamp(16px,1.3vw,19px);line-height:1.55;color:var(--mist);text-shadow:0 0 18px #000,0 0 6px #000,0 0 2px #000}
+.copy .say{margin-top:44px;color:#fff}
+.copy.right{display:flex;justify-content:flex-end;max-width:none;text-align:left}
+.copy.right>div{max-width:min(560px,44vw)}
+.copy.right p{margin-left:0}
+.rule4 span{display:block}
+.eyebrow{display:block;margin-bottom:24px;font:500 clamp(12px,1.1vw,15px)/1.3 var(--sans);letter-spacing:.5em;text-transform:uppercase;color:#fff;text-shadow:0 0 18px rgba(150,180,255,.95)}
+.hint{display:inline-flex;flex-direction:column;align-items:center;gap:10px;margin-top:44px;font-size:13px;color:var(--dim)}
+.hint::after{content:"";width:1px;height:42px;background:linear-gradient(#fff,transparent);transform-origin:top;animation:drip 2.4s ease-in-out infinite}
+@keyframes drip{0%{transform:scaleY(0);opacity:1}60%{transform:scaleY(1);opacity:1}100%{transform:scaleY(1);opacity:0}}
+.when{margin-top:16px}
+.tag{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font:600 13px/1.5 var(--sans)}
+.tag.live{background:rgba(25,224,204,.16);color:#8ef7eb}.tag.next{background:rgba(255,200,97,.16);color:#ffd98f}.tag.plan{background:rgba(143,160,255,.18);color:#cdd4ff}
+.ctas{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:32px}
+.cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:34px auto 0;padding:0;list-style:none;text-align:left}
+.cards li{display:flex;flex-direction:column;min-height:230px;padding:20px 20px 22px;border-radius:4px;background:linear-gradient(180deg,rgba(38,42,58,.92),rgba(10,12,22,.62));outline:1px solid var(--line);outline-offset:-1px}
+.cards svg{width:30px;height:30px;color:#9aa3c7}
+.cards b{display:block;margin-top:auto;font:400 clamp(44px,4.6vw,64px)/1 var(--sans);letter-spacing:-.03em;color:#fff}
+.cards span{display:block;margin-top:10px;font-size:15px;line-height:1.4;color:var(--mist)}
+.copy .fine{margin-top:22px;font-size:14px;color:var(--dim)}
+@media(max-width:760px){.pin{padding:96px 20px 56px}.copy.right{justify-content:center;text-align:center}.copy.right>div{max-width:100%}.copy.right p{margin-left:auto}.pin.low{align-items:flex-end;padding-bottom:9vh}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.cards li{min-height:150px;padding:14px}.cards b{font-size:40px}}
+
+.band{position:relative;padding:clamp(80px,9vw,140px) max(5vw,20px);background:rgba(0,0,0,.86);border-top:1px solid var(--line)}
+.band.first{padding-top:clamp(150px,15vw,230px);background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.86) 240px);border-top:0}
+.wrap{max-width:1200px;margin:0 auto}
+.band h2{font:400 clamp(38px,4.8vw,68px)/1.04 var(--serif);letter-spacing:-.01em;max-width:20ch;text-wrap:balance}
+.lead{max-width:62ch;margin-top:18px;font-size:clamp(17px,1.4vw,19px);color:var(--mist)}
+
+.stack{display:grid;gap:10px;margin-top:clamp(28px,4vw,48px);padding:0;list-style:none}
+.lay{display:grid;grid-template-columns:minmax(170px,250px) minmax(0,1fr);gap:12px 28px;padding:20px 22px;border-radius:10px;background:var(--glass);outline:1px solid var(--line);outline-offset:-1px}
+.lay.kernel{background:rgba(61,92,255,.17);outline-color:rgba(140,160,255,.55)}
+.lay h3{font:400 30px/1.05 var(--serif)}
+.lay h3 small{display:block;margin-bottom:6px;font:400 12px/1.3 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
+.lay .ldesc{margin-top:8px;font-size:15px;color:var(--mist)}
+.parts{display:flex;flex-wrap:wrap;align-content:start;gap:8px;padding:0;list-style:none}
+.pt{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:5px 12px;border-radius:999px;font-size:14px;font-weight:500;line-height:1.25}
+.pt::before{content:"";flex:none;width:9px;height:9px;border-radius:50%}
+.pt.live{background:rgba(25,224,204,.12);color:#a3f8ef}.pt.live::before{background:var(--teal)}
+.pt.next{background:rgba(255,200,97,.12);color:#ffdc9e}.pt.next::before{border:1.5px solid #ffc861;background:linear-gradient(90deg,#ffc861 50%,transparent 50%)}
+.pt.plan{color:#d2d8ff;outline:1px dashed rgba(210,216,255,.45);outline-offset:-1px}.pt.plan::before{border:1.5px solid #d2d8ff}
+.key{display:flex;flex-wrap:wrap;gap:8px 12px;margin-top:18px}
+.pnote{max-width:80ch;margin-top:14px;font-size:15px;color:var(--dim)}
+@media(max-width:860px){.lay{grid-template-columns:minmax(0,1fr)}}
+
+.map{position:relative;display:grid;gap:18px;margin-top:clamp(28px,4vw,44px)}
+.traces{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.traces path{fill:none;transition:opacity .25s}
+.traces .t{stroke:rgba(255,255,255,.26);stroke-width:1.2}
+.traces .p{stroke:var(--teal);stroke-width:2.5;stroke-linecap:round;stroke-dasharray:16 160;animation:pulse 2.8s linear infinite}
+@keyframes pulse{to{stroke-dashoffset:-176}}
+.dim .traces path{opacity:.1}.dim .traces path.on{opacity:1}
+.layer{position:relative;z-index:1;display:grid;gap:10px;padding:14px;border-radius:12px;background:rgba(255,255,255,.035);outline:1px solid var(--line);outline-offset:-1px}
+.layer>p{font:400 12px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;padding:0;list-style:none}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid rgba(255,255,255,.32);background:rgba(255,255,255,.04);color:#fff;font:500 14px/1.2 var(--sans);cursor:pointer;transition:background .2s,color .2s}
+.chip:hover{background:rgba(255,255,255,.13)}
+.chip.dash{border-style:dashed;color:#d2d8ff}
+.chip.now::before,.chip.next::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--teal)}
+.chip.next::before{background:#ffc861}
+.chip[aria-pressed=true]{background:#fff;color:#000;border-color:#fff}
+.flow{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) minmax(240px,300px) minmax(0,1fr);gap:16px clamp(28px,6vw,92px);align-items:center}
+.col{display:grid;gap:9px;padding:0;list-style:none}
+.slip{position:relative;display:grid;gap:1px;width:100%;padding:11px 14px 11px 48px;border:0;border-radius:8px;background:rgba(255,255,255,.06);outline:1px solid var(--line);outline-offset:-1px;color:#fff;font:inherit;text-align:left;cursor:pointer;transition:transform .25s,opacity .25s,background .2s}
+.slip:hover{background:rgba(255,255,255,.11);transform:translateY(-2px)}
+.slip::before{content:"";position:absolute;left:12px;top:12px;width:22px;height:28px;border-radius:3px;background:repeating-linear-gradient(180deg,transparent 0 6px,rgba(255,255,255,.8) 6px 8px) 4px 4px/14px 20px no-repeat,var(--blue)}
+.slip b{font-size:15px;font-weight:600;line-height:1.3}
+.slip span{font-size:13px;line-height:1.35;color:var(--mist)}
+.slip.out::before{content:"\2713";content:"\2713" / "";background:var(--teal);color:#002a26;font:600 14px/28px var(--sans);text-align:center}
+.slip.next{background:transparent;outline:1px dashed rgba(255,255,255,.4)}
+.slip.next::before{background:transparent;outline:1px dashed rgba(255,255,255,.55)}
+.slip[aria-pressed=true]{outline:2px solid var(--teal)}
+.dim .slip:not(.on),.dim .chip:not(.on){opacity:.4}
+.core{position:relative;padding:16px 14px 14px;border-radius:16px;background:rgba(61,92,255,.15);outline:1px solid rgba(140,160,255,.55);outline-offset:-1px}
+.core h3{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:8px;font:600 18px/1 var(--brand)}
+.core .mk{width:30px;height:30px;border-radius:7px}.core .mk img{width:22px}
+.ksub{margin:0 0 10px;text-align:center;font:400 12px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--mist)}
+.plates{display:grid;gap:5px;padding:0;margin:0;list-style:none}
+.plates button{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:30px;padding:4px 12px;border:0;border-radius:5px;background:rgba(255,255,255,.08);color:#fff;font:500 14px/1.2 var(--sans);cursor:pointer;transition:background .3s,color .3s}
+.plates button::after{content:"";width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.35)}
+.plates button[aria-current=true]{background:#fff;color:#000}
+.plates button[aria-current=true]::after{background:#0bb3a3}
+.run-id{display:block;margin-top:10px;text-align:center;font:400 12px/1.4 var(--mono);color:var(--mist)}
+.panel{position:relative;z-index:1;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 28px;align-items:start;padding:clamp(18px,3vw,28px);border-radius:14px;background:rgba(255,255,255,.05);outline:1px solid var(--line2);outline-offset:-1px}
+.panel .kind{font:400 12px/1.3 var(--mono);letter-spacing:.07em;text-transform:uppercase;color:var(--dim)}
+.panel h3{margin-top:6px;font:400 clamp(28px,3vw,38px)/1.08 var(--serif)}
+.panel .what{max-width:70ch;margin-top:10px}
+.panel .pr{margin-top:10px;font-weight:500;color:#93f6eb}
+.panel .go{align-self:center}
+.hold{position:relative;z-index:1;color:var(--dim);font-size:14px}
+.still *,.still *::before,.still *::after{animation-play-state:paused!important}
+@media(max-width:860px){.flow{grid-template-columns:minmax(0,1fr)}.col{grid-template-columns:repeat(2,minmax(0,1fr))}.slip{padding:10px 10px 10px 44px}.slip::before{left:9px;top:10px}.panel{grid-template-columns:minmax(0,1fr)}.panel .go{align-self:start}}
+@media(max-width:440px){.col{grid-template-columns:minmax(0,1fr)}}
+
+.mhead{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px 64px;align-items:end}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:clamp(32px,4vw,52px);border-top:1px solid var(--line2)}
+.stats div{padding:24px 24px 26px 0;border-bottom:1px solid var(--line)}
+.stats div:not(:nth-child(3n+1)){padding-left:24px;border-left:1px solid var(--line)}
+.stats b{display:block;font:400 clamp(42px,4.8vw,66px)/1 var(--serif);color:#fff}
+.stats p{max-width:34ch;margin-top:10px;color:var(--mist)}
+.stats a{display:inline-block;margin-top:10px;font-size:13px}
+.growth{display:grid;gap:10px;margin-top:clamp(32px,4vw,48px)}
+.growth .gt{font-weight:600}
+.gbar{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:12px;align-items:center;font-size:14px;color:var(--mist)}
+.gbar i{display:block;height:26px;border-radius:3px;background:var(--blue)}
+.gbar i.f{background:repeating-linear-gradient(135deg,#0bb3a3 0 8px,#0f8e83 8px 16px)}
+.gbar span{font-weight:600;color:#fff}
+.vs{width:100%;margin-top:clamp(40px,5vw,64px);border-collapse:collapse;border-top:1px solid var(--line2)}
+.vs th{padding:18px 0 12px;text-align:left;font:400 24px/1.2 var(--serif)}
+.vs th+th{padding-left:28px;color:#8ff5ea}
+.vs td{width:50%;padding:16px 0;vertical-align:top;border-top:1px solid var(--line);color:var(--mist)}
+.vs td+td{padding-left:28px;color:#fff}
+@media(max-width:900px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.stats div:not(:nth-child(3n+1)){padding-left:0;border-left:0}.stats div:nth-child(even){padding-left:20px;border-left:1px solid var(--line)}}
+@media(max-width:760px){.mhead{grid-template-columns:minmax(0,1fr)}.vs thead{display:none}.vs tr{display:grid;gap:8px;padding-block:16px;border-top:1px solid var(--line)}.vs td{width:auto;padding:0;border:0}.vs td+td{padding-left:0}.vs td::before{content:attr(data-l);display:block;font-size:13px;font-weight:600;color:var(--dim)}.vs td+td::before{color:#8ff5ea}}
+@media(max-width:520px){.stats{grid-template-columns:minmax(0,1fr)}.stats div:nth-child(even){padding-left:0;border-left:0}}
+
+.runwrap{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:32px 64px;align-items:start}
+.runwrap .intro{position:sticky;top:110px}
+.note{margin-top:14px;font-size:14px;color:var(--dim)}
+.runwrap .btn{margin-top:26px}
+.bar2{height:2px;margin-bottom:20px;overflow:hidden;border-radius:2px;background:rgba(255,255,255,.18)}
+.bar2 i{display:block;width:100%;height:100%;background:var(--teal);transition:width .6s}
+.log{display:grid;margin:0;padding:clamp(18px,3vw,32px);border-radius:14px;background:rgba(255,255,255,.04);outline:1px solid var(--line);outline-offset:-1px;list-style:none}
+.log>li{position:relative;padding:0 0 26px 34px;transition:opacity .35s}
+.log>li::before{content:"";position:absolute;left:7px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px rgba(25,224,204,.18)}
+.log>li.warn::before{background:var(--red);box-shadow:0 0 0 4px rgba(255,122,92,.2)}
+.log>li::after{content:"";position:absolute;left:12px;top:24px;bottom:4px;width:1px;background:var(--line2)}
+.log>li:last-child{padding-bottom:0}.log>li:last-child::after{display:none}
+.log.playing>li{opacity:.25}.log.playing>li.lit{opacity:1}
+.log h3{font:500 18px/1.3 var(--sans)}
+.log p{margin-top:6px;font-size:15px;color:var(--mist)}
+.big{display:flex;flex-wrap:wrap;gap:6px 26px;margin-top:10px}
+.big div{display:grid}
+.big strong{font:400 clamp(26px,3vw,36px)/1.1 var(--serif);color:#fff}
+.big span{font-size:13px;color:var(--dim)}
+.files{display:grid;gap:4px;margin-top:8px;font:400 13px/1.5 var(--mono);color:var(--mist);overflow-wrap:anywhere}
+.chain{display:grid;gap:6px;margin-top:10px;font-size:14px}
+.chain div{padding:8px 12px;border-radius:6px;background:rgba(25,224,204,.07);outline:1px solid rgba(25,224,204,.18);outline-offset:-1px}
+.chain div:nth-child(2){margin-left:16px}.chain div:nth-child(3){margin-left:32px}.chain div:nth-child(4){margin-left:48px}
+.chain b{font-weight:600;color:#93f6eb}
+.mono{font-family:var(--mono);font-size:.92em}
+.hash{margin-top:10px;font-size:14px}
+.sha{display:block;margin-top:4px;font:400 13px/1.5 var(--mono);color:var(--mist);word-break:break-all}
+@media(max-width:860px){.runwrap{grid-template-columns:minmax(0,1fr)}.runwrap .intro{position:static}}
+@media(max-width:480px){.chain div:nth-child(n){margin-left:0}}
+
+.who{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:clamp(32px,4vw,52px);border-top:1px solid var(--line2)}
+.who article{padding:24px 22px 28px 0;border-bottom:1px solid var(--line)}
+.who article:not(:nth-child(3n+1)){padding-left:22px;border-left:1px solid var(--line)}
+.who h3{margin:12px 0 8px;font:400 26px/1.1 var(--serif)}
+.who p{font-size:15px;color:var(--mist)}
+.who .mod{font-weight:600;color:#fff}
+.who .buy{margin-top:10px;font-size:14px;color:var(--dim)}
+@media(max-width:1000px){.who{grid-template-columns:repeat(2,minmax(0,1fr))}.who article:not(:nth-child(3n+1)){padding-left:0;border-left:0}.who article:nth-child(even){padding-left:22px;border-left:1px solid var(--line)}}
+@media(max-width:560px){.who{grid-template-columns:minmax(0,1fr)}.who article:nth-child(even){padding-left:0;border-left:0}}
+.svc{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:clamp(32px,4vw,52px)}
+.svc article{padding:24px;border-radius:12px;background:var(--glass);outline:1px solid var(--line);outline-offset:-1px}
+.svc h3{margin:12px 0 10px;font:400 clamp(26px,2.6vw,32px)/1.1 var(--serif)}
+.svc p{color:var(--mist)}
+@media(max-width:760px){.svc{grid-template-columns:minmax(0,1fr)}}
+.sec{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:clamp(32px,4vw,52px);border-top:1px solid var(--line2)}
+.sec div{padding:22px 24px 26px 0;border-bottom:1px solid var(--line)}
+.sec div:not(:nth-child(3n+1)){padding-left:24px;border-left:1px solid var(--line)}
+.sec h3{font:500 18px/1.3 var(--sans);color:#fff}
+.sec p{margin-top:8px;font-size:15px;color:var(--mist)}
+@media(max-width:900px){.sec{grid-template-columns:repeat(2,minmax(0,1fr))}.sec div:not(:nth-child(3n+1)){padding-left:0;border-left:0}.sec div:nth-child(even){padding-left:22px;border-left:1px solid var(--line)}}
+@media(max-width:560px){.sec{grid-template-columns:minmax(0,1fr)}.sec div:nth-child(even){padding-left:0;border-left:0}}
+.co{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);gap:28px 64px;align-items:end}
+.co h2{max-width:14ch}
+.facts{display:grid;gap:14px}
+.facts p{font-size:17px;color:var(--mist)}
+.facts b{color:#fff}
+@media(max-width:760px){.co{grid-template-columns:minmax(0,1fr)}}
+
+.foot{position:relative;z-index:2;padding:clamp(48px,5vw,80px) max(5vw,20px) 28px;background:#000;border-top:1px solid var(--line)}
+.fgrid{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(4,minmax(0,1fr));gap:28px 32px}
+.fbrand p{max-width:34ch;margin-top:14px;font-size:15px;color:var(--mist)}
+.social{display:flex;gap:10px;margin-top:18px;padding:0;list-style:none}
+.social a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line2);color:#fff;font-size:14px;font-weight:600;text-decoration:none}
+.social a:hover{border-color:#fff}
+.social svg{width:18px;height:18px}
+.fcol h3{margin-bottom:12px;font:600 14px/1.3 var(--sans);color:#fff}
+.fcol ul{display:grid;gap:2px;padding:0;list-style:none}
+.fcol a,.fcol button{display:inline-block;padding:6px 0;border:0;background:none;color:var(--mist);font:inherit;font-size:15px;text-align:left;text-decoration:none;cursor:pointer}
+.fcol a:hover,.fcol button:hover{color:#fff;text-decoration:underline}
+.legal{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;margin-top:clamp(32px,4vw,48px);padding-top:20px;border-top:1px solid var(--line);font-size:14px;color:var(--dim)}
+@media(max-width:1000px){.fgrid{grid-template-columns:repeat(2,minmax(0,1fr))}.fbrand{grid-column:1/-1}}
+@media(max-width:340px){.fgrid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="space" aria-hidden="true"></canvas>
+<div class="tags" id="tags" aria-hidden="true"></div>
+
+<header class="top">
+<nav class="bar" aria-label="Main">
+<a class="brand" href="#hero"><span class="mk"><img src="logo/mark-64.png" width="97" height="64" alt=""></span>ArthTrace</a>
+<button class="toggle" type="button" id="menu-toggle" aria-expanded="false" aria-controls="menu">Menu</button>
+<ul class="menu" id="menu">
+<li><a href="#platform">Platform</a></li>
+<li><a href="#engine">Engine</a></li>
+<li><a href="#market">Market</a></li>
+<li><a href="#run">Real run</a></li>
+<li><a href="#security">Security</a></li>
+<li><a href="#vision">Vision</a></li>
+</ul>
+<a class="btn blue cta" href="#run">Watch a real run</a>
+</nav>
+</header>
+
+<main>
+<div id="story">
+
+<div class="chap" id="hero" data-cam="hero" style="--h:200vh">
+<div class="pin"><div class="copy">
+<h1>Every financial number, traced to where it came from.</h1>
+<p>ArthTrace is financial evidence infrastructure: one engine that reads the records behind a number, checks every row, and shows the file, the page and the row each figure came from.</p>
+<span class="hint">Scroll to step inside the engine</span>
+</div></div>
+</div>
+
+<div class="chap" data-cam="world" style="--h:150vh">
+<div class="pin"><div class="copy">
+<h2>Money leaves records everywhere.</h2>
+<p>One trade, dividend or payment is written down by a broker, a bank, an exchange, a depository and the tax department, each in its own format.</p>
+</div></div>
+</div>
+
+<div class="chap" data-cam="signals" style="--h:140vh">
+<div class="pin"><div class="copy">
+<h2>Thousands of rows. Dozens of formats.</h2>
+<p>And one number in a return or an audit has to agree with every one of them.</p>
+</div></div>
+</div>
+
+<div class="chap" data-cam="isolation" style="--h:160vh">
+<div class="pin low"><div class="copy right"><div>
+<h2>For years, every check was built on its own.</h2>
+<p>A spreadsheet for the tax return, another for the bank, another for payments, rebuilt by hand for every client and every period.</p>
+<p class="say">And none of them could prove where a number came from.</p>
+</div></div></div>
+</div>
+
+<div class="chap" data-cam="converge" style="--h:160vh">
+<div class="pin"><div class="copy">
+<h2>What if one engine could prove every number?</h2>
+</div></div>
+</div>
+
+<div class="chap" data-cam="engine" style="--h:160vh">
+<div class="pin high"><div class="copy">
+<h2>This is the ArthTrace engine.</h2>
+<p>Nine stages run from intake to a sealed run. Every file is fingerprinted, every row is kept, every exception waits for a person, and every figure is traced back.</p>
+</div></div>
+</div>
+
+<div class="chap" data-cam="reveal" style="--h:170vh">
+<div class="pin high"><div class="copy">
+<span class="eyebrow">Introducing ArthTrace</span>
+<h2>One engine. Multiple financial modules. One evidence infrastructure.</h2>
+</div></div>
+</div>
+
+<div class="chap" data-cam="principle" style="--h:150vh">
+<div class="pin high"><div class="copy">
+<h2 class="rule4"><span>AI interprets.</span> <span>Rules calculate.</span> <span>Evidence verifies.</span> <span>Humans decide.</span></h2>
+<p>AI can read a messy document and suggest what a row means. It never decides a financial outcome: versioned rules compute every figure, the evidence proves it, and a person signs it off.</p>
+</div></div>
+</div>
+
+<div class="chap" data-cam="layers" style="--h:160vh">
+<div class="pin high"><div class="copy">
+<h2>Four layers. One shared kernel.</h2>
+<p>Files come in through ingestion. The kernel keeps the source, the exact money, the matches, the rules and every decision. Each module brings its own rules, and apps and APIs put them to work.</p>
+</div></div>
+</div>
+
+<div class="chap" data-cam="modules" style="--h:160vh">
+<div class="pin high"><div class="copy">
+<h2>Six modules on one engine.</h2>
+<p>Capital markets is built, with four workflows. Payment assurance is in development. Cross-border, portfolio and wealth, banking and settlement, and institutional compliance are planned, and each starts only when customers ask for it.</p>
+</div></div>
+</div>
+
+<div class="chap" data-cam="proof" style="--h:180vh">
+<div class="pin high"><div class="copy">
+<h2>Built and tested. Ready for real records.</h2>
+<ul class="cards">
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><b>4</b><span>workflows built, from F&amp;O returns to bank reconciliation</span></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg><b>9</b><span>engine stages, from intake to a sealed run</span></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 12.5l2.8 2.8L16.5 9"/></svg><b>972</b><span>automated tests on every change</span></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4M10 8.5l4 1.5-4 1.5z"/></svg><b>15</b><span>start checks for the Windows program</span></li>
+</ul>
+<p class="fine">The sample run, 31ab87fe0c45beaa, uses made-up files. Real, consented records come next.</p>
+</div></div>
+</div>
+
+<div id="vision">
+<div class="chap" data-cam="phases" style="--h:120vh">
+<div class="pin high"><div class="copy">
+<h2>Five phases. Each one earns the next.</h2>
+<p>Each phase adds a ring around the same engine, and starts only when customers have proven the one before it.</p>
+</div></div>
+</div>
+<div class="chap" data-cam="phase1" style="--h:105vh">
+<div class="pin high"><div class="copy">
+<h3>Phase 1, prove the engine</h3>
+<p class="when"><span class="tag live">We are here</span></p>
+<p>Four workflows run on the engine today. Next come real, consented records, with every figure checked independently.</p>
+</div></div>
+</div>
+<div class="chap" data-cam="phase2" style="--h:105vh">
+<div class="pin high"><div class="copy">
+<h3>Phase 2, the first paid workflow</h3>
+<p class="when"><span class="tag next">Next</span></p>
+<p>Two first workflows are tested with customers: evidence for CA firms, and read-only payment checks for treasury teams. Customers decide which one leads.</p>
+</div></div>
+</div>
+<div class="chap" data-cam="phase3" style="--h:105vh">
+<div class="pin high"><div class="copy">
+<h3>Phase 3, enterprise ready</h3>
+<p class="when"><span class="tag plan">Planned</span></p>
+<p>A secure service for many firms at once: logins and permissions, monitoring, reliable processing and documented security controls.</p>
+</div></div>
+</div>
+<div class="chap" data-cam="phase4" style="--h:105vh">
+<div class="pin high"><div class="copy">
+<h3>Phase 4, adjacent modules</h3>
+<p class="when"><span class="tag plan">Planned</span></p>
+<p>Cross-border, portfolio and wealth, banking and settlement, institutional compliance and payment assurance, each added only when customers ask for it.</p>
+</div></div>
+</div>
+<div class="chap" data-cam="phase5" style="--h:105vh">
+<div class="pin high"><div class="copy">
+<h3>Phase 5, global financial infrastructure</h3>
+<p class="when"><span class="tag plan">Planned</span></p>
+<p>Financial APIs, global data connectors and private deployments, on one shared evidence infrastructure.</p>
+</div></div>
+</div>
+</div>
+
+<div class="chap" data-cam="global" style="--h:150vh">
+<div class="pin high"><div class="copy">
+<h2>Shared infrastructure. Each country's own rules.</h2>
+<p>The kernel carries over everywhere. Tax, currency and reporting rules live in a module for each country, and new markets follow a repeatable product.</p>
+</div></div>
+</div>
+
+<div class="chap" data-cam="finale" style="--h:170vh">
+<div class="pin high"><div class="copy">
+<span class="eyebrow">ArthTrace</span>
+<h2>Financial evidence infrastructure, built for decades.</h2>
+<p>Pilots open in February 2027.</p>
+<div class="ctas"><a class="btn blue" href="#platform">See the four layers</a><a class="btn" href="#run">Watch a real run</a></div>
+</div></div>
+</div>
+
+</div>
+
+<section class="band first" id="platform" aria-labelledby="platform-h">
+<div class="wrap">
+<h2 id="platform-h">What is built, and what comes next.</h2>
+<p class="lead">ArthTrace is built in four layers. The evidence kernel in the middle is shared, so each module brings its own rules without rebuilding the evidence underneath.</p>
+<ul class="stack" aria-label="The four layers, from the top">
+<li class="lay">
+<div><h3><small>Layer 4</small>Apps and APIs</h3><p class="ldesc">Where people and other systems use the engine.</p></div>
+<ul class="parts">
+<li class="pt live"><span class="sr">Built: </span>Evidence workspace</li>
+<li class="pt live"><span class="sr">Built: </span>Reviewer decisions and sign-offs</li>
+<li class="pt live"><span class="sr">Built: </span>Evidence packs and working papers</li>
+<li class="pt live"><span class="sr">Built: </span>One program for Windows</li>
+<li class="pt plan"><span class="sr">Planned: </span>Logins and roles</li>
+<li class="pt plan"><span class="sr">Planned: </span>Operations dashboards</li>
+<li class="pt plan"><span class="sr">Planned: </span>Evidence API</li>
+<li class="pt plan"><span class="sr">Planned: </span>Private deployment</li>
+</ul>
+</li>
+<li class="lay">
+<div><h3><small>Layer 3</small>Specialised modules</h3><p class="ldesc">Each owns its own rules and has its own buyer.</p></div>
+<ul class="parts">
+<li class="pt live"><span class="sr">Built: </span>Capital markets: four workflows</li>
+<li class="pt next"><span class="sr">In development: </span>Payment assurance</li>
+<li class="pt plan"><span class="sr">Planned: </span>Cross-border</li>
+<li class="pt plan"><span class="sr">Planned: </span>Portfolio and wealth</li>
+<li class="pt plan"><span class="sr">Planned: </span>Banking and settlement</li>
+<li class="pt plan"><span class="sr">Planned: </span>Institutional compliance</li>
+</ul>
+</li>
+<li class="lay kernel">
+<div><h3><small>Layer 2</small>Shared evidence kernel</h3><p class="ldesc">The core every module uses. All ten parts are built.</p></div>
+<ul class="parts">
+<li class="pt live"><span class="sr">Built: </span>Source registry</li>
+<li class="pt live"><span class="sr">Built: </span>Canonical records</li>
+<li class="pt live"><span class="sr">Built: </span>Exact money</li>
+<li class="pt live"><span class="sr">Built: </span>Identity and references</li>
+<li class="pt live"><span class="sr">Built: </span>Matching</li>
+<li class="pt live"><span class="sr">Built: </span>Versioned rules</li>
+<li class="pt live"><span class="sr">Built: </span>Exceptions</li>
+<li class="pt live"><span class="sr">Built: </span>Human decisions</li>
+<li class="pt live"><span class="sr">Built: </span>Evidence lineage</li>
+<li class="pt live"><span class="sr">Built: </span>Reproducible runs</li>
+</ul>
+</li>
+<li class="lay">
+<div><h3><small>Layer 1</small>Ingestion</h3><p class="ldesc">Files and sources come in, each one fingerprinted.</p></div>
+<ul class="parts">
+<li class="pt live"><span class="sr">Built: </span>CSV, Excel and PDF</li>
+<li class="pt live"><span class="sr">Built: </span>Scans read by OCR</li>
+<li class="pt live"><span class="sr">Built: </span>Layout maps for new formats</li>
+<li class="pt next"><span class="sr">In development: </span>More real broker and bank formats</li>
+<li class="pt next"><span class="sr">In development: </span>AIS and contract notes</li>
+<li class="pt plan"><span class="sr">Planned: </span>Bank, broker and ERP connections</li>
+</ul>
+</li>
+</ul>
+<div class="key" aria-hidden="true"><span class="pt live">Built</span><span class="pt next">In development</span><span class="pt plan">Planned</span></div>
+<p class="pnote">Foreign dividends and ledger-to-bank matching already run in the engine and seed two of the planned modules. A planned module starts only when customers ask for it.</p>
+</div>
+</section>
+
+<section class="band" id="engine" aria-labelledby="engine-h">
+<div class="wrap">
+<h2 id="engine-h">Explore every part of the engine.</h2>
+<p class="lead">Modules on top, files in on the left, the nine stages of the shared kernel in the middle, traced results on the right, and the apps below. Click any part to see what it does.</p>
+<div class="map" id="map">
+<svg class="traces" id="traces" aria-hidden="true"></svg>
+<div class="layer" id="band-who">
+<p>Modules on the engine</p>
+<ul class="chips">
+<li><button class="chip now" type="button" data-id="cm" aria-pressed="false">Capital markets</button></li>
+<li><button class="chip next" type="button" data-id="pay" aria-pressed="false">Payment assurance</button></li>
+<li><button class="chip dash" type="button" data-id="xb" aria-pressed="false">Cross-border</button></li>
+<li><button class="chip dash" type="button" data-id="wealth" aria-pressed="false">Portfolio and wealth</button></li>
+<li><button class="chip dash" type="button" data-id="banking" aria-pressed="false">Banking and settlement</button></li>
+<li><button class="chip dash" type="button" data-id="comp" aria-pressed="false">Institutional compliance</button></li>
+</ul>
+</div>
+<div class="flow">
+<ul class="col" id="ins" aria-label="Files that go in">
+<li><button class="slip in" type="button" data-id="tradebook" data-feeds="itr exceptions workpaper evidence" aria-pressed="false"><b>Broker tradebooks</b><span>Every equity and F&amp;O trade</span></button></li>
+<li><button class="slip in" type="button" data-id="bank" data-feeds="match exceptions workpaper evidence" aria-pressed="false"><b>Bank statements</b><span>PDF, Excel or the bank's download</span></button></li>
+<li><button class="slip in" type="button" data-id="dividends" data-feeds="fsi exceptions workpaper evidence" aria-pressed="false"><b>Dividend statements</b><span>Dividends paid from abroad</span></button></li>
+<li><button class="slip in" type="button" data-id="ledger" data-feeds="match exceptions workpaper evidence" aria-pressed="false"><b>Broker funds ledgers</b><span>The broker's record of the money</span></button></li>
+<li><button class="slip in" type="button" data-id="scans" data-feeds="match fsi exceptions evidence" aria-pressed="false"><b>Scanned statements</b><span>Read by OCR, checked by the CA</span></button></li>
+<li><button class="slip next" type="button" data-id="ais" aria-pressed="false"><b>AIS and Form 26AS</b><span>Next: the tax department's records</span></button></li>
+</ul>
+<div class="core" id="core">
+<h3><span class="mk"><img src="logo/mark-64.png" width="97" height="64" alt=""></span>ArthTrace</h3>
+<p class="ksub">Shared evidence kernel</p>
+<ol class="plates" aria-label="The nine engine stages">
+<li><button type="button" data-id="intake">Intake</button></li>
+<li><button type="button" data-id="parse">Parse</button></li>
+<li><button type="button" data-id="standardise">Standardise</button></li>
+<li><button type="button" data-id="validate">Validate</button></li>
+<li><button type="button" data-id="match-stage">Match</button></li>
+<li><button type="button" data-id="compute">Compute</button></li>
+<li><button type="button" data-id="classify">Classify</button></li>
+<li><button type="button" data-id="review">Review</button></li>
+<li><button type="button" data-id="export">Export</button></li>
+</ol>
+<span class="run-id">run 31ab87fe0c45beaa</span>
+</div>
+<ul class="col" id="outs" aria-label="Results that come out">
+<li><button class="slip out" type="button" data-id="itr" aria-pressed="false"><b>ITR-3 schedules</b><span>F&amp;O, intraday and capital gains</span></button></li>
+<li><button class="slip out" type="button" data-id="fsi" aria-pressed="false"><b>Schedule FSI</b><span>Foreign dividends and tax credit</span></button></li>
+<li><button class="slip out" type="button" data-id="match" aria-pressed="false"><b>Ledger matched to the bank</b><span>Every deposit and withdrawal</span></button></li>
+<li><button class="slip out" type="button" data-id="exceptions" aria-pressed="false"><b>Exceptions for the CA</b><span>Duplicates, gaps and mismatches</span></button></li>
+<li><button class="slip out" type="button" data-id="workpaper" aria-pressed="false"><b>Working paper in Excel</b><span>Formulas checked to the paisa</span></button></li>
+<li><button class="slip out" type="button" data-id="evidence" aria-pressed="false"><b>Evidence for every figure</b><span>File, page and row behind it</span></button></li>
+</ul>
+</div>
+<div class="layer" id="band-app">
+<p>Apps on the firm's own computer, built</p>
+<ul class="chips">
+<li><button class="chip now" type="button" data-id="screens" aria-pressed="false">Screens for the CA</button></li>
+<li><button class="chip now" type="button" data-id="windows" aria-pressed="false">One program for Windows</button></li>
+<li><button class="chip now" type="button" data-id="backups" aria-pressed="false">Backups and restore</button></li>
+<li><button class="chip now" type="button" data-id="guard" aria-pressed="false">Local security</button></li>
+<li><button class="chip now" type="button" data-id="support" aria-pressed="false">Support report</button></li>
+<li><button class="chip now" type="button" data-id="manifest" aria-pressed="false">Run ID</button></li>
+</ul>
+</div>
+<div class="layer" id="band-plat">
+<p>Apps and APIs, planned</p>
+<ul class="chips">
+<li><button class="chip dash" type="button" data-id="users" aria-pressed="false">Logins and roles</button></li>
+<li><button class="chip dash" type="button" data-id="dash" aria-pressed="false">Operations dashboards</button></li>
+<li><button class="chip dash" type="button" data-id="api" aria-pressed="false">Evidence API</button></li>
+<li><button class="chip dash" type="button" data-id="connectors" aria-pressed="false">Connectors</button></li>
+<li><button class="chip dash" type="button" data-id="private" aria-pressed="false">Private deployment</button></li>
+</ul>
+</div>
+<div class="panel" id="panel" aria-live="polite">
+<div>
+<p class="kind" id="fp-kind">Result out</p>
+<h3 id="fp-title">Evidence for every figure</h3>
+<p><span class="tag live" id="fp-tag">Built</span></p>
+<p class="what" id="fp-what">Any figure opens the matched trades behind it, then the file, page and row each one came from.</p>
+<p class="pr" id="fp-proof">In the sample run, ₹1,03,275.00 of NIFTY futures profit traces to rows 6 and 15 of the tradebook.</p>
+</div>
+<p class="go"><a class="btn blue" id="fp-link" href="#run">See it in the real run</a></p>
+</div>
+<p class="hold">Each line is a trace: from a row in a file, through the nine stages, to a figure.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="market" aria-labelledby="market-h">
+<div class="wrap">
+<div class="mhead">
+<h2 id="market-h">The records behind India's money, by the crore.</h2>
+<p class="lead">Every return, trade and payment leaves records that someone has to prove. ArthTrace tests two first workflows where that work is densest: evidence for CA firms, and read-only payment checks for treasury teams. Customers decide which one leads.</p>
+</div>
+<div class="stats">
+<div><b>4,23,105</b><p>chartered accountants in ICAI's membership on 1 April 2025</p><a href="https://www.jurishour.in/columns/india-has-around-4-23-lakh-active-ca/">ICAI 76th annual report, via Juris Hour</a></div>
+<div><b>1,00,138</b><p>registered CA firms in October 2025, about 72% of them run by one CA</p><a href="https://thefinancestory.com/?p=24723">ICAI data, via The Finance Story</a></div>
+<div><b>7.8 crore+</b><p>income tax returns filed for AY 2026-27 by 31 August 2026</p><a href="https://www.deccanherald.com/india/itr-filing-for-assessment-year-2027-touches-record-78-cr-4131050">Income Tax Department, via Deccan Herald</a></div>
+<div><b>78.6 lakh</b><p>active individual F&amp;O traders in FY26, and 87.7% of them lost money</p><a href="https://www.businesstoday.in/personal-finance/story/87-7-of-fo-traders-lost-money-in-fy26-despite-sebi-curbs-why-retail-investors-keep-losing-567419-2026-11-14">SEBI study, via Business Today</a></div>
+<div><b>23.77 crore</b><p>demat accounts in India in August 2026</p><a href="https://www.businesstoday.in/personal-finance/story/demat-accounts-are-growing-faster-than-active-investors-what-does-it-mean-for-brokerages-554079-2026-09-09">360 ONE Capital Research, via Business Today</a></div>
+<div><b>24.51 billion</b><p>UPI payments in August 2026, worth ₹29.82 lakh crore</p><a href="https://www.freepressjournal.in/india/upi-transactions-hit-record-2451-billion-in-august-festive-demand-drives-growth">NPCI data, via Free Press Journal</a></div>
+</div>
+<div class="growth">
+<p class="gt">Reconciliation software worldwide, in US dollars</p>
+<div class="gbar"><span>2024</span><div><i style="width:33.6%"></i></div></div>
+<div class="gbar"><span>2033, forecast</span><div><i class="f" style="width:100%"></i></div></div>
+<p class="lead" style="margin-top:4px">From $2.53 billion in 2024 to a forecast $7.54 billion by 2033, growing about 13.1% a year. <a href="https://www.grandviewresearch.com/industry-analysis/reconciliation-software-market-report">Grand View Research</a></p>
+</div>
+<table class="vs">
+<thead><tr><th scope="col">Today</th><th scope="col">With ArthTrace</th></tr></thead>
+<tbody>
+<tr><td data-l="Today">Files are downloaded from the broker, the bank and the tax portal, then retyped into Excel.</td><td data-l="With ArthTrace">Files are read as they are: CSV, Excel, PDF, even scans.</td></tr>
+<tr><td data-l="Today">A duplicate or missing row is found late, or never.</td><td data-l="With ArthTrace">Duplicates and gaps are raised as exceptions before any figure is final.</td></tr>
+<tr><td data-l="Today">A month later, nobody can say where a number came from.</td><td data-l="With ArthTrace">Every figure opens the file, page and row it came from.</td></tr>
+<tr><td data-l="Today">The same checks are redone for every client, every year.</td><td data-l="With ArthTrace">Each rule is versioned, and the firm's CA signs it off once.</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="band" id="run" aria-labelledby="run-h">
+<div class="wrap runwrap">
+<div class="intro">
+<h2 id="run-h">Watch the engine run a case.</h2>
+<p class="lead">A trader's year of equity and F&amp;O trades, from two broker tradebooks to figures a CA can sign, with the trail behind every number.</p>
+<p class="note">The files are made up for this sample. The engine, version 0.2.0, is the real one, and the same files give the same run ID on any computer.</p>
+<button class="btn blue" type="button" id="replay">Replay the run</button>
+</div>
+<div>
+<div class="bar2" aria-hidden="true"><i id="bar"></i></div>
+<ol class="log" id="log" aria-label="The sample run, stage by stage">
+<li>
+<h3>Two files go in</h3>
+<p>Each file is hashed on arrival, and the client's consent is recorded before anything runs.</p>
+<div class="files">
+<span>tradebook-EQ-2025-26.csv, 5,219 bytes, SHA-256 73cfbd2e40e1b646…</span>
+<span>tradebook-FO-2025-26.csv, 10,749 bytes, SHA-256 75d08c7663747306…</span>
+</div>
+</li>
+<li>
+<h3>Every row is read and typed</h3>
+<div class="big"><div><strong data-to="126">126</strong><span>trades read</span></div><div><strong data-to="2">2</strong><span>files</span></div></div>
+<p>Each trade keeps its file and row. Row 6 of the F&amp;O tradebook: bought 75 NIFTY May 2025 futures at 23,385.50 on 16 Apr 2025, 14:02:17.</p>
+</li>
+<li class="warn">
+<h3>A duplicate row is caught</h3>
+<div class="big"><div><strong data-to="125">125</strong><span>trades counted</span></div><div><strong data-to="1">1</strong><span>exception for the CA</span></div></div>
+<p>Rows 11 and 12 are the same trade, 10005166 on 28 May 2025. One is counted and one is set aside until the CA decides.</p>
+</li>
+<li>
+<h3>Positions are matched and figures computed</h3>
+<div class="big">
+<div><strong>₹4,77,541.75</strong><span>F&amp;O gross profit or loss</span></div>
+<div><strong>₹11,33,592.75</strong><span>F&amp;O turnover, trade basis</span></div>
+<div><strong>₹270.95</strong><span>Same-day equity profit</span></div>
+<div><strong>−₹4,150.00</strong><span>Short-term capital gain</span></div>
+</div>
+<p>45 F&amp;O positions are matched first in, first out, in exact money with no rounding along the way.</p>
+</li>
+<li>
+<h3>Any figure opens its trail</h3>
+<div class="chain">
+<div>F&amp;O gross profit or loss <b>₹4,77,541.75</b> is the sum of 45 matched positions.</div>
+<div>One of them: NIFTY May 2025 future, 75 units, <b>+₹1,03,275.00</b>.</div>
+<div>Bought at 23,385.50 on 16 Apr 2025, row 6. Sold at 24,762.50 on 28 May 2025, row 15.</div>
+<div>Both rows are in <span class="mono">tradebook-FO-2025-26.csv</span>, the file with SHA-256 75d08c76….</div>
+</div>
+</li>
+<li>
+<h3>The working paper is checked and the run sealed</h3>
+<p>12 formulas in the Excel working paper were recalculated in LibreOffice, and every one equals the engine's figure. The two rules used, PNL-FIFO and TURNOVER-ICAI at version 0.1.0, wait for the CA's sign-off.</p>
+<p class="hash">Run ID <span class="mono">31ab87fe0c45beaa</span>, the first characters of the run manifest's SHA-256: <span class="sha">31ab87fe0c45beaaa9ee3c8a45731568bf2e6c1c091ec793d0bbe001af259f71</span></p>
+</li>
+</ol>
+</div>
+</div>
+</section>
+
+<section class="band" id="for-whom" aria-labelledby="whom-h">
+<div class="wrap">
+<h2 id="whom-h">One engine, for everyone who has to prove a number.</h2>
+<p class="lead">Each module has its own buyer. The first two are tested with customers now, and the rest follow only when customers ask for them.</p>
+<div class="who">
+<article><span class="tag live">Built, tested first</span><h3>CA and accounting firms</h3><p><span class="mod">Capital markets and financial evidence.</span> Returns and reconciliations for traders and investors, with every figure traced and every exception decided.</p><p class="buy">Buyers: firm partner, tax practice head</p></article>
+<article><span class="tag next">In development, tested first</span><h3>Corporate treasury</h3><p><span class="mod">Payment assurance.</span> Read-only checks that each payment matches its approved intent and what the bank actually executed.</p><p class="buy">Buyers: CFO, treasurer, financial controller</p></article>
+<article><span class="tag plan">Later</span><h3>Banks and NBFCs</h3><p><span class="mod">Banking and settlement.</span> Transactions validated and matched across systems, with evidence an auditor can follow.</p><p class="buy">Buyers: head of operations, chief risk officer</p></article>
+<article><span class="tag plan">Later</span><h3>Wealth managers and investment firms</h3><p><span class="mod">Portfolio and wealth.</span> Holdings, transactions and income from many custodians, in one view backed by evidence.</p><p class="buy">Buyers: portfolio operations lead, COO</p></article>
+<article><span class="tag plan">Later</span><h3>Compliance teams</h3><p><span class="mod">Institutional compliance.</span> Obligations and policies linked to the evidence that each one was met.</p><p class="buy">Buyers: chief compliance officer, enterprise risk lead</p></article>
+<article><span class="tag plan">Later</span><h3>Cross-border businesses</h3><p><span class="mod">Cross-border.</span> Records in many currencies, converted at the right rate on the right date, under each country's own rules.</p><p class="buy">Buyers: cross-border accountants, international businesses</p></article>
+</div>
+</div>
+</section>
+
+<section class="band" id="services" aria-labelledby="services-h">
+<div class="wrap">
+<h2 id="services-h">What we offer.</h2>
+<p class="lead">Software first, run where the records already are. Each offer below says plainly whether it exists today.</p>
+<div class="svc">
+<article><span class="tag live">Ready for pilots</span><h3>ArthTrace for CA firms</h3><p>The engine, the screens and the four workflows as one program for Windows. The firm unzips it, starts it with a double click, and its client files never leave its computer.</p></article>
+<article><span class="tag next">From February 2027</span><h3>Pilots</h3><p>We set ArthTrace up with each pilot on its own computer and run real, consented records with it. Two first workflows are tested: evidence for CA firms, and read-only payment checks for treasury teams.</p></article>
+<article><span class="tag next">In development</span><h3>Payment assurance, read-only</h3><p>Each payment compared with its approved intent and with what the bank actually executed. It reads records and never moves money.</p></article>
+<article><span class="tag plan">Planned</span><h3>Evidence API and private deployment</h3><p>Other systems send files and get figures back with their evidence, and institutions with strict data rules run ArthTrace in their own environment.</p></article>
+</div>
+</div>
+</section>
+
+<section class="band" id="security" aria-labelledby="security-h">
+<div class="wrap">
+<h2 id="security-h">Security that a CA can explain to a client.</h2>
+<p class="lead">Client files are the most sensitive thing a firm holds. ArthTrace is built so they stay with the firm, and every step is on the record.</p>
+<div class="sec">
+<div><h3>Stays on the firm's computer</h3><p>ArthTrace runs on the firm's own computer, listens on that computer only, and sends nothing to the internet.</p></div>
+<div><h3>Only its own pages</h3><p>A website open in the same browser cannot reach it by another name, change anything from its page, or show it inside a frame.</p></div>
+<div><h3>Every file fingerprinted</h3><p>Each file gets its SHA-256 on arrival, and each run is named by the SHA-256 of its manifest, so any change shows.</p></div>
+<div><h3>Consent first</h3><p>A case runs only after the client's consent is recorded. The password of a locked PDF is never stored.</p></div>
+<div><h3>Backups that check themselves</h3><p>One zip of the data folder with each file's SHA-256. Restoring checks every file first and never changes one already there.</p></div>
+<div><h3>Erasure on request</h3><p>A case can be deleted with its files and runs, all or nothing, once its client reference is typed.</p></div>
+<div><h3>Decisions on the record</h3><p>Each exception decision and each rule sign-off is kept with the run, under a reference for the person who made it, never a name.</p></div>
+<div><h3>Tested on every change</h3><p>972 automated tests run for every change, the engine's and the service's again on Windows, and the Windows program passes 15 start checks.</p></div>
+<div><h3>No client data in the code</h3><p>The data folder can never sit inside the code repository, and test files are made up.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band" id="company" aria-labelledby="company-h">
+<div class="wrap co">
+<h2 id="company-h">Pilots open in February 2027.</h2>
+<div class="facts">
+<p><b>Founder.</b> Satyam Mishra, building ArthTrace at GIFT City, Gandhinagar.</p>
+<p><b>Careers.</b> No open roles yet.</p>
+<p><b>Pilots.</b> The first pilots run ArthTrace on real, consented records, and customers decide which workflow leads.</p>
+<p><b>Our rule.</b> What this site claims matches what can be shown. Anything not built yet is marked as planned.</p>
+</div>
+</div>
+</section>
+</main>
+
+<footer class="foot" aria-labelledby="foot-h">
+<div class="wrap">
+<h2 class="sr" id="foot-h">Site map</h2>
+<div class="fgrid">
+<div class="fbrand">
+<a class="brand" href="#hero"><span class="mk"><img src="logo/mark-64.png" width="97" height="64" alt=""></span>ArthTrace</a>
+<p>Financial evidence infrastructure. One engine, multiple financial modules, and every number traced to where it came from.</p>
+<ul class="social" aria-label="Elsewhere">
+<li><a href="https://www.linkedin.com/in/satyam-mishra-7716b025b"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4.98 3.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5zM3 9.5h4V21H3zM9.5 9.5h3.8v1.6h.06c.53-1 1.83-2.06 3.77-2.06 4.03 0 4.77 2.65 4.77 6.1V21h-4v-5.1c0-1.22-.02-2.78-1.7-2.78-1.7 0-1.96 1.33-1.96 2.7V21h-4z"/></svg>LinkedIn</a></li>
+<li><a href="https://github.com/saksham869"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.9-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.08.63-1.33-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.64 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.3 2.75-1.02 2.75-1.02.55 1.37.2 2.39.1 2.64.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2z"/></svg>GitHub</a></li>
+</ul>
+</div>
+<nav class="fcol" aria-label="Product"><h3>Product</h3><ul>
+<li><a href="#platform">The platform</a></li>
+<li><a href="#engine">The engine</a></li>
+<li><a href="#run">A real run</a></li>
+<li><a href="#services">What we offer</a></li>
+<li><a href="#security">Security</a></li>
+</ul></nav>
+<nav class="fcol" aria-label="Features"><h3>Features</h3><ul>
+<li><button type="button" data-open="evidence">Evidence trail</button></li>
+<li><button type="button" data-open="exceptions">Exceptions</button></li>
+<li><button type="button" data-open="workpaper">Working papers</button></li>
+<li><button type="button" data-open="scans">Scanned statements</button></li>
+<li><button type="button" data-open="backups">Backups</button></li>
+</ul></nav>
+<nav class="fcol" aria-label="Who it is for"><h3>For whom</h3><ul>
+<li><a href="#for-whom">CA and accounting firms</a></li>
+<li><a href="#for-whom">Corporate treasury</a></li>
+<li><a href="#for-whom">Banks and NBFCs</a></li>
+<li><a href="#for-whom">Wealth managers</a></li>
+<li><a href="#for-whom">Compliance teams</a></li>
+</ul></nav>
+<nav class="fcol" aria-label="Company"><h3>Company</h3><ul>
+<li><a href="#vision">Vision and roadmap</a></li>
+<li><a href="#market">Market</a></li>
+<li><a href="#company">Founder</a></li>
+<li><a href="#company">Careers</a></li>
+<li><a href="#company">Pilots</a></li>
+</ul></nav>
+</div>
+<div class="legal">
+<span>© 2026 ArthTrace. All rights reserved.</span>
+<span>Built at GIFT City, Gandhinagar, India.</span>
+<span>The run on this page uses made-up sample files. Market figures link to their sources.</span>
+</div>
+</div>
+</footer>
+
+<button class="motion" type="button" data-motion>Pause the motion</button>
+
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+const TAU = Math.PI * 2, DEG = Math.PI / 180;
+let paused = false;
+
+/* Each chapter's scene and camera: a = [distance, pitch, yaw, look-at height] where the chapter starts, b where it
+   ends; the camera moves between them as the chapter is scrolled. spin turns the scene, in degrees a second. */
+const CAMS = {
+  hero: { s: 'logo', a: [7.6, 2, -16, 0.15], b: [1.75, 14, 24, 0.3], spin: 0 },
+  world: { s: 'ring', a: [6.3, -7, 13, 0], b: [5.1, -3, -9, 0], spin: 0 },
+  signals: { s: 'streaks', a: [6.2, 3, -7, 0.3], b: [4.8, 7, 9, 0], spin: 0 },
+  isolation: { s: 'silos', a: [6.1, 5, -9, 0.25], b: [5.4, 3, 7, 0.05], spin: 0, shift: -0.3 },
+  converge: { s: 'funnel', a: [7.6, 9, 0, 0.15], b: [6.4, 5, 0, 0.15], spin: 5 },
+  engine: { s: 'core9', a: [6.9, 27, 0, 0.6], b: [5.8, 22, 0, 0.6], spin: 6 },
+  reveal: { s: 'disc', a: [8.6, 15, 0, 1.35], b: [7.6, 19, 0, 1.35], spin: 3.5 },
+  principle: { s: 'disc', a: [7.2, 22, 25, 2.0], b: [6.3, 27, 45, 2.0], spin: 3.5 },
+  layers: { s: 'layers', a: [8.2, 14, 26, 0.8], b: [7.4, 18, -12, 0.8], spin: 0 },
+  modules: { s: 'orbit', a: [7.6, 26, 0, 0.75], b: [6.7, 31, 0, 0.75], spin: 5 },
+  proof: { s: 'disc', a: [9.4, 38, 0, 2.6], b: [8.8, 42, 0, 2.6], spin: 3.5 },
+  phases: { s: 'rings0', a: [8.6, 33, 0, 0.85], b: [8.3, 35, 0, 0.85], spin: 4 },
+  phase1: { s: 'rings1', a: [8.3, 35, 0, 0.85], b: [8.2, 35, 0, 0.85], spin: 4 },
+  phase2: { s: 'rings2', a: [8.4, 35, 0, 0.85], b: [8.3, 35, 0, 0.85], spin: 4 },
+  phase3: { s: 'rings3', a: [8.6, 35, 0, 0.85], b: [8.5, 35, 0, 0.85], spin: 4 },
+  phase4: { s: 'rings4', a: [8.8, 35, 0, 0.85], b: [8.7, 35, 0, 0.85], spin: 4 },
+  phase5: { s: 'rings5', a: [9.1, 35, 0, 0.85], b: [9.0, 35, 0, 0.85], spin: 4 },
+  global: { s: 'globe', a: [8.2, 8, 0, 1.25], b: [7.3, 12, 0, 1.25], spin: 6 },
+  finale: { s: 'disc', a: [11, 17, 0, 1.7], b: [10, 21, 0, 1.7], spin: 2.5 },
+};
+
+const chaps = [...document.querySelectorAll('.chap')];
+const copies = chaps.map(c => c.querySelector('.copy'));
+const storyEl = $('story');
+let tops = [], hs = [], storyEnd = 0;
+function measure() {
+  tops = chaps.map(c => c.getBoundingClientRect().top + scrollY);
+  hs = chaps.map(c => c.offsetHeight);
+  storyEnd = storyEl.getBoundingClientRect().bottom + scrollY;
+}
+function where() {
+  const y = scrollY + innerHeight * 0.5;
+  let i = chaps.length - 1;
+  for (let k = 0; k < chaps.length; k++) if (y < tops[k] + hs[k]) { i = k; break; }
+  const t = clamp((scrollY - tops[i]) / Math.max(1, hs[i] - innerHeight), 0, 1);
+  return [i, t];
+}
+const shown = copies.map(() => -1);
+function fade() {
+  for (let k = 0; k < chaps.length; k++) {
+    let o = 1;
+    if (!reduce.matches) {
+      const t = (scrollY - tops[k]) / Math.max(1, hs[k] - innerHeight);
+      if (k === 0) o = 1 - smooth(0.62, 0.95, t);
+      else if (k === chaps.length - 1) o = smooth(-0.1, 0.12, t);
+      else o = smooth(-0.1, 0.12, t) * (1 - smooth(0.82, 1.02, t));
+    }
+    o = Math.round(o * 100) / 100;
+    if (o !== shown[k]) { shown[k] = o; copies[k].style.opacity = o; copies[k].style.visibility = o < 0.02 ? 'hidden' : ''; }
+  }
+}
+
+const space = makeSpace();
+if (!space) document.documentElement.classList.add('no-gl');
+measure();
+let need = true, last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (!document.hidden) {
+    const [i, t] = where();
+    fade();
+    if (space) space.frame(dt, i, t, scrollY < storyEnd - innerHeight * 0.4);
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+addEventListener('resize', () => { measure(); if (space) space.resize(); });
+new ResizeObserver(measure).observe(document.body);
+
+/* ---------- the particle space ---------- */
+function makeSpace() {
+  const cv = $('space');
+  const tagLayer = $('tags');
+  let gl = null;
+  try { gl = cv.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, premultipliedAlpha: false, powerPreference: 'high-performance' }); } catch (e) { gl = null; }
+  if (!gl) return null;
+  const small = innerWidth < 760 || innerHeight < 560;
+  const N = small ? 20000 : 52000;
+
+  const VS = `attribute vec3 aFrom; attribute vec3 aTo; attribute vec3 aCFrom; attribute vec3 aCTo; attribute vec2 aSz; attribute float aSeed;
+uniform mat4 uMVP; uniform mat4 uMV; uniform float uP; uniform float uTime; uniform float uScale; uniform float uShift;
+varying vec3 vC;
+void main() {
+  float d = aSeed * 0.45;
+  float p = clamp((uP - d) / 0.55, 0.0, 1.0);
+  p = p * p * (3.0 - 2.0 * p);
+  float s = aSeed * 6.2831853;
+  vec3 pos = mix(aFrom, aTo, p);
+  pos += vec3(sin(uTime * 0.55 + s * 7.0), cos(uTime * 0.47 + s * 5.0), sin(uTime * 0.39 + s * 3.0)) * 0.011;
+  pos += vec3(cos(s * 3.0), 0.35, sin(s * 3.0)) * sin(p * 3.1415927) * (0.16 + 0.5 * aSeed);
+  vec4 mv = uMV * vec4(pos, 1.0);
+  gl_Position = uMVP * vec4(pos, 1.0);
+  gl_Position.x += uShift * gl_Position.w;
+  float z = max(0.2, -mv.z);
+  gl_PointSize = clamp(mix(aSz.x, aSz.y, p) * uScale / z, 1.0, 48.0);
+  vC = mix(aCFrom, aCTo, p) * smoothstep(30.0, 12.0, z) * smoothstep(0.25, 0.9, z);
+}`;
+  const FS = `precision mediump float; varying vec3 vC;
+void main() { vec2 c = gl_PointCoord - 0.5; float r = dot(c, c) * 4.0; if (r > 1.0) discard; float a = 1.0 - r; gl_FragColor = vec4(vC * (a * a * 1.35 + step(r, 0.22) * 0.55), 1.0); }`;
+  const LVS = `attribute vec3 aPos; attribute float aA; uniform mat4 uMVP; uniform float uShift; uniform float uFade; varying float vA;
+void main() { gl_Position = uMVP * vec4(aPos, 1.0); gl_Position.x += uShift * gl_Position.w; vA = aA * uFade; }`;
+  const LFS = `precision mediump float; uniform vec3 uCol; varying float vA; void main() { gl_FragColor = vec4(uCol * vA * 1.35, 1.0); }`;
+  function compile(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; }
+  function program(vs, fs) { const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, vs)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p)); return p; }
+  let PP, LP;
+  try { PP = program(VS, FS); LP = program(LVS, LFS); } catch (e) { return null; }
+  const A = {}, B = {}, DIM = { aFrom: 3, aTo: 3, aCFrom: 3, aCTo: 3, aSz: 2, aSeed: 1 };
+  Object.keys(DIM).forEach(n => { A[n] = gl.getAttribLocation(PP, n); B[n] = gl.createBuffer(); });
+  const pu = n => gl.getUniformLocation(PP, n), lu = n => gl.getUniformLocation(LP, n);
+  const U = { mvp: pu('uMVP'), mv: pu('uMV'), p: pu('uP'), time: pu('uTime'), scale: pu('uScale'), shift: pu('uShift') };
+  const LU = { mvp: lu('uMVP'), shift: lu('uShift'), fade: lu('uFade'), col: lu('uCol') };
+  const LA = { pos: gl.getAttribLocation(LP, 'aPos'), a: gl.getAttribLocation(LP, 'aA') };
+
+  function rng(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const R0 = rng(7);
+  const seed = new Float32Array(N); for (let i = 0; i < N; i++) seed[i] = R0();
+  const STAR = new Float32Array(N * 3), STARC = new Float32Array(N * 3), STARS = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const u = R0() * 2 - 1, t = R0() * TAU, rr = Math.sqrt(1 - u * u), d = 9 + R0() * 10, k = 0.05 + R0() * R0() * 0.36, c = R0() < 0.75 ? [0.85, 0.9, 1] : [0.55, 0.66, 1];
+    STAR[i * 3] = rr * Math.cos(t) * d; STAR[i * 3 + 1] = u * d * 0.7; STAR[i * 3 + 2] = rr * Math.sin(t) * d;
+    STARC[i * 3] = c[0] * k; STARC[i * 3 + 1] = c[1] * k; STARC[i * 3 + 2] = c[2] * k; STARS[i] = 0.8 + R0() * 0.9;
+  }
+
+  const W = [0.86, 0.9, 1], PB = [0.55, 0.65, 1], BL = [0.3, 0.46, 1], TL = [0.1, 0.9, 0.8], WT = [0.72, 1, 0.95], DIMC = [0.4, 0.46, 0.72];
+  let LOGO = null;
+
+  function builder(s) {
+    const r = rng(s);
+    const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), sz = new Float32Array(N);
+    const lines = [], tags = [];
+    let i = 0;
+    const g = () => (r() + r() + r() + r() - 2) / 2;
+    const j = a => (r() - 0.5) * a;
+    const pick = c => (Array.isArray(c[0]) ? c[(r() * c.length) | 0] : c);
+    const put = (x, y, z, c, k, w) => { if (i >= N) return; const q = i * 3, cc = pick(c); pos[q] = x; pos[q + 1] = y; pos[q + 2] = z; col[q] = cc[0] * k * 1.3; col[q + 1] = cc[1] * k * 1.3; col[q + 2] = cc[2] * k * 1.3; sz[i] = w; i++; };
+    const seg = (x1, y1, z1, a1, x2, y2, z2, a2) => { lines.push(x1, y1, z1, a1, x2, y2, z2, a2); };
+    const b = {
+      r, g, j, put, seg, tags,
+      left: () => N - i,
+      n: f => Math.max(0, Math.min(N - i, Math.round(N * f))),
+      circle(R, y, a, m, plane) { for (let k = 0; k < m; k++) { const t1 = k / m * TAU, t2 = (k + 1) / m * TAU; if (plane === 'xy') seg(Math.cos(t1) * R, Math.sin(t1) * R + y, 0, a, Math.cos(t2) * R, Math.sin(t2) * R + y, 0, a); else seg(Math.cos(t1) * R, y, Math.sin(t1) * R, a, Math.cos(t2) * R, y, Math.sin(t2) * R, a); } },
+      box(cx, cy, cz, w, h, d, m, c, k, s0) {
+        const X = [cx - w / 2, cx + w / 2], Y = [cy - h / 2, cy + h / 2], Z = [cz - d / 2, cz + d / 2];
+        for (let q = 0; q < m; q++) {
+          let x, y, z, edge = r() < 0.74;
+          if (edge) {
+            const e = (r() * 12) | 0, t = r();
+            if (e < 4) { x = X[0] + w * t; y = Y[e & 1]; z = Z[e >> 1]; } else if (e < 8) { const f = e - 4; y = Y[0] + h * t; x = X[f & 1]; z = Z[f >> 1]; } else { const f = e - 8; z = Z[0] + d * t; x = X[f & 1]; y = Y[f >> 1]; }
+            put(x + j(0.012), y + j(0.012), z + j(0.012), c, k, s0);
+          } else {
+            const f = (r() * 6) | 0, u = r(), v = r();
+            if (f < 2) { x = X[f]; y = Y[0] + h * u; z = Z[0] + d * v; } else if (f < 4) { y = Y[f - 2]; x = X[0] + w * u; z = Z[0] + d * v; } else { z = Z[f - 4]; x = X[0] + w * u; y = Y[0] + h * v; }
+            put(x, y, z, c, k * 0.42, s0 * 0.8);
+          }
+        }
+      },
+      building(cx, cy, cz, s0, m, c, k, w) {
+        b.box(cx, cy + 0.28 * s0, cz, s0, 0.56 * s0, 0.8 * s0, (m * 0.45) | 0, c, k, w);
+        b.box(cx - 0.18 * s0, cy + 0.9 * s0, cz + 0.05 * s0, 0.55 * s0, 0.7 * s0, 0.55 * s0, (m * 0.33) | 0, c, k, w);
+        b.box(cx + 0.24 * s0, cy + 0.82 * s0, cz - 0.12 * s0, 0.36 * s0, 0.55 * s0, 0.4 * s0, (m * 0.22) | 0, c, k, w);
+      },
+      cyl(cx, cy, cz, R, H, m, c, k, w) {
+        for (let q = 0; q < m; q++) {
+          const u = r();
+          if (u < 0.55) { const t = r() * TAU; put(cx + Math.cos(t) * R + j(0.01), cy + (r() < 0.5 ? -H / 2 : H / 2), cz + Math.sin(t) * R + j(0.01), c, k, w); }
+          else if (u < 0.75) { const t = ((r() * 12) | 0) / 12 * TAU; put(cx + Math.cos(t) * R, cy + (r() - 0.5) * H, cz + Math.sin(t) * R, c, k, w); }
+          else { const t = r() * TAU; put(cx + Math.cos(t) * R, cy + (r() - 0.5) * H, cz + Math.sin(t) * R, c, k * 0.45, w * 0.8); }
+        }
+      },
+      torus(cx, cy, cz, R, rr, m, c, k, w, tilt) {
+        const ct = Math.cos(tilt || 0), st = Math.sin(tilt || 0);
+        for (let q = 0; q < m; q++) { const a = r() * TAU, e = r() * TAU, x = (R + rr * Math.cos(e)) * Math.cos(a), y0 = rr * Math.sin(e), z0 = (R + rr * Math.cos(e)) * Math.sin(a); put(cx + x, cy + y0 * ct - z0 * st, cz + y0 * st + z0 * ct, c, k, w); }
+      },
+      sphere(cx, cy, cz, R, m, c, k, w, vol) {
+        for (let q = 0; q < m; q++) { const u = r() * 2 - 1, t = r() * TAU, rr = Math.sqrt(1 - u * u), f = vol && r() < vol ? Math.cbrt(r()) : 1; put(cx + rr * Math.cos(t) * R * f, cy + u * R * f, cz + rr * Math.sin(t) * R * f, c, k, w); }
+      },
+      blob(cx, cy, cz, R, m, c, k, w) { for (let q = 0; q < m; q++) put(cx + g() * R, cy + g() * R * 0.8, cz + g() * R, c, k, w); },
+      cone(cx, cy, cz, R, H, m, c, k, w) {
+        for (let q = 0; q < m; q++) { const t = r() * TAU, u = Math.sqrt(r()), rim = r() < 0.25; const rad = rim ? R : R * u, y = rim ? cy - H / 2 : cy + H / 2 - H * u; put(cx + Math.cos(t) * rad, y, cz + Math.sin(t) * rad, c, k, w); }
+      },
+      capsule(cx, cy, cz, R, L, m, c, k, w) {
+        const ca = Math.cos(-0.5), sa = Math.sin(-0.5);
+        for (let q = 0; q < m; q++) {
+          const t = r() * TAU; let x, y, z;
+          if (r() < 0.6) { x = (r() - 0.5) * L; y = Math.cos(t) * R; z = Math.sin(t) * R; }
+          else { const u = r() * 2 - 1, rr = Math.sqrt(1 - u * u), e = r() < 0.5 ? -1 : 1; x = e * (L / 2 + Math.abs(u) * R); y = rr * Math.cos(t) * R; z = rr * Math.sin(t) * R; }
+          put(cx + x * ca - y * sa, cy + x * sa + y * ca, cz + z, c, k, w);
+        }
+      },
+      dust(R, y, m, th, c, k, w) { for (let q = 0; q < m; q++) { const t = r() * TAU, rr = R + g() * th; put(Math.cos(t) * rr, y + g() * th * 0.4, Math.sin(t) * rr, c, k * (0.6 + 0.4 * r()), w); } },
+      annulus(Ra, Rb, y, m, c, k, w, th) { for (let q = 0; q < m; q++) { const t = r() * TAU, rr = Math.sqrt(Ra * Ra + (Rb * Rb - Ra * Ra) * r()); put(Math.cos(t) * rr, y + g() * (th || 0.02), Math.sin(t) * rr, c, k * (0.5 + 0.5 * r()), w * (0.7 + 0.6 * r())); } },
+      card(cx, cy, cz, w, h, m, c, k, s0, a) { const ca = Math.cos(a || 0), sa = Math.sin(a || 0); for (let q = 0; q < m; q++) { const u = (r() - 0.5) * w, v = (r() - 0.5) * h; put(cx + u * ca - v * sa, cy, cz + u * sa + v * ca, c, k, s0); } },
+      done() {
+        for (; i < N; i++) { const q = i * 3; pos[q] = STAR[q]; pos[q + 1] = STAR[q + 1]; pos[q + 2] = STAR[q + 2]; col[q] = STARC[q]; col[q + 1] = STARC[q + 1]; col[q + 2] = STARC[q + 2]; sz[i] = STARS[i]; }
+        return { pos, col, sz, lines: new Float32Array(lines), tags };
+      },
+    };
+    return b;
+  }
+
+  function shape(b, kind, x, y, z, s, m, c, k) {
+    const kk = k || 0.55;
+    if (kind === 'building') return b.building(x, y - s * 0.55, z, s, m, c, kk, 1.4);
+    if (kind === 'tower') return b.box(x, y, z, s * 0.7, s * 1.9, s * 0.7, m, c, kk, 1.4);
+    if (kind === 'box') return b.box(x, y, z, s * 1.15, s * 1.15, s * 1.15, m, c, kk, 1.4);
+    if (kind === 'cyl') return b.cyl(x, y, z, s * 0.62, s * 1.3, m, c, kk, 1.4);
+    if (kind === 'torus') return b.torus(x, y, z, s * 0.7, s * 0.28, m, c, kk, 1.3, 1.1);
+    if (kind === 'sphere') return b.sphere(x, y, z, s * 0.72, m, c, kk, 1.3, 0.35);
+    if (kind === 'shell') return b.sphere(x, y, z, s * 0.72, m, c, kk, 1.2, 0);
+    if (kind === 'blob') return b.blob(x, y, z, s * 0.75, m, c, kk, 1.3);
+    if (kind === 'cone') return b.cone(x, y, z, s * 0.7, s * 1.5, m, c, kk, 1.3);
+    if (kind === 'capsule') return b.capsule(x, y, z, s * 0.42, s * 1.6, m, c, kk, 1.3);
+  }
+
+  const SILOS = [['F&O tax working', 'sphere', W], ['Bank reconciliation', 'cone', BL], ['Foreign dividends', 'capsule', W], ['Funds ledger check', 'blob', TL], ['Payment matching', 'torus', PB]];
+  const SCENES = {
+    logo(b) {
+      const m = b.n(0.6);
+      if (LOGO) {
+        const cnt = LOGO.length / 3;
+        for (let q = 0; q < m; q++) {
+          const p = ((b.r() * cnt) | 0) * 3, u = b.r(), z = u < 0.4 ? 0.2 : u < 0.8 ? -0.2 : (b.r() - 0.5) * 0.4;
+          b.put(LOGO[p] + b.j(0.022), LOGO[p + 1] + b.j(0.022), z + b.j(0.01), LOGO[p + 2] ? TL : (b.r() < 0.55 ? PB : W), 0.42 + 0.3 * b.r(), 1.5 + b.r() * 0.9);
+        }
+      } else b.blob(0, 0, 0, 1.4, m, [W, PB], 0.4, 1.4);
+    },
+    ring(b) {
+      for (let k = 0; k < 10; k++) b.circle(0.95 + k * 0.42, 0, k < 3 ? 0.34 : 0.24 - k * 0.012, 120, 'xy');
+      for (let k = 0; k < 40; k++) { const t = k / 40 * TAU; b.seg(Math.cos(t) * 0.95, Math.sin(t) * 0.95, 0, 0.15, Math.cos(t) * 5.4, Math.sin(t) * 5.4, 0, 0); }
+      for (let q = b.n(0.16); q > 0; q--) { const k = (b.r() * 10) | 0, R = 0.95 + k * 0.42, t = b.r() * TAU; b.put(Math.cos(t) * R + b.j(0.03), Math.sin(t) * R + b.j(0.03), b.j(0.05), PB, 0.2 + 0.2 * b.r(), 1.1); }
+      const E = [['Broker', 'building'], ['Bank', 'tower'], ['Exchange', 'cyl'], ['Depository', 'box'], ['Tax department', 'blob'], ['Payment network', 'torus'], ['Fund house', 'cyl'], ['Insurer', 'sphere']];
+      const per = b.n(0.026);
+      E.forEach(([name, kind], k) => {
+        const t = k / E.length * TAU + 0.4, R = k % 2 ? 3.15 : 3.8, x = Math.cos(t) * R, y = Math.sin(t) * R * 0.9, z = b.j(0.6);
+        shape(b, kind, x, y, z, 0.44, per, [PB, W, TL][k % 3]);
+        b.tags.push({ t: name, x: x + 0.32, y: y + 0.5, z });
+      });
+      shape(b, 'box', -0.4, 0.3, 0.3, 0.26, per, TL); shape(b, 'torus', 0.48, 0.24, -0.1, 0.28, per, W); shape(b, 'blob', -0.42, -0.44, 0, 0.26, per, BL); shape(b, 'blob', 0.44, -0.5, 0.2, 0.24, per, W);
+      for (let q = b.n(0.05); q > 0; q--) { const t = ((b.r() * 40) | 0) / 40 * TAU, rr = 1 + b.r() * 4.2; b.put(Math.cos(t) * rr, Math.sin(t) * rr, b.j(0.1), W, 0.34, 1.3); }
+    },
+    streaks(b) {
+      for (let k = 0; k < 64; k++) {
+        const x0 = (b.r() - 0.5) * 10, z0 = -3 + b.r() * 3.6, bend = (b.r() - 0.5) * 2.6, top = 3 + b.r() * 2.5, len = 5 + b.r() * 4, f = 0.35 + 0.65 * b.r();
+        let px = x0, py = top, pz = z0;
+        for (let s = 1; s <= 14; s++) { const u = s / 14, x = x0 + bend * u * u, y = top - len * u, z = z0 + u * 0.6; b.seg(px, py, pz, (u - 1 / 14) * 0.6 * f, x, y, z, u * 0.6 * f); px = x; py = y; pz = z; }
+      }
+      for (let k = 0; k < 46; k++) { const cx = (b.r() - 0.5) * 10, cy = (b.r() - 0.4) * 5.5, cz = -3 + b.r() * 4, w = 0.5 + b.r() * 1.3, m = 60 + ((b.r() * 90) | 0); for (let q = 0; q < m; q++) b.put(cx + (b.r() - 0.5) * w, cy + b.j(0.025), cz + b.j(0.02), W, 0.3 + 0.25 * b.r(), 1.2); }
+      const D = [['Tradebook CSV', -2.7, 1.2, -0.6], ['Bank statement PDF', 2.5, 1.5, -1.2], ['Funds ledger PDF', -1.7, -1.55, 0.2], ['Dividends XLSX', 2.1, -1.1, 0.4]];
+      const per = b.n(0.03);
+      D.forEach(([name, x, y, z]) => {
+        b.box(x, y, z, 0.9, 1.2, 0.02, (per * 0.6) | 0, PB, 0.5, 1.2);
+        for (let q = 0; q < per * 0.4; q++) { const row = (b.r() * 9) | 0; b.put(x - 0.32 + b.r() * 0.6, y + 0.45 - row * 0.11, z + 0.01, W, 0.45, 1.1); }
+        b.tags.push({ t: name, x: x + 0.5, y: y + 0.68, z });
+      });
+      for (let q = b.n(0.06); q > 0; q--) b.put((b.r() - 0.5) * 10, (b.r() - 0.5) * 7, -3 + b.r() * 4, b.r() < 0.3 ? TL : W, 0.5, 1.6);
+    },
+    silos(b) {
+      b.annulus(2.2, 4.6, 2.45, b.n(0.1), PB, 0.18, 1.0, 0.05);
+      for (let k = 0; k < 5; k++) { const t = k / 5 * TAU + 0.5; b.building(Math.cos(t) * 3.4, 2.35, Math.sin(t) * 3.4, 0.32, b.n(0.012), W, 0.45, 1.2); }
+      b.circle(3.4, 2.45, 0.16, 120); b.circle(4.4, 2.45, 0.1, 120);
+      for (let k = 0; k < 34; k++) { const t = b.r() * TAU, R = 2 + b.r() * 2.2, x = Math.cos(t) * R, z = Math.sin(t) * R; b.seg(x, 2.35, z, 0.1, x * 0.6, -0.5 - b.r() * 1.5, z * 0.6, 0); }
+      const P = [[-1.5, 0.75, 0.2], [-1.15, -0.45, 0.5], [-0.05, -1.05, 0], [0.45, -2.0, 0.3], [-2.5, -1.45, -0.4]];
+      const per = b.n(0.07);
+      SILOS.forEach(([name, kind, c], k) => { const [x, y, z] = P[k]; shape(b, kind, x, y, z, 0.44, per, c); b.tags.push({ t: name, x: x - 0.6, y: y - 0.05, z }); });
+    },
+    funnel(b) {
+      b.annulus(1.2, 4.2, 1.7, b.n(0.2), [PB, PB, W, BL], 0.3, 1.1, 0.06);
+      b.dust(2.6, 1.72, b.n(0.05), 0.08, W, 0.5, 1.3);
+      b.circle(2.0, 1.72, 0.22, 140); b.circle(3.1, 1.72, 0.16, 140); b.circle(4.2, 1.72, 0.1, 140);
+      const E = [['Broker', 'building'], ['Bank', 'tower'], ['Exchange', 'cyl'], ['Depository', 'box'], ['Tax department', 'building'], ['Payment network', 'cyl']];
+      const per = b.n(0.022);
+      E.forEach(([name, kind], k) => { const t = k / E.length * TAU + 0.3, x = Math.cos(t) * 2.9, z = Math.sin(t) * 2.9; shape(b, kind, x, 1.98, z, 0.34, per, [W, PB, TL][k % 3]); b.tags.push({ t: name, x, y: 2.5, z }); });
+      for (let q = b.n(0.16); q > 0; q--) { const u = b.r(), y = 1.5 - u * 3.2, R = 1.6 * Math.pow(1 - u, 2.2) + 0.06, t = b.r() * TAU + u * 9; b.put(Math.cos(t) * R, y, Math.sin(t) * R, u > 0.7 ? W : PB, 0.25 + 0.4 * u, 1.1 + u); }
+      for (let k = 0; k < 70; k++) {
+        const t = b.r() * TAU, R0 = 1.2 + b.r() * 2.6;
+        let px = Math.cos(t) * R0, py = 1.7, pz = Math.sin(t) * R0;
+        for (let s = 1; s <= 10; s++) { const u = s / 10, R = R0 * Math.pow(1 - u, 2) + 0.05, tt = t + u * 1.6, x = Math.cos(tt) * R, y = 1.7 - u * 3.1, z = Math.sin(tt) * R; b.seg(px, py, pz, 0.15 * (1 - u * 0.5), x, y, z, 0.15 * (1 - u * 0.4)); px = x; py = y; pz = z; }
+      }
+      const per2 = b.n(0.034);
+      SILOS.forEach(([name, kind, c], k) => { const u = 0.22 + k * 0.12, R = 1.6 * Math.pow(1 - u, 2.2) + 0.3, t = k * 1.3 + 0.4, x = Math.cos(t) * R, y = 1.5 - u * 3.2, z = Math.sin(t) * R; shape(b, kind, x, y, z, 0.24, per2, c); b.tags.push({ t: name, x: x + 0.22, y, z }); });
+    },
+    core9(b) {
+      b.sphere(0, 0, 0, 0.36, b.n(0.08), W, 0.75, 1.8, 0.7);
+      b.blob(0, 0, 0, 0.55, b.n(0.05), TL, 0.24, 1.4);
+      b.circle(2.2, 0, 0.36, 160); b.circle(1.2, 0, 0.16, 120); b.circle(3.2, -0.02, 0.1, 160);
+      const ST = ['Intake', 'Parse', 'Standardise', 'Validate', 'Match', 'Compute', 'Classify', 'Review', 'Export'];
+      const per = b.n(0.016);
+      ST.forEach((name, k) => { const t = k / 9 * TAU - Math.PI / 2, x = Math.cos(t) * 2.2, z = Math.sin(t) * 2.2; b.sphere(x, 0, z, 0.12, per, k ? PB : TL, 0.85, 1.6, 0.6); b.seg(0, 0, 0, 0.35, x, 0, z, 0.12); b.tags.push({ t: name, x, y: 0.3, z }); });
+      b.dust(2.2, 0, b.n(0.1), 0.05, PB, 0.4, 1.2);
+      b.annulus(0.5, 3.4, -0.02, b.n(0.14), BL, 0.18, 1.0, 0.02);
+      for (let q = b.n(0.03); q > 0; q--) { const t = b.r() * TAU; b.put(Math.cos(t) * 2.2, 0.02, Math.sin(t) * 2.2, W, 0.9, 2.0); }
+    },
+    disc(b) {
+      b.sphere(0, 0.18, 0, 0.22, b.n(0.045), W, 0.8, 1.7, 0.4);
+      [0.6, 1.1, 1.7, 2.4, 3.2, 4.2].forEach((R, k) => b.circle(R, 0, 0.32 - k * 0.035, 160));
+      for (let k = 0; k < 72; k++) { const t = k / 72 * TAU + 0.02; b.seg(Math.cos(t) * 0.25, 0.15, Math.sin(t) * 0.25, 0.42, Math.cos(t) * 2.8, 0, Math.sin(t) * 2.8, 0.02); }
+      b.annulus(1.85, 2.7, 0.02, b.n(0.24), [W, W, PB, TL], 0.4, 1.25, 0.05);
+      b.annulus(2.7, 5.8, 0, b.n(0.2), [PB, BL, W], 0.26, 1.15, 0.08);
+      b.annulus(0.4, 1.8, 0.01, b.n(0.06), BL, 0.25, 1.0, 0.02);
+      const cm = Math.max(12, b.n(0.0012));
+      for (let k = 0; k < 64; k++) { const t = b.r() * TAU, R = 0.9 + b.r() * 3.4; b.card(Math.cos(t) * R, 0.08 + b.r() * 0.12, Math.sin(t) * R, 0.16, 0.07, cm, W, 0.9, 1.3, t); }
+      ['building', 'cyl', 'building', 'tower', 'cyl', 'building'].forEach((kind, k) => { const t = k / 6 * TAU + 0.5; shape(b, kind, Math.cos(t) * 4.6, 0.3, Math.sin(t) * 4.6, 0.5, b.n(0.022), [W, TL, PB][k % 3]); });
+    },
+    layers(b) {
+      const L = [['Apps and APIs', 'Layer 4', 1.5], ['Specialised modules', 'Layer 3', 0.5], ['Shared evidence kernel', 'Layer 2', -0.5], ['Ingestion', 'Layer 1', -1.5]];
+      L.forEach(([name, sub, y], k) => {
+        const kernel = k === 2;
+        b.annulus(0.35, 2.6, y, b.n(kernel ? 0.14 : 0.1), kernel ? [TL, WT] : [PB, BL], kernel ? 0.45 : 0.24, 1.15, 0.015);
+        b.circle(2.6, y, kernel ? 0.5 : 0.3, 140); b.circle(0.35, y, 0.25, 48);
+        b.tags.push({ t: name, s: sub, x: 2.8, y: y + 0.08, z: 0 });
+      });
+      const cm = Math.max(12, b.n(0.0016));
+      for (let k = 0; k < 18; k++) { const t = k / 18 * TAU, R = 1.1 + (k % 3) * 0.45; b.card(Math.cos(t) * R, 1.56, Math.sin(t) * R, 0.2, 0.09, cm, W, 0.85, 1.2, t); }
+      for (let k = 0; k < 6; k++) { const t = k / 6 * TAU + 0.3; b.sphere(Math.cos(t) * 1.6, 0.62, Math.sin(t) * 1.6, 0.11, b.n(0.007), k ? PB : TL, 0.8, 1.4, 0.5); }
+      for (let k = 0; k < 10; k++) { const t = k / 10 * TAU; b.sphere(Math.cos(t) * 1.25, -0.42, Math.sin(t) * 1.25, 0.07, b.n(0.0045), WT, 0.95, 1.5, 0.3); }
+      for (let q = b.n(0.04); q > 0; q--) { const t = b.r() * TAU, R = 2.2 + b.r() * 1.6; b.put(Math.cos(t) * R, -1.45 + b.r() * 0.6, Math.sin(t) * R, W, 0.45, 1.3); }
+      b.seg(0, -2.2, 0, 0, 0, 0, 0, 0.6); b.seg(0, 0, 0, 0.6, 0, 2.2, 0, 0);
+      for (let k = 0; k < 12; k++) { const t = k / 12 * TAU, x = Math.cos(t) * 2.6, z = Math.sin(t) * 2.6; b.seg(x, -1.5, z, 0.12, x, 1.5, z, 0.12); }
+    },
+    orbit(b) {
+      b.sphere(0, 0, 0, 0.42, b.n(0.07), W, 0.75, 1.8, 0.6); b.blob(0, 0, 0, 0.7, b.n(0.04), TL, 0.22, 1.3);
+      b.circle(2.5, 0, 0.36, 160); b.circle(1.3, 0, 0.14, 120);
+      b.dust(2.5, 0, b.n(0.08), 0.06, PB, 0.35, 1.1);
+      b.annulus(0.6, 3.6, -0.03, b.n(0.1), BL, 0.16, 1.0, 0.02);
+      const M = [['Capital markets', 'Built', 'sphere', TL, 1.0, 0.07], ['Payment assurance', 'In development', 'torus', PB, 0.75, 0.055], ['Cross-border', 'Planned', 'shell', DIMC, 0.5, 0.04], ['Portfolio and wealth', 'Planned', 'cyl', DIMC, 0.5, 0.04], ['Banking and settlement', 'Planned', 'building', DIMC, 0.5, 0.04], ['Institutional compliance', 'Planned', 'box', DIMC, 0.5, 0.04]];
+      M.forEach(([name, st, kind, c, k, f], q) => { const t = q / 6 * TAU - Math.PI / 2, x = Math.cos(t) * 2.5, z = Math.sin(t) * 2.5; shape(b, kind, x, 0, z, 0.34, b.n(f), c, 0.55 * k + 0.1); b.seg(0, 0, 0, 0.3 * k, x, 0, z, 0.1 * k); b.tags.push({ t: name, s: st, x, y: 0.45, z }); });
+    },
+    globe(b) {
+      const R = 1.7, cy = 0.45, m = b.n(0.26), ga = Math.PI * (3 - Math.sqrt(5));
+      for (let q = 0; q < m; q++) { const y = 1 - (q / (m - 1)) * 2, rr = Math.sqrt(1 - y * y), t = ga * q; b.put(Math.cos(t) * rr * R, cy + y * R, Math.sin(t) * rr * R, q % 7 ? PB : W, 0.3 + 0.25 * b.r(), 1.1); }
+      [-0.6, 0, 0.6].forEach(y => b.circle(Math.sqrt(1 - y * y) * R * 1.004, cy + y * R, 0.12, 120));
+      const unit = () => { const u = b.r() * 2 - 1, t = b.r() * TAU, rr = Math.sqrt(1 - u * u); return [rr * Math.cos(t), u * 0.85, rr * Math.sin(t)]; };
+      const nodes = b.n(0.0007) || 8;
+      for (let k = 0; k < 28; k++) {
+        const a = unit(), c = unit();
+        let prev = null;
+        for (let s = 0; s <= 16; s++) {
+          const u = s / 16; let v = [a[0] + (c[0] - a[0]) * u, a[1] + (c[1] - a[1]) * u, a[2] + (c[2] - a[2]) * u]; const l = Math.hypot(v[0], v[1], v[2]) || 1, h = R * (1 + 0.22 * Math.sin(Math.PI * u)) / l; v = [v[0] * h, cy + v[1] * h, v[2] * h];
+          if (prev) b.seg(prev[0], prev[1], prev[2], 0.28, v[0], v[1], v[2], 0.28);
+          prev = v;
+        }
+        [a, c].forEach(p => b.sphere(p[0] * R, cy + p[1] * R, p[2] * R, 0.04, nodes, TL, 0.95, 1.6, 0.5));
+      }
+      b.annulus(2.2, 4.8, -1.9, b.n(0.12), BL, 0.16, 1.0, 0.03); b.circle(2.2, -1.9, 0.16, 140); b.circle(3.4, -1.9, 0.1, 140);
+    },
+  };
+  function rings(b, k) {
+    b.sphere(0, 0, 0, 0.3, b.n(0.05), W, 0.8, 1.7, 0.5);
+    const RR = [0.9, 1.55, 2.2, 2.85, 3.5], NAMES = [['Phase 1', 'Prove the engine'], ['Phase 2', 'First paid workflow'], ['Phase 3', 'Enterprise ready'], ['Phase 4', 'Adjacent modules'], ['Phase 5', 'Global infrastructure']];
+    RR.forEach((rr, q) => {
+      const lit = q < k, c = q === 0 && lit ? TL : lit ? PB : DIMC;
+      b.dust(rr, 0, b.n(0.03 + rr * 0.022), 0.035, c, lit ? 0.62 : 0.2, lit ? 1.4 : 1.0);
+      b.circle(rr, 0, lit ? 0.45 : 0.1, 140);
+      if (q === k - 1) b.tags.push({ t: NAMES[q][0], s: NAMES[q][1], x: Math.cos(0.55) * rr, y: 0.14, z: Math.sin(0.55) * rr });
+    });
+    b.annulus(0.3, 4.2, -0.03, b.n(0.08), BL, 0.12, 0.9, 0.02);
+  }
+  const LINECOL = { globe: [0.35, 0.95, 0.88] };
+  const SEED = { logo: 11, ring: 21, streaks: 31, silos: 41, funnel: 51, core9: 61, disc: 71, layers: 81, orbit: 91, globe: 101 };
+  const cache = {};
+  function scene(key) {
+    if (cache[key]) return cache[key];
+    let out;
+    if (key.startsWith('rings')) { const b = builder(131); rings(b, Number(key.slice(5))); out = b.done(); }
+    else { const b = builder(SEED[key]); SCENES[key](b); out = b.done(); }
+    out.lineCol = LINECOL[key] || [0.62, 0.7, 1];
+    return (cache[key] = out);
+  }
+
+  /* points: where each one is coming from and going to */
+  const from = new Float32Array(N * 3), to = new Float32Array(N * 3), cfrom = new Float32Array(N * 3), cto = new Float32Array(N * 3), szp = new Float32Array(N * 2);
+  from.set(STAR); cfrom.set(STARC); to.set(STAR); cto.set(STARC);
+  for (let i = 0; i < N; i++) { szp[i * 2] = STARS[i]; szp[i * 2 + 1] = STARS[i]; }
+  function upload(name, data) { gl.bindBuffer(gl.ARRAY_BUFFER, B[name]); gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW); }
+  upload('aSeed', seed);
+  let P = 1, curKey = '', DUR = 1.9;
+  function morphTo(key) {
+    const sc = scene(key);
+    for (let i = 0; i < N; i++) {
+      let p = clamp((P - seed[i] * 0.45) / 0.55, 0, 1); p = p * p * (3 - 2 * p);
+      const q = i * 3;
+      for (let c = 0; c < 3; c++) { from[q + c] += (to[q + c] - from[q + c]) * p; cfrom[q + c] += (cto[q + c] - cfrom[q + c]) * p; }
+      szp[i * 2] += (szp[i * 2 + 1] - szp[i * 2]) * p; szp[i * 2 + 1] = sc.sz[i];
+    }
+    to.set(sc.pos); cto.set(sc.col);
+    upload('aFrom', from); upload('aTo', to); upload('aCFrom', cfrom); upload('aCTo', cto); upload('aSz', szp);
+    P = reduce.matches ? 1 : 0;
+    lineOld = lineNew; lineOld.start = lineOld.fade;
+    lineNew = makeLines(sc);
+    setTags(sc.tags);
+    curKey = key;
+  }
+
+  /* lines: the old set fades out while the new one fades in */
+  function makeLines(sc) { const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, sc.lines, gl.STATIC_DRAW); return { buf, count: sc.lines.length / 4, col: sc.lineCol, fade: 0, start: 0 }; }
+  let lineNew = { buf: null, count: 0, col: [1, 1, 1], fade: 0, start: 0 }, lineOld = lineNew;
+
+  /* labels: plain text over the scene, placed where their points are */
+  let tagList = [];
+  function setTags(list) {
+    tagList.forEach(t => { t.el.classList.remove('on'); setTimeout(() => t.el.remove(), 700); });
+    tagList = list.map(t => {
+      const el = document.createElement('div'); el.className = 'tag3';
+      const s = document.createElement('span'); s.textContent = t.t; el.appendChild(s);
+      if (t.s) { const m = document.createElement('small'); m.textContent = t.s; el.appendChild(m); }
+      tagLayer.appendChild(el);
+      return { el, x: t.x, y: t.y, z: t.z, on: false };
+    });
+  }
+
+  /* the camera */
+  function persp(fy, asp, n, f) { const t = 1 / Math.tan(fy / 2), nf = 1 / (n - f); return new Float32Array([t / asp, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) * nf, -1, 0, 0, 2 * f * n * nf, 0]); }
+  function look(e, c) {
+    let zx = e[0] - c[0], zy = e[1] - c[1], zz = e[2] - c[2], l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
+    let xx = zz, xy = 0, xz = -zx; l = Math.hypot(xx, xy, xz) || 1; xx /= l; xz /= l;
+    const yx = zy * xz - zz * xy, yy = zz * xx - zx * xz, yz = zx * xy - zy * xx;
+    return new Float32Array([xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0, -(xx * e[0] + xy * e[1] + xz * e[2]), -(yx * e[0] + yy * e[1] + yz * e[2]), -(zx * e[0] + zy * e[1] + zz * e[2]), 1]);
+  }
+  function mul(a, b) { const o = new Float32Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; }
+  function rotY(a) { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]); }
+  const cam = { d: 7.6, p: 2, y: -16, ty: 0.15, shift: 0 }, want = { ...cam };
+  let yawModel = 0, spin = 0, spinWant = 0, time = 0, curChap = -1, W0 = 0, H0 = 0, dpr = 1;
+
+  function resize() {
+    dpr = Math.min(devicePixelRatio || 1, small ? 1.5 : 1.6);
+    W0 = innerWidth; H0 = innerHeight;
+    cv.width = Math.round(W0 * dpr); cv.height = Math.round(H0 * dpr);
+    gl.viewport(0, 0, cv.width, cv.height);
+  }
+  resize();
+
+  const img = new Image();
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+      const d = x.getImageData(0, 0, c.width, c.height).data, out = [], sc = 4.2 / c.width;
+      for (let yy = 0; yy < c.height; yy++) for (let xx = 0; xx < c.width; xx++) { const o = (yy * c.width + xx) * 4; if (d[o + 3] > 140) out.push((xx - c.width / 2) * sc, (c.height / 2 - yy) * sc, d[o + 1] > 110 ? 1 : 0); }
+      if (out.length) { LOGO = out; delete cache.logo; if (curKey === 'logo') { curKey = ''; morphTo('logo'); } }
+    } catch (e) { /* without the picture the first scene stays a cloud */ }
+  };
+  img.src = 'logo/mark-128.png';
+
+  /* build every scene ahead, in idle time, so a new chapter never waits for its points */
+  const ahead = ['ring', 'streaks', 'silos', 'funnel', 'core9', 'disc', 'layers', 'orbit', 'rings0', 'rings1', 'rings2', 'rings3', 'rings4', 'rings5', 'globe'];
+  const idle = window.requestIdleCallback ? f => requestIdleCallback(f, { timeout: 1500 }) : f => setTimeout(f, 120);
+  let nextAhead = 0;
+  const buildAhead = () => { if (nextAhead < ahead.length) { scene(ahead[nextAhead++]); idle(buildAhead); } };
+  setTimeout(() => idle(buildAhead), 1200);
+
+  function frame(dt, i, t, inStory) {
+    const cfg = CAMS[chaps[i].dataset.cam] || CAMS.finale;
+    if (i !== curChap) {
+      curChap = i;
+      if (cfg.s !== curKey) morphTo(cfg.s);
+      spinWant = reduce.matches ? 0 : cfg.spin * DEG;
+    }
+    const still = reduce.matches || paused;
+    if (P < 1) P = Math.min(1, P + dt / DUR);
+    if (!still) time += dt;
+    const asp = W0 / H0, fit = asp < 1.25 ? clamp(1.3 / asp, 1, 2.05) : 1;
+    const tt = reduce.matches ? 0 : t;
+    want.d = (cfg.a[0] + (cfg.b[0] - cfg.a[0]) * tt) * fit;
+    want.p = cfg.a[1] + (cfg.b[1] - cfg.a[1]) * tt;
+    want.y = cfg.a[2] + (cfg.b[2] - cfg.a[2]) * tt;
+    want.ty = cfg.a[3] + (cfg.b[3] - cfg.a[3]) * tt;
+    want.shift = asp > 1.1 ? (cfg.shift || 0) : 0;
+    const k = reduce.matches ? 1 : 1 - Math.exp(-dt * 3.2);
+    for (const n of ['d', 'p', 'y', 'ty', 'shift']) cam[n] += (want[n] - cam[n]) * k;
+    if (still) spin += (0 - spin) * (1 - Math.exp(-dt * 4));
+    else spin += (spinWant - spin) * (1 - Math.exp(-dt * 1.5));
+    if (spinWant === 0 && !still) { const target = Math.round(yawModel / TAU) * TAU; yawModel += (target - yawModel) * (1 - Math.exp(-dt * 1.2)); }
+    else if (spinWant === 0) { yawModel = Math.round(yawModel / TAU) * TAU; }
+    yawModel += spin * dt;
+
+    const pr = cam.p * DEG, yr = cam.y * DEG;
+    const eye = [cam.d * Math.cos(pr) * Math.sin(yr), cam.ty + cam.d * Math.sin(pr), cam.d * Math.cos(pr) * Math.cos(yr)];
+    const view = look(eye, [0, cam.ty, 0]);
+    const proj = persp(42 * DEG, asp, 0.1, 80);
+    const mv = mul(view, rotY(yawModel)), mvp = mul(proj, mv);
+
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+
+    lineNew.fade = clamp(P * 1.4 - 0.25, 0, 1);
+    lineOld.fade = lineOld.start * (1 - clamp(P * 2, 0, 1));
+    gl.useProgram(LP);
+    gl.uniformMatrix4fv(LU.mvp, false, mvp); gl.uniform1f(LU.shift, cam.shift);
+    gl.enableVertexAttribArray(LA.pos); gl.enableVertexAttribArray(LA.a);
+    for (const L of [lineOld, lineNew]) {
+      if (!L.buf || !L.count || L.fade <= 0.001) continue;
+      gl.bindBuffer(gl.ARRAY_BUFFER, L.buf);
+      gl.vertexAttribPointer(LA.pos, 3, gl.FLOAT, false, 16, 0); gl.vertexAttribPointer(LA.a, 1, gl.FLOAT, false, 16, 12);
+      gl.uniform1f(LU.fade, L.fade); gl.uniform3fv(LU.col, L.col);
+      gl.drawArrays(gl.LINES, 0, L.count);
+    }
+    gl.disableVertexAttribArray(LA.pos); gl.disableVertexAttribArray(LA.a);
+
+    gl.useProgram(PP);
+    gl.uniformMatrix4fv(U.mvp, false, mvp); gl.uniformMatrix4fv(U.mv, false, mv);
+    gl.uniform1f(U.p, P); gl.uniform1f(U.time, time); gl.uniform1f(U.scale, cv.height * 0.0058); gl.uniform1f(U.shift, cam.shift);
+    for (const n in DIM) { gl.bindBuffer(gl.ARRAY_BUFFER, B[n]); gl.enableVertexAttribArray(A[n]); gl.vertexAttribPointer(A[n], DIM[n], gl.FLOAT, false, 0, 0); }
+    gl.drawArrays(gl.POINTS, 0, N);
+    for (const n in DIM) gl.disableVertexAttribArray(A[n]);
+
+    tagLayer.style.opacity = inStory ? 1 : 0;
+    const showTags = P > 0.55;
+    let box = null;
+    for (const el of copies[i].querySelectorAll('h1,h2,h3,p,.cards,.eyebrow,.ctas')) {
+      const r = el.getBoundingClientRect();
+      if (!r.height) continue;
+      box = box ? { l: Math.min(box.l, r.left), t: Math.min(box.t, r.top), r: Math.max(box.r, r.right), b: Math.max(box.b, r.bottom) } : { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    }
+    const hideOn = box && Number(copies[i].style.opacity || 1) > 0.15;
+    for (const tg of tagList) {
+      const x = tg.x, y = tg.y, z = tg.z;
+      const cw = mvp[3] * x + mvp[7] * y + mvp[11] * z + mvp[15];
+      let vis = showTags && cw > 0.3;
+      if (vis) {
+        const sx = ((mvp[0] * x + mvp[4] * y + mvp[8] * z + mvp[12]) / cw + cam.shift) * 0.5 + 0.5, sy = 0.5 - ((mvp[1] * x + mvp[5] * y + mvp[9] * z + mvp[13]) / cw) * 0.5;
+        vis = sx > -0.05 && sx < 1.02 && sy > 0.06 && sy < 0.97;
+        const px = sx * W0, py = sy * H0;
+        if (vis && hideOn && px > box.l - 190 && px < box.r + 16 && py > box.t - 26 && py < box.b + 20) vis = false;
+        if (vis) tg.el.style.transform = `translate(${(sx * W0).toFixed(1)}px,${(sy * H0).toFixed(1)}px)`;
+      }
+      if (vis !== tg.on) { tg.on = vis; tg.el.classList.toggle('on', vis); }
+    }
+  }
+  return { frame, resize };
+}
+
+/* ---------- the menu, and where you are ---------- */
+const menu = $('menu'), toggle = $('menu-toggle');
+toggle.addEventListener('click', () => { const open = menu.classList.toggle('open'); toggle.setAttribute('aria-expanded', String(open)); });
+menu.querySelectorAll('a').forEach(a => a.addEventListener('click', () => { menu.classList.remove('open'); toggle.setAttribute('aria-expanded', 'false'); }));
+const links = new Map([...menu.querySelectorAll('a')].map(a => [a.getAttribute('href').slice(1), a]));
+try {
+  const seen = new IntersectionObserver(list => {
+    list.filter(e => e.isIntersecting).forEach(e => {
+      const key = e.target.closest('#vision') ? 'vision' : links.has(e.target.id) ? e.target.id : '';
+      links.forEach((a, id) => { if (id === key) a.setAttribute('aria-current', 'location'); else a.removeAttribute('aria-current'); });
+    });
+  }, { root: document, rootMargin: '-45% 0px -54% 0px' });
+  document.querySelectorAll('.chap, main > section').forEach(el => seen.observe(el));
+} catch (e) { /* an older browser: the menu simply has no current section */ }
+
+/* ---------- one switch for all motion ---------- */
+const motionButtons = [...document.querySelectorAll('[data-motion]')];
+motionButtons.forEach(btn => btn.addEventListener('click', () => {
+  paused = !paused;
+  document.body.classList.toggle('still', paused);
+  motionButtons.forEach(m => { m.textContent = paused ? 'Play the motion' : 'Pause the motion'; });
+  if (paused) stopCycle(); else if (picked === null) cycle();
+}));
+
+/* ---------- the map of the engine ---------- */
+const F = {
+  cm: ['Module', 'Capital markets and financial evidence', 'live', 'Four workflows built', 'Broker tradebooks, dividend statements, funds ledgers and bank statements turned into figures a CA can sign: ITR-3 F&O and capital gains, Schedule FSI, ledger checks and bank matching.', 'Built and tested on made-up files. Next: real, consented client records.', '#run', 'See it in the real run'],
+  pay: ['Module', 'Payment assurance', 'next', 'In development', 'Read-only checks for treasury teams: each payment compared with its approved intent and with what the bank actually executed. It reads records and never moves money.', 'It builds on the engine\'s ledger-to-bank matching: exact amounts, a date window, and anything ambiguous left to a person.', '#for-whom', 'Who it is for'],
+  xb: ['Module', 'Cross-border', 'plan', 'Planned', 'International records in many currencies, converted at the right rate on the right date, with each country\'s rules kept in its own module.', 'Seeded today by foreign dividends, converted at the SBI TT buying rate.', '#for-whom', 'Who it is for'],
+  wealth: ['Module', 'Portfolio and wealth', 'plan', 'Planned', 'Holdings, transactions and income from many custodians and platforms, turned into one view backed by evidence.', '', '#for-whom', 'Who it is for'],
+  banking: ['Module', 'Banking and settlement', 'plan', 'Planned', 'Validation, matching and evidence for banking and settlement operations, across every system a transaction passes through.', 'Seeded today by ledger-to-bank matching.', '#for-whom', 'Who it is for'],
+  comp: ['Module', 'Institutional compliance', 'plan', 'Planned', 'Regulatory obligations and internal policies linked to the evidence that shows each one was met.', '', '#for-whom', 'Who it is for'],
+  tradebook: ['File in', 'Broker tradebooks', 'live', 'Built', 'A broker\'s tradebook CSV, every equity and F&O trade, read row by row into typed trades that keep their file and row.', 'In the sample run, 126 trades are read from 2 tradebooks.', '#run', 'See it in the real run'],
+  bank: ['File in', 'Bank statements', 'live', 'Built', 'A bank\'s PDF statement, Excel download or CSV, read through a layout map the CA confirms once, so every line keeps its page and row.', 'A layout a reader does not know can be taught on screen from the refused file.', '#engine', 'Back to the engine'],
+  dividends: ['File in', 'Dividend statements', 'live', 'Built', 'Dividends paid from abroad and the tax withheld on them, from a PDF statement, a CSV or the firm\'s own register.', 'Each dividend is converted at the SBI TT buying rate for the foreign tax credit.', '#engine', 'Back to the engine'],
+  ledger: ['File in', 'Broker funds ledgers', 'live', 'Built', 'The broker\'s record of a client\'s money, checked line by line, and matched to the bank statement.', 'Each running balance must follow from the one before it, line by line.', '#engine', 'Back to the engine'],
+  scans: ['File in', 'Scanned statements', 'live', 'Built', 'A scanned PDF has no text of its own, so it is read once by OCR on the firm\'s computer, and the CA checks and corrects the reading before it counts.', 'The reading is kept with the case, with every correction on the record.', '#security', 'How files are kept'],
+  ais: ['File in', 'AIS and Form 26AS', 'next', 'Next', 'The tax department\'s statements of a client\'s income and tax deducted, to be matched against what the broker and bank files show.', 'Built next, from real statements.', '#vision', 'See the roadmap'],
+  intake: ['Engine stage', 'Intake', 'live', 'Stage 1 of 9', 'Each file is checked and hashed on arrival, and the client\'s consent is recorded before anything runs.', 'Every file gets its SHA-256 fingerprint here.', '#run', 'See it in the real run'],
+  parse: ['Engine stage', 'Parse', 'live', 'Stage 2 of 9', 'CSV, Excel and PDF are read line by line, and a scan through the reading the CA has checked.', 'Five file types: CSV, XLSX, XLS, PDF and scans.', '#run', 'See it in the real run'],
+  standardise: ['Engine stage', 'Standardise', 'live', 'Stage 3 of 9', 'Every row becomes a typed record, a trade, a dividend or a ledger line, that remembers its file, page and row.', 'Money is kept exact, with no floating-point rounding.', '#run', 'See it in the real run'],
+  validate: ['Engine stage', 'Validate', 'live', 'Stage 4 of 9', 'Duplicate rows, gaps and impossible values are caught before any figure is made.', 'In the sample run, rows 11 and 12 are caught as one trade twice.', '#run', 'See it in the real run'],
+  'match-stage': ['Engine stage', 'Match', 'live', 'Stage 5 of 9', 'Trades are paired first in, first out, and a funds ledger is matched to the bank, line by line.', 'In the sample run, 45 F&O positions are matched.', '#run', 'See it in the real run'],
+  compute: ['Engine stage', 'Compute', 'live', 'Stage 6 of 9', 'Exact money, exchange rates and versioned rules give every figure.', 'The F&O gross profit in the sample run is ₹4,77,541.75.', '#run', 'See it in the real run'],
+  classify: ['Engine stage', 'Classify', 'live', 'Stage 7 of 9', 'Each finding becomes an exception with its code, its severity and the records behind it.', 'The duplicate row becomes exception E4, medium.', '#run', 'See it in the real run'],
+  review: ['Engine stage', 'Review', 'live', 'Stage 8 of 9', 'The CA\'s decisions and rule sign-offs are applied, and each one is kept with the run under a reference, never a name.', 'Nothing is final until the CA decides.', '#security', 'Decisions on the record'],
+  export: ['Engine stage', 'Export', 'live', 'Stage 9 of 9', 'The working paper, its evidence and the run\'s identity, the SHA-256 of its manifest, are written.', 'The sample run is 31ab87fe0c45beaa.', '#run', 'See it in the real run'],
+  itr: ['Result out', 'ITR-3 schedules', 'live', 'Built', 'F&O gross profit and turnover, same-day equity profit and capital gains, worked out first in, first out, for the CA\'s schedules.', 'Sample run: F&O gross profit ₹4,77,541.75 and turnover ₹11,33,592.75.', '#run', 'See it in the real run'],
+  fsi: ['Result out', 'Schedule FSI and tax credit', 'live', 'Built', 'Foreign dividends and the tax withheld abroad, converted to rupees, with the foreign tax credit worked out from the CA\'s inputs.', 'The treaty rate is the CA\'s input, and foreign tax above it is left out of the credit.', '#engine', 'Back to the engine'],
+  match: ['Result out', 'Ledger matched to the bank', 'live', 'Built', 'Every deposit and withdrawal in the broker\'s funds ledger matched to the bank statement, and whatever does not match becomes an exception.', 'Exact amounts within 3 days, a split transfer matched to up to three lines, and anything that fits two ways left for the CA.', '#engine', 'Back to the engine'],
+  exceptions: ['Result out', 'Exceptions for the CA', 'live', 'Built', 'Duplicates, gaps and mismatches, each with its code, its severity and the rows behind it, waiting for the CA\'s decision.', 'Sample run: one duplicate row, set aside until the CA decides.', '#run', 'See it in the real run'],
+  workpaper: ['Result out', 'Working paper in Excel', 'live', 'Built', 'An Excel working paper whose formulas are recalculated in LibreOffice and must equal the engine\'s figures to the paisa.', 'Sample run: 12 formulas checked, every one equal.', '#run', 'See it in the real run'],
+  evidence: ['Result out', 'Evidence for every figure', 'live', 'Built', 'Any figure opens the matched trades behind it, then the file, page and row each one came from.', 'In the sample run, ₹1,03,275.00 of NIFTY futures profit traces to rows 6 and 15 of the tradebook.', '#run', 'See it in the real run'],
+  screens: ['The firm\'s app', 'Screens for the CA', 'live', 'Built', 'Start a case, see every case with its next step, open a run with its evidence, sign off rules, teach a layout, and manage settings, in the browser.', 'Checked by keyboard, at phone width and in the dark theme.', '#engine', 'Back to the engine'],
+  windows: ['The firm\'s app', 'One program for Windows', 'live', 'Built', 'A zip the firm unzips and starts with a double click. It carries its own Python, the engine and the screens, and needs no administrator rights.', 'The Windows program passes 15 start checks on every change.', '#security', 'How it is tested'],
+  backups: ['The firm\'s app', 'Backups and restore', 'live', 'Built', 'One zip of the whole data folder with each file\'s SHA-256. Restoring adds what is missing and never changes a file already there.', 'A restore on another computer is checked file by file first.', '#security', 'See security'],
+  guard: ['The firm\'s app', 'Local security', 'live', 'Built', 'ArthTrace listens on the firm\'s computer only and takes requests only from its own pages; other websites can neither change it nor frame it.', 'Nothing is sent to the internet.', '#security', 'See security'],
+  support: ['The firm\'s app', 'Support report', 'live', 'Built', 'The version, the computer\'s system, the tools found and the case counts in one report a firm can send when something goes wrong.', 'It never holds a client\'s name, reference or file.', '#security', 'See security'],
+  manifest: ['The firm\'s app', 'Run ID', 'live', 'Built', 'Every run is named by the SHA-256 of its manifest: the same files and rules give the same ID on any computer.', 'Sample run: 31ab87fe0c45beaa.', '#run', 'See it in the real run'],
+  users: ['Apps and APIs', 'Logins and roles', 'plan', 'Planned', 'Preparers, reviewers and partners in one firm, each decision recorded under the person who made it.', 'Part of phase 3, enterprise readiness.', '#vision', 'See the roadmap'],
+  dash: ['Apps and APIs', 'Operations dashboards', 'plan', 'Planned', 'One view across every case: open exceptions, missing sign-offs and what to do next.', '', '#vision', 'See the roadmap'],
+  api: ['Apps and APIs', 'Evidence API', 'plan', 'Planned', 'Other systems send files and get figures back with their evidence.', 'Part of phase 5, global financial infrastructure.', '#vision', 'See the roadmap'],
+  connectors: ['Apps and APIs', 'Connectors', 'plan', 'Planned', 'Statements fetched from banks, brokers and other sources, with the client\'s consent.', '', '#vision', 'See the roadmap'],
+  private: ['Apps and APIs', 'Private deployment', 'plan', 'Planned', 'ArthTrace inside an institution\'s own cloud or data centre, for strict data rules.', '', '#vision', 'See the roadmap'],
+};
+const map = $('map'), svg = $('traces'), core = $('core');
+const ins = [...document.querySelectorAll('.slip.in')], outs = [...document.querySelectorAll('.slip.out')];
+const nodes = [...map.querySelectorAll('[data-id]')], plates = [...document.querySelectorAll('.plates button')];
+const anchor = (r, b, side, f = 0.5) => side === 'r' ? [r.right - b.left, r.top + r.height * f - b.top] : side === 'l' ? [r.left - b.left, r.top + r.height * f - b.top] : side === 't' ? [r.left + r.width * f - b.left, r.top - b.top] : [r.left + r.width * f - b.left, r.bottom - b.top];
+function curve([x1, y1], [x2, y2], across) { if (across) { const k = (x2 - x1) / 2; return `M${x1} ${y1}C${x1 + k} ${y1} ${x2 - k} ${y2} ${x2} ${y2}`; } const k = (y2 - y1) / 2; return `M${x1} ${y1}C${x1} ${y1 + k} ${x2} ${y2 - k} ${x2} ${y2}`; }
+const spread = (i, n) => 0.16 + 0.68 * (n > 1 ? i / (n - 1) : 0.5);
+function draw() {
+  const b = map.getBoundingClientRect(), c = core.getBoundingClientRect(), who = $('band-who').getBoundingClientRect(), app = $('band-app').getBoundingClientRect(), plat = $('band-plat').getBoundingClientRect(), ic = $('ins').getBoundingClientRect(), oc = $('outs').getBoundingClientRect();
+  const across = c.left - b.left > 60, rows = [];
+  ins.forEach((el, i) => { const r = el.getBoundingClientRect(); rows.push([across ? curve(anchor(r, b, 'r'), anchor(c, b, 'l', spread(i, ins.length)), true) : curve(anchor(ic, b, 'b', spread(i, ins.length)), anchor(c, b, 't', spread(i, ins.length)), false), 'k-' + el.dataset.id]); });
+  outs.forEach((el, i) => { const r = el.getBoundingClientRect(); rows.push([across ? curve(anchor(c, b, 'r', spread(i, outs.length)), anchor(r, b, 'l'), true) : curve(anchor(c, b, 'b', spread(i, outs.length)), anchor(oc, b, 't', spread(i, outs.length)), false), 'k-' + el.dataset.id]); });
+  if (across) { rows.push([curve(anchor(c, b, 't'), anchor(who, b, 'b'), false), 'k-band']); rows.push([curve(anchor(c, b, 'b'), anchor(app, b, 't'), false), 'k-band']); }
+  else { rows.push([curve(anchor(who, b, 'b'), anchor(ic, b, 't'), false), 'k-band']); rows.push([curve(anchor(oc, b, 'b'), anchor(app, b, 't'), false), 'k-band']); }
+  rows.push([curve(anchor(app, b, 'b'), anchor(plat, b, 't'), false), 'k-band']);
+  svg.setAttribute('viewBox', `0 0 ${Math.round(b.width)} ${Math.round(b.height)}`);
+  svg.innerHTML = rows.map(([d, k], n) => `<path class="t ${k}" d="${d}"/><path class="p ${k}" d="${d}" style="animation-delay:-${(n * 0.41).toFixed(2)}s"/>`).join('');
+  light();
+}
+let picked = null;
+function light() {
+  map.classList.toggle('dim', picked !== null);
+  map.querySelectorAll('.on').forEach(el => el.classList.remove('on'));
+  if (picked === null) return;
+  const el = map.querySelector(`[data-id="${picked}"]`);
+  if (!el) return;
+  el.classList.add('on');
+  svg.querySelectorAll('.k-' + CSS.escape(picked)).forEach(p => p.classList.add('on'));
+  (el.dataset.feeds || '').split(' ').filter(Boolean).forEach(id => { map.querySelector(`[data-id="${id}"]`)?.classList.add('on'); svg.querySelectorAll('.k-' + id).forEach(p => p.classList.add('on')); });
+}
+function open(id, scroll) {
+  const f = F[id];
+  if (!f) return;
+  picked = id;
+  nodes.forEach(n => { if (n.hasAttribute('aria-pressed')) n.setAttribute('aria-pressed', String(n.dataset.id === id)); });
+  plates.forEach(p => p.setAttribute('aria-current', String(p.dataset.id === id)));
+  $('fp-kind').textContent = f[0]; $('fp-title').textContent = f[1];
+  const tag = $('fp-tag'); tag.className = 'tag ' + f[2]; tag.textContent = f[3];
+  $('fp-what').textContent = f[4]; $('fp-proof').textContent = f[5]; $('fp-proof').hidden = !f[5];
+  const link = $('fp-link'); link.href = f[6]; link.textContent = f[7];
+  light();
+  if (scroll) $('panel').scrollIntoView({ block: 'nearest', behavior: reduce.matches ? 'auto' : 'smooth' });
+}
+nodes.forEach(n => n.addEventListener('click', () => {
+  if (picked === n.dataset.id && n.hasAttribute('aria-pressed')) { picked = null; n.setAttribute('aria-pressed', 'false'); light(); return; }
+  open(n.dataset.id, true); stopCycle();
+}));
+document.querySelectorAll('[data-open]').forEach(btn => btn.addEventListener('click', () => { open(btn.dataset.open, false); stopCycle(); $('panel').scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' }); }));
+let at = 0, timer = null;
+function cycle() { clearInterval(timer); timer = null; if (reduce.matches || paused) return; timer = setInterval(() => { at = (at + 1) % plates.length; plates.forEach((p, j) => p.setAttribute('aria-current', String(j === at && picked === null))); }, 1600); }
+function stopCycle() { clearInterval(timer); timer = null; }
+reduce.addEventListener('change', cycle);
+const onScreen = new IntersectionObserver(([e]) => { if (!e.isIntersecting) stopCycle(); else if (picked === null && !paused && timer === null) cycle(); });
+onScreen.observe(map);
+
+/* ---------- the run, replayed ---------- */
+const log = $('log'), steps = [...log.children], bar = $('bar');
+let playing = null;
+function count(el) { const to = Number(el.dataset.to), start = performance.now(); const tk = now => { const k = Math.min(1, (now - start) / 700); el.textContent = Math.round(to * k).toLocaleString('en-IN'); if (k < 1) requestAnimationFrame(tk); }; requestAnimationFrame(tk); }
+$('replay').addEventListener('click', () => {
+  clearInterval(playing);
+  if (reduce.matches) { log.classList.remove('playing'); bar.style.width = '100%'; return; }
+  log.classList.add('playing'); steps.forEach(s => s.classList.remove('lit')); bar.style.width = '0%';
+  let n = 0;
+  const next = () => { if (n >= steps.length) { clearInterval(playing); log.classList.remove('playing'); return; } steps[n].classList.add('lit'); steps[n].querySelectorAll('[data-to]').forEach(count); bar.style.width = `${((n + 1) / steps.length) * 100}%`; n += 1; };
+  next(); playing = setInterval(next, 900);
+});
+
+open('evidence', false); picked = null;
+outs.forEach(o => o.setAttribute('aria-pressed', 'false'));
+plates.forEach((p, j) => p.setAttribute('aria-current', String(j === 0)));
+new ResizeObserver(draw).observe(map);
+document.fonts?.ready.then(() => { draw(); measure(); });
+cycle();
+})();
+</script>
+</body>
+</html>

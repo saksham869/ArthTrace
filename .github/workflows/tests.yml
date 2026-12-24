@@ -183,6 +183,18 @@ jobs:
           pip install -e ../engine -e . pytest httpx
           ARTH_SCREENS="$GITHUB_WORKSPACE/web/out" pytest -q -rs tests/test_desktop.py
 
+  site:
+    # The public website in site/public: one page and its files, with no build step.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Every file the page names is there, nothing loads from another host, every link works, no contact details, every font with its licence, and the security policy allows the page script by its hash
+        run: python3 site/check.py
+
   windows-zip:
     # The zip a CA firm unzips and starts on Windows (packaging/): a standalone Python holding ArthTrace and the
     # versions in uv.lock, the screens as plain files, and ArthTrace.bat. Built and started here on Windows as a
