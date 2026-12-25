@@ -66,14 +66,15 @@ come from ArthTrace's own address or from no page at all, and no other website m
     POST /firms/{firm}/maps/check    try a map on a file before anyone confirms it: the lines it reads and
                                      whether their balances follow, or why it does not fit; nothing is kept
 
-Six workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
+Seven workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
 statement, and SBI's rates), the funds ledger (a broker's record of a client's money), the funds
-ledger against the bank (each deposit and withdrawal matched to the bank statement), a payment
-gateway's settlements against the bank (each settlement matched to the bank line it was paid in, by its
-UTR or its amount), the first workflow of Banking and Settlement, and a company's approved payments
-against its bank's payment report (each payment the bank made checked against its approval, paired by
-its payment id or by account and amount), the first workflow of Payment Assurance. It only reads: it
-holds, stops or changes no payment.
+ledger against the bank (each deposit and withdrawal matched to the bank statement), the AIS against
+the tradebooks (each sale of securities the AIS records found among the client's delivery sales, by its
+ISIN and quantity), a payment gateway's settlements against the bank (each settlement matched to the
+bank line it was paid in, by its UTR or its amount), the first workflow of Banking and Settlement, and a
+company's approved payments against its bank's payment report (each payment the bank made checked
+against its approval, paired by its payment id or by account and amount), the first workflow of Payment
+Assurance. It only reads: it holds, stops or changes no payment.
 
 A run's ID is the first 16 characters of its manifest hash, so the same inputs give the same run.
 Runs never change once written. Every response says whether the case holds real or synthetic data,
@@ -125,7 +126,9 @@ from arth_engine.local import (
 )
 from arth_engine.model import CaseInput, StatementMap
 from arth_engine.outputs import write_all
-from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS, PAYMENT_EXECUTION, SETTLEMENT_BANK
+from arth_engine.packs import (
+    AIS_TRADES, FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS, PAYMENT_EXECUTION, SETTLEMENT_BANK,
+)  # fmt: skip
 from arth_engine.ports import Ports
 from arth_engine.runner import mapped_adapters, run
 from arth_engine.version import ENGINE_VERSION
@@ -158,6 +161,7 @@ PACK_FILES = {
     LEDGER_BANK.id: ("recon.json",),
     SETTLEMENT_BANK.id: ("settlements.json",),
     PAYMENT_EXECUTION.id: ("payments.json",),
+    AIS_TRADES.id: ("ais.json",),
 }
 
 # The funds ledger's figures, in the order a CA reads a statement: what each is, and how it is shown.
@@ -226,6 +230,19 @@ PAYMENT_LINES = (
     ("rejected", "Lines the bank rejected: no money left"),
     ("returned", "Lines the bank returned: the money came back"),
 )
+# The AIS against the tradebooks: each figure's group and key in its field, its words, and the status of the sales it
+# is made of (None: all of them), on the AIS's side, the tradebooks' side, or the sales found on both.
+AIS_FIGURES = (
+    ("flow", "stated", "Sales the AIS records, at its values", "ais", None),
+    ("flow", "found", "AIS sales found in the tradebooks", "ais", "found"),
+    ("flow", "not_in_files", "AIS sales not in any file of the case (E33)", "ais", "not in the files"),
+    ("flow", "ambiguous", "AIS sales that could pair more than one way (E16)", "ais", "ambiguous"),
+    ("trades", "delivered", "Delivery sales in the tradebooks, at the prices sold", "trades", None),
+    ("trades", "found", "Delivery sales found in the AIS", "trades", "found"),
+    ("trades", "not_in_ais", "Delivery sales the AIS does not list (E34)", "trades", "not in the AIS"),
+    ("found", "difference", "Sales found on both sides: the AIS's values less the trades'", "ais", "found"),
+)
+
 # What a paid line can differ in from its approval, in words, by its exception's code.
 PAYMENT_DIFFERENCES = {
     "E26": "paid to another account or bank (E26)",
@@ -557,6 +574,8 @@ def create_app(root: Path | None = None) -> FastAPI:
             counts, figures = settlement_figures(run_id, manifest, findings)
         elif manifest["pack"]["id"] == PAYMENT_EXECUTION.id:
             counts, figures = payment_figures(run_id, manifest, findings)
+        elif manifest["pack"]["id"] == AIS_TRADES.id:
+            counts, figures = ais_figures(run_id, manifest, findings)
         else:
             counts, figures = trade_figures(run_id, manifest, findings, excluded)
         body = {
@@ -1319,6 +1338,143 @@ def create_app(root: Path | None = None) -> FastAPI:
             "bank": bank,
         }
 
+    def ais_chosen(stored: dict, side: str, status: str | None) -> list[dict]:
+        """The AIS's sales or the tradebooks' delivery sales a figure is made of, in the order ais.json gives them."""
+        items = stored["ais"] if side == "ais" else stored["delivery_sales"]
+        return [item for item in items if status is None or item["status"] == status]
+
+    def ais_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict]]:
+        stored = store.read_output(run_id, "ais.json")
+        totals = stored["totals"]["ais"]
+        awaiting = any(not rule.get("ca_confirmed") for rule in stored["rules"])
+        amounts = {
+            ("flow", "stated"): totals["ais"]["sales"]["consideration"],
+            ("flow", "found"): totals["ais"]["found"]["consideration"],
+            ("flow", "not_in_files"): totals["ais"]["not in the files"]["consideration"],
+            ("flow", "ambiguous"): totals["ais"]["ambiguous"]["consideration"],
+            ("trades", "delivered"): totals["trades"]["delivery_sales"]["value"],
+            ("trades", "found"): totals["trades"]["found"]["value"],
+            ("trades", "not_in_ais"): totals["trades"]["not in the AIS"]["value"],
+            ("found", "difference"): totals["found"]["difference"],
+        }
+        figures = [
+            {"id": f"{run_id}~ais.{group}.{key}", "field": f"ais.{group}.{key}", "label": label,
+             "amount": amounts[(group, key)], "entries": len(ais_chosen(stored, side, status)), "rule": "AIS-TRADES-TOTALS",
+             "awaiting_ca_confirmation": awaiting}
+            for group, key, label, side, status in AIS_FIGURES
+        ]  # fmt: skip
+        codes = [finding["code"] for finding in findings]
+        counts = {
+            "documents": len(manifest["inputs"]),
+            "ais_sales": len(stored["ais"]),
+            "delivery_sales": len(stored["delivery_sales"]),
+            "pairings": totals["found"]["pairs"],
+            "findings": len(findings),
+            "not_in_files": codes.count("E33"),
+            "not_in_ais": codes.count("E34"),
+            "ambiguous": codes.count("E16"),
+            "fund_units": totals["ais"]["fund_units"]["count"],
+        }
+        return counts, figures
+
+    def ais_evidence(run_id: str, value_id: str, what: str) -> dict:
+        stored = store.read_output(run_id, "ais.json")
+        rule = next(item for item in stored["rules"] if item["id"] == "MATCH-AIS-TRADES")
+        awaiting = any(not item.get("ca_confirmed") for item in stored["rules"])
+        records = {item["id"]: item for item in store.read_output(run_id, "sale_records.jsonl")}
+        listed = {item["sale"]: item for item in stored["ais"]}
+        delivered = {item["id"]: item for item in stored["delivery_sales"]}
+        order = {record_id: index for index, record_id in enumerate([*listed, *delivered], start=1)}
+        link_of = {record_id: link for link in stored["links"] for record_id in link["left"] + link["right"]}
+        sides = {"left": "AIS", "right": "Tradebook"}
+
+        def ais_item(item: dict) -> dict:
+            named = f" ({item['security']})" if item["security"] else ""
+            return {"id": item["sale"], "sequence": order[item["sale"]], "status": item["status"],
+                    "link": link_of.get(item["sale"], {}).get("id"), "place": source_of(run_id, records[item["sale"]]["raw_row_id"]),
+                    "kind": f"{item['quantity']} of {item['isin']}{named}", "traded": item["sold_on"],
+                    "amount": item["consideration"]}  # fmt: skip
+
+        def sale_item(item: dict) -> dict:
+            first = records[item["trades"][0]]
+            return {"id": item["id"], "sequence": order[item["id"]], "status": item["status"],
+                    "link": link_of.get(item["id"], {}).get("id"), "place": source_of(run_id, first["raw_row_id"]),
+                    "kind": f"{item['quantity']} {item['symbol']} delivered out of the account", "traded": item["sold_on"],
+                    "amount": item["value"]}  # fmt: skip
+
+        def paisa(value: Decimal) -> Decimal:  # at two places when that loses no digit
+            return value.quantize(Decimal("0.01")) if value == value.quantize(Decimal("0.01")) else value
+
+        def trade_item(trade_id: str, status: str) -> dict:
+            trade = records[trade_id]
+            price = paisa(Decimal(str(trade["price"])))
+            value = paisa(Decimal(str(trade["quantity"])) * price)
+            return {"id": trade_id, "sequence": order.get(trade_id, 0), "status": status, "link": None,
+                    "place": source_of(run_id, trade["raw_row_id"]),
+                    "narration": f"Sold {trade['quantity']} {trade['symbol']} at {price}, trade {trade['trade_id']}",
+                    "posted": trade["trade_date"], "amount": str(value)}  # fmt: skip
+
+        if what.startswith("ais."):
+            figure = next((item for item in ais_figures(run_id, store.read_output(run_id, "manifest.json")["manifest"], [])[1]
+                           if item["field"] == what), None)  # fmt: skip
+            if figure is None:
+                raise HTTPException(404, f"no figure {value_id}")
+            group, _, key = what.removeprefix("ais.").partition(".")
+            _, _, _, side, status = next(spec for spec in AIS_FIGURES if spec[0] == group and spec[1] == key)
+            chosen = [ais_item(item) if side == "ais" else sale_item(item) for item in ais_chosen(stored, side, status)]
+            return {
+                "value": {"id": value_id, "field": what, "label": figure["label"], "amount": figure["amount"]},
+                "rule": rule,
+                "awaiting_ca_confirmation": awaiting,
+                "lines": chosen,
+                "next": [f"{run_id}~{item['id']}" for item in chosen],
+            }
+        found = [record_id for record_id in [*listed, *delivered] if record_id.startswith(what)] if len(what) >= 12 else []
+        if len(found) != 1:
+            raise HTTPException(404, f"no figure, AIS sale or delivery sale {value_id}")
+        record_id = found[0]
+        link = link_of.get(record_id)
+        ambiguity = next((group for group in stored["ambiguities"] if record_id in group["left"] + group["right"]), None)
+        members = (link["left"] + link["right"]) if link else (ambiguity["left"] + ambiguity["right"]) if ambiguity else [record_id]
+        ais_side = [ais_item(listed[key]) for key in members if key in listed]
+        trade_side = [trade_item(trade, delivered[key]["status"]) for key in members if key in delivered
+                      for trade in delivered[key]["trades"]]  # fmt: skip
+        if record_id in listed:
+            item = listed[record_id]
+            label, amount, status = f"AIS sale of {item['quantity']} of {item['isin']} on {item['sold_on']}", item["consideration"], item["status"]
+            partner = delivered.get(item["found_as"] or "")
+            said = {
+                "found": (f"paired by {rule['id']}: the tradebooks deliver exactly {item['quantity']} of {item['isin']} out "
+                          f"of the account on {partner['sold_on'] if partner else ''}, within "
+                          f"{stored['totals']['ais']['days']} days of the AIS's date; the AIS's value less the trades' is "
+                          f"{item['difference']}, often the AIS's estimate at a day's price"),
+                "not in the files": ("no tradebook in the case shows a delivery sale of this ISIN and quantity within "
+                                     f"{stored['totals']['ais']['days']} days (exception E33)"),
+                "ambiguous": "these could pair more than one way by ISIN and quantity, so the engine paired none (exception E16)",
+            }[status]  # fmt: skip
+        else:
+            item = delivered[record_id]
+            label, amount, status = f"{item['quantity']} {item['symbol']} delivered on {item['sold_on']}", item["value"], item["status"]
+            said = {
+                "found": f"paired by {rule['id']} with the AIS's sale of the same ISIN and quantity",
+                "not in the AIS": ("the AIS lists no sale of this ISIN and quantity within "
+                                   f"{stored['totals']['ais']['days']} days (exception E34): it may not carry it yet"),
+                "ambiguous": "these could pair more than one way by ISIN and quantity, so the engine paired none (exception E16)",
+                "no ISIN": "the tradebook gives no ISIN for these trades, so they cannot be compared with the AIS",
+            }[status]  # fmt: skip
+        return {
+            "value": {"id": value_id, "field": "line", "label": label, "amount": amount},
+            "rule": rule,
+            "awaiting_ca_confirmation": awaiting,
+            "status": status,
+            "said": said,
+            "link": link,
+            "paired_by": "ISIN and quantity" if link else "",
+            "sides": sides,
+            "report": ais_side,
+            "bank": trade_side,
+        }
+
     @app.get("/")
     def index() -> dict:
         return {"service": "ArthTrace", "engine": ENGINE_VERSION, "see": "/docs"}
@@ -1719,6 +1875,8 @@ def create_app(root: Path | None = None) -> FastAPI:
                 return settlement_evidence(run_id, value_id, what)
             if workflow == PAYMENT_EXECUTION.id:
                 return payment_evidence(run_id, value_id, what)
+            if workflow == AIS_TRADES.id:
+                return ais_evidence(run_id, value_id, what)
             pnl = store.read_output(run_id, "pnl.json")
         except NotFound as exc:
             raise fail(exc) from exc

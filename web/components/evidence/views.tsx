@@ -556,8 +556,10 @@ const SIDE_SOURCE: Record<string, string> = {
   Report: "The line as the settlement report has it",
   Approved: "The payment as the approved list has it",
   "Bank report": "The line as the bank's payment report has it",
+  AIS: "The sale as the AIS lists it",
+  Tradebook: "The trade as the tradebook has it",
 };
-const SIDE_NOUN: Record<string, string> = { Ledger: "ledger", Report: "settlement", Approved: "approved", Bank: "bank", "Bank report": "bank" };
+const SIDE_NOUN: Record<string, string> = { Ledger: "ledger", Report: "settlement", Approved: "approved", Bank: "bank", "Bank report": "bank", AIS: "AIS", Tradebook: "tradebook" };
 
 function reconAmount(item: ReconItem): string | null {
   if (item.amount !== undefined) return item.amount;

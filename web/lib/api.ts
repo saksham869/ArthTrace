@@ -10,6 +10,7 @@ export const LEDGER = "funds_ledger";
 export const RECON = "ledger_bank";
 export const SETTLEMENTS = "settlement_bank";
 export const PAYMENTS = "payment_execution";
+export const AIS = "ais_trades";
 
 // A figure only the CA can give a workflow, such as the rate of Indian tax for the foreign tax credit.
 export type CaInputSpec = { name: string; pattern: string; label: string; help: string; unit: string };
@@ -618,6 +619,22 @@ export type CheckedSettlementLine = {
   settled_on: string; // "" while the line is not settled
 };
 
+// One sale of securities as a map reads it from the AIS's own download, before a CA confirms the map.
+export type CheckedAisSale = {
+  page?: number | null;
+  row: number;
+  sold_on: string;
+  isin: string;
+  security: string;
+  security_class: string;
+  quantity: string;
+  sale_consideration: string;
+  cost_of_acquisition: string;
+  information_code: string;
+  reported_by: string;
+  fund_units: boolean;
+};
+
 export type StatusTotal = { count: number; amount: string };
 
 export type CurrencyTotal = { currency: string; gross: string; tax_withheld: string; count: number };
@@ -641,7 +658,7 @@ export type MapCheck = {
   count?: number;
   balances_follow?: boolean;
   breaks?: number;
-  lines?: (CheckedLine | CheckedDividend | CheckedPayment | CheckedBankPayment | CheckedSettlementLine)[];
+  lines?: (CheckedLine | CheckedDividend | CheckedPayment | CheckedBankPayment | CheckedSettlementLine | CheckedAisSale)[];
   rows?: [number, number];
   opening?: string;
   closing?: string;
@@ -659,6 +676,10 @@ export type MapCheck = {
   with_utr?: number;
   settled_net?: string;
   not_settled?: StatusTotal;
+  sales?: number; // the AIS's download's, as are securities, fund_units and consideration
+  securities?: number;
+  fund_units?: number;
+  consideration?: string;
   payment?: StatusTotal;
   refund?: StatusTotal;
   chargeback?: StatusTotal;

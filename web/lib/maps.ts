@@ -11,6 +11,7 @@ export const DIVIDEND_KIND = "foreign.dividends";
 export const APPROVED_KIND = "company.approved_payments";
 export const REPORT_KIND = "bank.payment_report";
 export const SETTLEMENT_KIND = "gateway.settlement_report";
+export const AIS_KIND = "ais.sale_of_securities";
 
 export type FieldSpec = { field: string; label: string; help: string };
 
@@ -40,6 +41,7 @@ export type KindSpec = {
   skipPlaceholder: string; // the start of such a row as a file writes it, for the pass-over box
   currencyNeed?: string; // what the form needs when the file prints no currency column
   foreignOnly?: boolean; // the records are never in rupees, as foreign dividends are not
+  rupeesOnly?: boolean; // the records are always in rupees, as the AIS's are: the map gives INR and asks nothing
   order: boolean; // the map says which line comes first
   marks: boolean; // balances may carry Cr or Dr
   currencyColumn: boolean; // the file may print each record's currency; else the map gives one for them all
@@ -275,6 +277,37 @@ export const KINDS: Record<string, KindSpec> = {
     compared: "with the report as the gateway gave it: their dates, types, amounts and settlements",
     wrapping: [],
     currencyNeed: "a currency column, or the three-letter currency every line is in",
+  },
+  [AIS_KIND]: {
+    kind: AIS_KIND,
+    document: "AIS download of sales of securities",
+    noun: ["sale", "sales"],
+    required: [
+      { field: "sold_on", label: "Date of sale", help: "The date of sale or transfer the AIS gives." },
+      { field: "isin", label: "ISIN", help: "The security's ISIN, such as INE002A01018: the AIS's security code." },
+      { field: "quantity", label: "Quantity", help: "The units sold." },
+      { field: "sale_consideration", label: "Sale value", help: "The sale consideration the AIS gives, in rupees." },
+    ],
+    optional: [
+      { field: "security", label: "Security name", help: "The security's name, as the AIS prints it." },
+      { field: "security_class", label: "Class", help: "The AIS's class for the security, such as LES for a listed equity share." },
+      { field: "cost_of_acquisition", label: "Cost", help: "The cost of acquisition the AIS estimates." },
+      { field: "information_code", label: "Information code", help: "Such as SFT-017." },
+      { field: "reported_by", label: "Reported by", help: "Who reported the sale, such as a depository." },
+    ],
+    rupeesOnly: true,
+    order: false,
+    marks: false,
+    currencyColumn: false,
+    dateField: "sold_on",
+    numberField: "sale_consideration",
+    numberLabel: "sale value",
+    rowNoun: "sale",
+    endExample: "Total",
+    skipExample: "a subtotal",
+    skipPlaceholder: "Total",
+    compared: "with the AIS as the portal shows it: the dates, ISINs, quantities and values of the sales",
+    wrapping: ["security", "reported_by"],
   },
 };
 const BANK = KINDS[BANK_KIND];

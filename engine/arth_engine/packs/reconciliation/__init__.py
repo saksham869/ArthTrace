@@ -12,9 +12,14 @@
                            each paid line checked against its approval
     payment_totals.py      PAYMENT-EXECUTION-TOTALS: how the approved total became what the bank paid
     payment_workbook.py    the working paper: every approval and every bank line, with formulas
+    ais_trades.py          MATCH-AIS-TRADES: the AIS's sales of securities against the tradebooks' delivery sales,
+                           by ISIN and quantity within five days
+    ais_totals.py          AIS-TRADES-TOTALS: both sides by status, and the values of the sales found on both
+    ais_workbook.py        the working paper: every AIS sale and every delivery sale, with formulas
 
 The first module to use the matcher on real kinds of record. Its exceptions are E15, a record one
 source shows and the other does not, and E16, a record that could pair more than one way; settlements add
-E22, a settlement the bank credited short or over, and payments E25 to E32, what a payment the bank made
-does not share with its approval.
+E22, a settlement the bank credited short or over, payments E25 to E32, what a payment the bank made
+does not share with its approval, and the AIS E33, a sale the AIS records that no tradebook shows, and E34, a
+delivery sale the AIS does not list.
 """

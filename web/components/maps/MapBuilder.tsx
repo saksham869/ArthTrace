@@ -7,6 +7,7 @@ import {
   problemText,
   type CheckedBankPayment,
   type CheckedSettlementLine,
+  type CheckedAisSale,
   type CheckedDividend,
   type CheckedLine,
   type CheckedPayment,
@@ -23,6 +24,7 @@ import {
   KINDS,
   REPORT_KIND,
   SETTLEMENT_KIND,
+  AIS_KIND,
   CA_REFERENCE,
   buildMap,
   columnName,
@@ -400,7 +402,7 @@ export default function MapBuilder({
                               }
                             : undefined
                         }
-                        style={unread ? { opacity: 0.55 } : undefined}
+                        style={unread ? { color: "var(--text-3)" } : undefined}
                       >
                         <td className="num mono tiny faint sticky-start" style={{ whiteSpace: "nowrap" }}>
                           {pdf ? `${row.page} · ${row.row}` : row.row}
@@ -694,7 +696,12 @@ export default function MapBuilder({
                   <input id="map-id" type="text" className="mono" value={draft.id} onChange={(event) => change({ id: event.target.value })} autoComplete="off" spellCheck={false} placeholder={mapIdFrom(draft.title) || "made from the title"} />
                   <span className="hint">Made from the title unless you write one.</span>
                 </div>
-                {mapCurrency(draft, spec) ? (
+                {spec.rupeesOnly ? (
+                  <div className="field">
+                    <span className="label">Currency</span>
+                    <span className="small muted">Rupees: the AIS gives every value in INR.</span>
+                  </div>
+                ) : mapCurrency(draft, spec) ? (
                   <div className="field">
                     <label htmlFor="map-currency">{spec.currencyColumn ? `Currency of every ${spec.noun[0]}` : "Account currency"}</label>
                     <input id="map-currency" type="text" className="mono" value={draft.currency} onChange={(event) => change({ currency: event.target.value })} autoComplete="off" spellCheck={false} maxLength={3} placeholder={spec.currencyColumn ? "Such as USD" : undefined} />
@@ -960,6 +967,67 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
                   </td>
                   <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.net, item.currency)}>
                     {money(item.net, item.currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {more}
+      </div>
+    );
+  }
+  if (spec.kind === AIS_KIND) {
+    const sales = shown as CheckedAisSale[];
+    return (
+      <div className="stack" style={{ gap: 10 }}>
+        <Notice tone="good">
+          {read} {result.summary}.
+        </Notice>
+        {passed}
+        <div className="table-wrap" style={frame} role="region" tabIndex={0} aria-label="The AIS's sales the map reads">
+          <table className="table" aria-label="The AIS's sales the map reads">
+            <thead>
+              <tr>
+                <th scope="col" className="num">
+                  {label}
+                </th>
+                <th scope="col">Date</th>
+                <th scope="col">ISIN</th>
+                <th scope="col">Security</th>
+                <th scope="col" className="num">
+                  Quantity
+                </th>
+                <th scope="col" className="num">
+                  Sale value
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {sales.map((item) => (
+                <tr key={`${item.page ?? 0}-${item.row}`}>
+                  <td className="num mono tiny faint" style={{ whiteSpace: "nowrap" }}>
+                    {at(item)}
+                  </td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.sold_on}
+                  </td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.isin}
+                  </td>
+                  <td className="small">
+                    {item.security || <span className="faint">No name given</span>}
+                    {item.fund_units && (
+                      <span className="faint tiny" style={{ display: "block" }}>
+                        A mutual fund&apos;s units
+                      </span>
+                    )}
+                  </td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.quantity}
+                  </td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.sale_consideration, "INR")}>
+                    {money(item.sale_consideration, "INR")}
                   </td>
                 </tr>
               ))}

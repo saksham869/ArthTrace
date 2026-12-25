@@ -4,7 +4,7 @@ import { Loader2, Plus } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { api, PAYMENTS, problemText, SETTLEMENTS, type CaseBrief } from "@/lib/api";
+import { AIS, api, PAYMENTS, problemText, SETTLEMENTS, type CaseBrief } from "@/lib/api";
 import { caseStatus, choices, filtering, filterQuery, matches, NO_FILTERS, readFilters, STATUS_CHOICES, type CaseFilters } from "@/lib/cases";
 import { formatDateTime, taxYearLabel } from "@/lib/format";
 import { casePath, runPath } from "@/lib/navigation";
@@ -226,7 +226,8 @@ function NoCases() {
   const sample = useSampleCase();
   const settlements = useSampleCase(SETTLEMENTS);
   const payments = useSampleCase(PAYMENTS);
-  const failed = sample.error || settlements.error || payments.error;
+  const ais = useSampleCase(AIS);
+  const failed = sample.error || settlements.error || payments.error || ais.error;
   return (
     <section className="section">
       <EmptyState
@@ -249,12 +250,17 @@ function NoCases() {
               {payments.opening ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
               {payments.opening ? "Opening the payments sample…" : "Open the payments sample"}
             </button>
+            <button type="button" className="btn" onClick={ais.open} disabled={ais.opening}>
+              {ais.opening ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
+              {ais.opening ? "Opening the AIS sample…" : "Open the AIS sample"}
+            </button>
           </span>
         }
       >
         Each case you start is kept in this computer&apos;s data folder and listed here. The sample case shows a finished run on made-up F&amp;O
         tradebooks; the settlements sample, a made-up payment gateway&apos;s settlements against the bank; the payments sample, a made-up
-        company&apos;s approved payments against its bank&apos;s payment report.
+        company&apos;s approved payments against its bank&apos;s payment report; the AIS sample, a made-up client&apos;s AIS sales against the
+        same F&amp;O sample&apos;s tradebooks.
       </EmptyState>
       {failed ? (
         <div className="section-body">

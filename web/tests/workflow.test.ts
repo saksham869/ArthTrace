@@ -203,3 +203,23 @@ describe("approved payments against the bank's payment report", () => {
     expect(Object.keys(CODES)).toEqual(expect.arrayContaining(["E24", "E25", "E26", "E27", "E28", "E29", "E30", "E31", "E32"]));
   });
 });
+
+describe("the AIS against the tradebooks", () => {
+  it("asks for consent to the client's tradebooks and their AIS, for a tax working paper", () => {
+    expect(purposeOf("ais_trades")).toEqual({ purpose: "tax_working_paper", words: "a tax working paper" });
+    const at = new Date("2026-12-25T00:00:00Z");
+    expect(syntheticConsent("ais_trades", at)).toMatchObject({
+      purposes: ["tax_working_paper"],
+      data_categories: ["broker_statements", "tax_statements"],
+    });
+  });
+
+  it("groups its figures, names its files and words its exceptions", () => {
+    const figure = (field: string) => ({ id: `r~${field}`, field, label: field, amount: "1.00", entries: 1 }) as Figure;
+    const groups = groupFigures("ais_trades", [figure("ais.flow.stated"), figure("ais.trades.not_in_ais"), figure("ais.found.difference")]);
+    expect(groups.map((group) => group.title)).toEqual(["What the AIS records", "Delivery sales in the tradebooks", "The sales found on both sides"]);
+    expect(packFiles("ais_trades")).toContain("ais.json");
+    expect(workflowShort("ais_trades")).toBe("AIS against the trades");
+    expect([CODES.E33, CODES.E34]).toEqual(["The AIS records a sale that no file in the case shows", "A delivery sale in the tradebooks that the AIS does not list"]);
+  });
+});

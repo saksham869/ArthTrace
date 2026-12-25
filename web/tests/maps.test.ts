@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type MapPreview, type StoredMap } from "@/lib/api";
 import {
+  AIS_KIND,
   APPROVED_KIND,
   BANK_KIND,
   buildMap,
@@ -256,6 +257,7 @@ describe("when a refused upload can be mapped", () => {
     expect(teachableKinds(payments, "erp-export.xlsx", 422, unknown)).toEqual(["company.approved_payments", "bank.payment_report"]);
     const settlements = { maps: ["gateway.settlement_report", "bank.statement"] };
     expect(teachableKinds(settlements, "gateway-export.csv", 422, unknown)).toEqual(["gateway.settlement_report", "bank.statement"]);
+    expect(teachableKinds({ maps: ["ais.sale_of_securities"] }, "ais-download.csv", 422, unknown)).toEqual(["ais.sale_of_securities"]);
   });
 
   it("does not for another form, another refusal, a kind the screen cannot build, or a workflow that reads no maps", () => {
@@ -632,5 +634,38 @@ describe("a map of a gateway's settlement report", () => {
 
   it("words its guidance for a settlement report's own rows", () => {
     expect([SETTLE.rowNoun, SETTLE.endExample, SETTLE.skipExample, SETTLE.skipPlaceholder]).toEqual(["report line", "Total", "a settlement's subtotal", "Settlement total"]);
+  });
+});
+
+describe("a map of the AIS's download of sales of securities", () => {
+  const SALES = KINDS[AIS_KIND];
+  const HEADER_A = ["Sr. No.", "Date of Sale/Transfer", "Security Code (ISIN)", "Security Name", "Security Class", "Quantity", "Sale Consideration", "Cost of Acquisition", "Information Code", "Information Source"];
+  const columns = { sold_on: "Date of Sale/Transfer", isin: "Security Code (ISIN)", quantity: "Quantity", sale_consideration: "Sale Consideration" };
+  const download = (changes: Partial<MapDraft> = {}): MapDraft => ({
+    ...emptyDraft(SALES),
+    headerRow: 4,
+    columns,
+    dates: "DD/MM/YYYY",
+    numbers: "1,23,456.78",
+    title: "AIS-style download of sales of securities (made-up example)",
+    ...changes,
+  });
+
+  it("needs the date, the ISIN, the quantity and the value, and gives rupees without asking", () => {
+    expect(emptyDraft(SALES).currency).toBe("INR");
+    expect(stillNeeded(download({ columns: { sold_on: "Date of Sale/Transfer" } }), SALES)).toEqual([
+      "a column for ISIN",
+      "a column for Quantity",
+      "a column for Sale value",
+    ]);
+    expect(stillNeeded(download(), SALES)).toEqual([]);
+    const named = download({ columns: { ...columns, security: "Security Name", cost_of_acquisition: "Cost of Acquisition", reported_by: "Information Source" } });
+    const map = buildMap(named, HEADER_A, 1, FORMAT, SALES);
+    expect(map.kind).toBe("ais.sale_of_securities");
+    expect([map.columns.isin, map.columns.cost_of_acquisition, map.currency, map.order, map.types, map.sides]).toEqual(["Security Code (ISIN)", "Cost of Acquisition", "INR", undefined, undefined, undefined]);
+  });
+
+  it("words its guidance for the AIS's own rows", () => {
+    expect([SALES.document, SALES.noun, SALES.rowNoun, SALES.rupeesOnly, SALES.wrapping]).toEqual(["AIS download of sales of securities", ["sale", "sales"], "sale", true, ["security", "reported_by"]]);
   });
 });

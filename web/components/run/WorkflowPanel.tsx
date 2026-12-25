@@ -1,6 +1,6 @@
 "use client";
 
-import { DIVIDENDS, FNO, LEDGER, PAYMENTS, RECON, SETTLEMENTS, type Run } from "@/lib/api";
+import { AIS, DIVIDENDS, FNO, LEDGER, PAYMENTS, RECON, SETTLEMENTS, type Run } from "@/lib/api";
 import { formatDate, plural } from "@/lib/format";
 
 type Stat = { label: string; value: number | string | undefined; tone?: "bad" | "warn" };
@@ -123,6 +123,21 @@ export default function WorkflowPanel({ run }: { run: Run }) {
             { label: "Not paid in its window (E29)", value: counts.not_paid, tone: "warn" },
             { label: "Could pair more than one way (E16)", value: counts.ambiguous, tone: "warn" },
             { label: "Not due yet", value: counts.not_due },
+          ]}
+        />
+      );
+    case AIS:
+      return (
+        <Stats
+          items={[
+            { label: "Source documents", value: counts.documents },
+            { label: "Sales the AIS records", value: counts.ais_sales },
+            { label: "Delivery sales in the tradebooks", value: counts.delivery_sales },
+            { label: "Found on both sides", value: counts.pairings },
+            { label: "AIS sales not in the files (E33)", value: counts.not_in_files, tone: "bad" },
+            { label: "Delivery sales not in the AIS (E34)", value: counts.not_in_ais, tone: "warn" },
+            { label: "Could pair more than one way (E16)", value: counts.ambiguous, tone: "warn" },
+            { label: "Sales of a fund's units", value: counts.fund_units },
           ]}
         />
       );

@@ -1,0 +1,7 @@
+sold_on,isin,security,security_class,quantity,sale_consideration,cost_of_acquisition,information_code,reported_by
+2025-08-21,INE062A01020,STATE BANK OF INDIA,LES,17,14092.15,13770.00,SFT-017,Example Depository (made up)
+2025-08-21,INE467B01029,TATA CONSULTANCY SERV LT,LES,15,46479.00,42150.00,SFT-017,Example Depository (made up)
+2025-11-12,INF999X01AB4,"Example Equity Fund (made up), growth",EMF,312.508,25000.00,21480.00,SFT-018,Example Registrar (made up)
+2026-01-08,INE002A01018,RELIANCE INDUSTRIES LTD,LES,29,43621.80,44146.70,SFT-017,Example Depository (made up)
+2026-01-08,INE062A01020,STATE BANK OF INDIA,LES,28,28200.20,27398.00,SFT-017,Example Depository (made up)
+2026-03-19,INE040A01034,HDFC BANK LTD,LES,34,28663.70,32519.30,SFT-017,Example Depository (made up)

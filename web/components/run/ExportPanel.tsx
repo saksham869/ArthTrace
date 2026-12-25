@@ -21,6 +21,7 @@ const ABOUT: Record<string, string> = {
   "recon.json": "the ledger and bank lines and their pairings",
   "settlements.json": "the settlements, the bank lines and their pairings",
   "payments.json": "the approved payments, the bank's lines and their pairings",
+  "ais.json": "the AIS's sales, the tradebooks' delivery sales and their pairings",
 };
 
 // The evidence pack as the service builds it: the same run always gives the same zip.

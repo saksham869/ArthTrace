@@ -2,8 +2,9 @@
 
 It reads the Zerodha tradebook, runs the duplicate-row part of R2, and computes FIFO P&L and ICAI
 turnover (stage 6, rules PNL-FIFO and TURNOVER-ICAI). Its files for people are pnl.json and the
-ITR-3 working paper, followed by the paper's formula check. Contract notes, the funds ledger, the
-Tax P&L and the AIS join in weeks 2 and 3, each as a new input and new checks here.
+ITR-3 working paper, followed by the paper's formula check. The AIS's sales of securities are checked
+against the same tradebooks by a workflow of their own (ais_trades.py), so this run stays as it is;
+contract notes, the funds ledger and the Tax P&L join here later, each as a new input and new checks.
 """
 from __future__ import annotations
 

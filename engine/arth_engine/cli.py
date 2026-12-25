@@ -221,6 +221,25 @@ def _print_payments(result: RunResult) -> None:
     print(f"  {'Bank lines':<12} {lines['count']:>3}: {', '.join(parts)}; {_money(lines['paid']['amount'], currency)} paid in all")
 
 
+def _print_ais(result: RunResult) -> None:
+    totals = result.computed.totals["ais"]
+    awaiting = any(not rule.get("ca_confirmed") for rule in result.computed.rules)
+    awaiting_note = " (rules awaiting CA confirmation)" if awaiting else ""
+    ais, trades, found = totals["ais"], totals["trades"], totals["found"]
+    print(f"The AIS's sales of securities against the tradebooks' delivery sales, within {totals['days']} days{awaiting_note}")
+    rest = [f"{ais[status]['count']} {status} ({_money(ais[status]['consideration'], 'INR')})"
+            for status in ("not in the files", "ambiguous") if ais[status]["count"]]  # fmt: skip
+    units = f"; {ais['fund_units']['count']} of them a mutual fund's units" if ais["fund_units"]["count"] else ""
+    said = "; ".join([f"{ais['found']['count']} found", *rest])
+    print(f"  {'AIS sales':<15} {ais['sales']['count']:>3} for {_money(ais['sales']['consideration'], 'INR')}: {said}{units}")
+    parts = [f"{trades[status]['count']} {status}" for status in ("found", "not in the AIS", "ambiguous", "no ISIN")
+             if trades[status]["count"]]  # fmt: skip
+    print(f"  {'Delivery sales':<15} {trades['delivery_sales']['count']:>3} for "
+          f"{_money(trades['delivery_sales']['value'], 'INR')}: {', '.join(parts) or 'none'}")
+    print(f"  Found on both sides: the AIS gives {_money(found['ais'], 'INR')}, the trades sold for "
+          f"{_money(found['trades'], 'INR')}; difference {_money(found['difference'], 'INR')}, often the AIS's estimate")
+
+
 def _singular(group: str) -> str:
     """A record group's name for one record: ledger_entries gives "Ledger entry"."""
     words = group.replace("_", " ")
@@ -261,7 +280,7 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
             line += f": trade {detail['trade_id']} on {detail['trade_date']}, {_rows_phrase(rows)}; {counted}"
         elif "instrument_key" in detail:
             line += f": {detail['instrument_key']}, {detail['side']} {detail['quantity']}"
-        elif "isin" in detail:
+        elif "pay_date" in detail:
             line += f": {detail['isin']} on {detail['pay_date']}, {detail['currency']} {detail['gross']}"
             line += f", {len(detail['copies'])} copies, {len(aside)} set aside"
         elif "reading" in detail:  # E19: a scan read through its reading
@@ -296,6 +315,8 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         _print_settlements(result)
     elif result.pack.id == "payment_execution":
         _print_payments(result)
+    elif result.pack.id == "ais_trades":
+        _print_ais(result)
     print(f"Manifest hash: {result.manifest_sha256}")
     print(f"Outputs in {out}")
 
