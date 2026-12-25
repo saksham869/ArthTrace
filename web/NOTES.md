@@ -305,3 +305,9 @@ The evidence drawer shows a found pair, a sale or line not in the files, a deliv
 Checked through the one program on a new data folder: the empty case list, the tax deducted sample's run, the drawer from a figure to a line and the bank credit it was found as, the bank line's source row, a pairing that could go two ways, an exception, and a Form 26AS-style download refused, mapped on screen, tried and confirmed by CA-01, with the run on it giving the template case's counts exactly. Then both themes and a 390 pixel window. The accessibility check found nothing on any screen, and nothing scrolled sideways.
 
 The website shows Form 26AS's tax deducted as built, with tax deducted checked against the bank on the map of the engine, eight workflows in all and 1,177 tests.
+
+## Update 63
+
+No screen changes. The engine gains `arth layout`, which prints a file's column titles and the kind of each value, never a value, a name or the file's name, so a real download in a layout ArthTrace does not read yet, such as a client's AIS or Form 26AS, can be shown to its maintainers without the file (see the README, "Showing a new layout without its values"). A locked PDF or zip asks for its password at a prompt and keeps it nowhere.
+
+The website's security section says a new file layout reaches ArthTrace as its column titles and the kind of each value, never a value, and the site counts 1,255 tests.

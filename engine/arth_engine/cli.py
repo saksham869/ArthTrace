@@ -9,6 +9,10 @@
     arth map check FILE MAP.json        the lines a CA's map of a layout reads from a file, and what they
                                         come to (a statement's balances, a dividend list's totals); or why
                                         the map does not fit it
+    arth layout FILE_OR_FOLDER          a file's shape, or each file's in a folder: its titles and the kind
+                                        of each value, never a value, a name or the file's name, for a
+                                        layout ArthTrace does not read yet; a locked PDF or zip asks for its
+                                        password at a prompt
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ from pathlib import Path
 
 from .errors import ArthError
 from .outputs import write_all, write_json, write_jsonl
-from .kernel import holders, maps, pdf, scans
+from .kernel import holders, layout, maps, pdf, scans
 from .kernel.ids import document_id, short
 from .model import latest_decisions, set_aside
 from .local import load_case, local_ports
@@ -566,6 +570,70 @@ def _check_map(args: argparse.Namespace, blob: bytes) -> int:
     return 0
 
 
+MAX_FILES = 30  # files arth layout checks in one folder
+LAYOUT_HEAD = "ArthTrace layout check: titles, and the kind of each value. No value, no name and no file name shows."
+LAYOUT_FOOT = (
+    "Before you send this, read it: it must hold no name, no PAN and no amount. A value shows only as its\n"
+    "kind, such as [number, 2 decimals]. A cell shown as [other words] has a word ArthTrace does not list;\n"
+    "if it is a column's title, you may type that title yourself."
+)
+
+
+def _command_layout(args: argparse.Namespace) -> int:
+    """arth layout: the shape of a file, or of each file in a folder, for a person to read and then send to
+    ArthTrace's maintainers: titles, and the kind of each value, never a value (kernel/layout.py). Neither
+    the path nor a file's name is printed; a file's name shows only as its listed words."""
+    target: Path = args.path
+    if target.is_dir():
+        files = sorted(path for path in target.iterdir() if path.is_file() and not path.name.startswith("."))
+        if not files:
+            raise ArthError("the folder holds no files: put the downloads in it, then run the check again")
+        if len(files) > MAX_FILES:
+            raise ArthError(f"the folder holds {len(files)} files, and the check reads at most {MAX_FILES} at a time")
+    elif target.is_file():
+        files = [target]
+    else:
+        raise ArthError("there is no file or folder at that path")
+    print(LAYOUT_HEAD)
+    print(f"ArthTrace engine {ENGINE_VERSION}")
+    for number, path in enumerate(files, start=1):
+        print()
+        print(f"File {number} of {len(files)}, named like {layout.masked_name(path.name)}")
+        try:
+            parts = layout.describe(path.read_bytes(), _layout_password(number))
+        except ArthError as exc:
+            print(f"  Not read: {layout.clean(str(exc))}")
+            continue
+        except Exception as exc:  # a reader's own failure: its text could quote the file, so only its kind is told
+            print(f"  Not read: the file could not be read ({type(exc).__name__})")
+            continue
+        for part in parts:
+            print(f"  {part.said[:1].upper()}{part.said[1:]}")
+            for row in part.rows:
+                print(f"    {row}")
+            if part.unlisted:
+                print(f"    {part.unlisted} title cell{'s' if part.unlisted != 1 else ''} showed as [other words]")
+    print()
+    print(LAYOUT_FOOT)
+    return 0
+
+
+def _layout_password(number: int):
+    """The password of a locked file, typed at a prompt: never an argument, so it stays out of the shell's
+    history, and never printed. It opens the file in memory once and is kept nowhere."""
+
+    def ask(what: str) -> str:
+        if not sys.stdin.isatty():
+            raise layout.LayoutRefused("it is locked: run the check in Terminal, where you can type its password")
+        try:
+            return getpass.getpass(f"Password for file {number}, {what} (not shown, not kept): ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            raise layout.LayoutRefused("no password was typed, so it was not opened") from None
+
+    return ask
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="arth", description="ArthTrace engine")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -598,9 +666,14 @@ def main(argv: list[str] | None = None) -> int:
     ocr_parser.add_argument("scan", type=Path, help="the scanned PDF, unlocked")
     ocr_parser.add_argument("--out", type=Path, default=None, help="the reading to write (<scan>.reading.json)")
 
+    layout_parser = commands.add_parser(
+        "layout", help="a file's titles and the kind of each value, never a value, to show a new layout safely"
+    )
+    layout_parser.add_argument("path", type=Path, help="a file, or a folder whose files are checked one by one")
+
     args = parser.parse_args(argv)
     handlers = {"run": _command_run, "verify": _command_verify, "show": _command_show, "unlock": _command_unlock,
-                "map": _command_map, "ocr": _command_ocr}  # fmt: skip
+                "map": _command_map, "ocr": _command_ocr, "layout": _command_layout}  # fmt: skip
     try:
         return handlers[args.command](args)
     except ArthError as exc:

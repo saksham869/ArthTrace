@@ -28,6 +28,8 @@
 
 `pdf_writer.py` writes the PDFs: text in Helvetica placed where a page needs it, rules, an optional picture and optional RC4 encryption, or pages that each hold one black-and-white picture and no text, as a scan, one content stream per page and no timestamps, so the bytes never change. `pdf_samples.py`, `ledger_samples.py`, `bank_samples.py` and `fsi_samples.py` lay out their pages with it, and it holds none of their data.
 
+`zip_writer.py` writes zips the same way, files stored as they are, with a fixed date and fixed padding, optionally locked with a password in the zip format's own scheme, the one Python's zipfile opens; it can also mark a file as locked with AES, for the refusal of a zip the layout check cannot open. The layout check's tests (`engine/tests/test_layout.py`) zip a made-up Form 26AS-style text file with it, locked with a made-up date of birth.
+
 | Case | What it is | Must raise |
 |---|---|---|
 | `out/clean` | Equity and F&O tradebooks for the year | Nothing |
