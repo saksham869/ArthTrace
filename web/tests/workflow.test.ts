@@ -182,3 +182,24 @@ describe("a gateway's settlements against the bank", () => {
     expect(Object.keys(CODES)).toEqual(expect.arrayContaining(["E20", "E21", "E22", "E23"]));
   });
 });
+
+describe("approved payments against the bank's payment report", () => {
+  it("asks for consent to check payments against their approvals, not to reconcile them or for a tax paper", () => {
+    expect(purposeOf("payment_execution")).toEqual({ purpose: "payment_assurance", words: "checking the client's payments against their approvals" });
+    const at = new Date("2026-12-25T00:00:00Z");
+    expect(syntheticConsent("payment_execution", at)).toMatchObject({
+      purposes: ["payment_assurance"],
+      data_categories: ["approved_payments", "bank_payment_reports"],
+    });
+    expect(realConsent("payment_execution", " notice-v2 ", " in person ", at).purposes).toEqual(["payment_assurance"]);
+  });
+
+  it("groups its figures, names its files and words its exceptions", () => {
+    const figure = (field: string) => ({ id: `r~${field}`, field, label: field, amount: "1.00", entries: 1 }) as Figure;
+    const groups = groupFigures("payment_execution", [figure("payments.flow.paid"), figure("payments.payment.twice"), figure("payments.line.rejected")]);
+    expect(groups.map((group) => group.title)).toEqual(["From approved to paid", "Approved payments", "Bank lines that paid nothing"]);
+    expect(packFiles("payment_execution")).toContain("payments.json");
+    expect(workflowShort("payment_execution")).toBe("Payments against approvals");
+    expect(Object.keys(CODES)).toEqual(expect.arrayContaining(["E24", "E25", "E26", "E27", "E28", "E29", "E30", "E31", "E32"]));
+  });
+});

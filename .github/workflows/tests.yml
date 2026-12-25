@@ -9,8 +9,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install the versions in uv.lock (the golden tests pin the openpyxl version)
@@ -28,8 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Update the package lists, and name the LibreOffice packages this run needs
@@ -40,7 +40,7 @@ jobs:
           needed=$( (apt-get install --simulate --no-install-recommends libreoffice-calc-nogui | grep '^Inst' || true) | sha256sum | cut -c1-16)
           echo "key=$needed" >> "$GITHUB_OUTPUT"
       - name: Keep the downloaded packages, so a later run that needs the same ones downloads nothing
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/libreoffice-debs
           key: libreoffice-${{ runner.os }}-${{ steps.packages.outputs.key }}
@@ -72,8 +72,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Tesseract with its English data
@@ -100,8 +100,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install
@@ -117,8 +117,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install the versions in uv.lock
@@ -136,8 +136,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -174,7 +174,7 @@ jobs:
       - name: Build the screens as plain files, as ArthTrace shows them on a CA firm's computer
         working-directory: web
         run: ARTH_EXPORT=1 npm run build && test -f out/index.html && test -f out/runs/index.html && test -f out/settings/index.html && test -f out/404.html
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Show the built screens and the service as one program (arthtrace)
@@ -188,8 +188,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Every file the page names is there, nothing loads from another host, every link works, no contact details, every font with its licence, and the security policy allows the page script by its hash
@@ -202,19 +202,19 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Build the zip, start it as a double-click does, and check it answers (packaging/build_zip.sh)
         shell: bash
         run: bash packaging/build_zip.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ArthTrace-windows
           path: dist/ArthTrace-windows.zip
@@ -227,8 +227,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install Tesseract with its Windows installer, and the English data the Linux job reads with

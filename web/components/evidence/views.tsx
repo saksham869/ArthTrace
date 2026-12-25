@@ -540,7 +540,24 @@ const STATUS_TONE: Record<string, "good" | "bad" | "warn" | "neutral"> = {
   "nothing to pay": "neutral",
   settled: "good",
   "not settled": "warn",
+  "paid as approved": "good",
+  "paid with differences": "bad",
+  "paid more than once": "bad",
+  "not paid": "bad",
+  "not due yet": "neutral",
+  "not approved": "bad",
+  rejected: "warn",
+  returned: "warn",
 };
+
+// What each side of a pairing is, for the source panel's title and the line that compares their totals.
+const SIDE_SOURCE: Record<string, string> = {
+  Ledger: "The ledger line as the statement has it",
+  Report: "The line as the settlement report has it",
+  Approved: "The payment as the approved list has it",
+  "Bank report": "The line as the bank's payment report has it",
+};
+const SIDE_NOUN: Record<string, string> = { Ledger: "ledger", Report: "settlement", Approved: "approved", Bank: "bank", "Bank report": "bank" };
 
 function reconAmount(item: ReconItem): string | null {
   if (item.amount !== undefined) return item.amount;
@@ -595,8 +612,9 @@ export function LineView({ body, open }: { body: ReconLineEvidence; open: Open }
   const left = body.sides?.left ?? "Ledger";
   const right = body.sides?.right ?? "Bank";
   const all = [...(body.ledger ?? body.report ?? []).map((item) => ({ side: left, item })), ...body.bank.map((item) => ({ side: right, item }))];
-  const source = (side: string) =>
-    side === "Ledger" ? "The ledger line as the statement has it" : side === "Report" ? "The line as the settlement report has it" : "The bank line as the statement has it";
+  const source = (side: string) => SIDE_SOURCE[side] ?? "The bank line as the statement has it";
+  const how = (link: NonNullable<ReconLineEvidence["link"]>) =>
+    body.paired_by ? `by ${body.paired_by}` : link.kind === "reference" ? "the same UTR" : link.kind.replace(/_/g, " ");
   return (
     <>
       <ValueHead label={body.value.label} amount={body.value.amount} rules={[body.rule]} awaiting={body.awaiting_ca_confirmation} />
@@ -606,7 +624,8 @@ export function LineView({ body, open }: { body: ReconLineEvidence; open: Open }
       </div>
       {body.link && (
         <div className="formula">
-          {body.sides ? "settlement" : "ledger"} {body.link.left_total} against bank {body.link.right_total}: difference {body.link.difference} ({body.link.kind === "reference" ? "the same UTR" : body.link.kind.replace(/_/g, " ")})
+          {SIDE_NOUN[left] ?? left.toLowerCase()} {body.link.left_total} against {SIDE_NOUN[right] ?? right.toLowerCase()} {body.link.right_total}: difference{" "}
+          {body.link.difference} ({how(body.link)})
         </div>
       )}
       <ul className="files" style={{ marginTop: 0 }}>

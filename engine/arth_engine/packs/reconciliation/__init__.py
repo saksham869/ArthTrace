@@ -7,8 +7,14 @@
                            UTR first and then by amount and date
     settlement_totals.py   SETTLEMENT-BANK-TOTALS: how the money flowed, and the settlements and bank lines by status
     settlement_workbook.py the working paper: every settlement, its lines and its bank line, with formulas
+    payment_execution.py   MATCH-PAYMENT-EXECUTION: a bank's payment report against a company's approved payments,
+                           by payment id first and then by account and amount within the approval's window, and
+                           each paid line checked against its approval
+    payment_totals.py      PAYMENT-EXECUTION-TOTALS: how the approved total became what the bank paid
+    payment_workbook.py    the working paper: every approval and every bank line, with formulas
 
 The first module to use the matcher on real kinds of record. Its exceptions are E15, a record one
 source shows and the other does not, and E16, a record that could pair more than one way; settlements add
-E22, a settlement the bank credited short or over.
+E22, a settlement the bank credited short or over, and payments E25 to E32, what a payment the bank made
+does not share with its approval.
 """

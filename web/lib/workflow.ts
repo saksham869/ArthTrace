@@ -1,6 +1,6 @@
 // What the screens need to know about workflows beyond what GET /workflows says. Nothing here computes a
 // figure: it words things for people, decides what a case still lacks, and groups the service's figures.
-import { DIVIDENDS, FNO, LEDGER, RECON, SETTLEMENTS, type CaInputSpec, type CaseRecord, type Figure, type Workflow } from "./api";
+import { DIVIDENDS, FNO, LEDGER, PAYMENTS, RECON, SETTLEMENTS, type CaInputSpec, type CaseRecord, type Figure, type Workflow } from "./api";
 
 // What a workflow's consent covers, in the client's words, and the data category the service records.
 export const CONSENT: Record<string, { words: string; categories: string[] }> = {
@@ -9,12 +9,14 @@ export const CONSENT: Record<string, { words: string; categories: string[] }> = 
   [LEDGER]: { words: "funds ledger, their broker's record of their money", categories: ["broker_statements"] },
   [RECON]: { words: "funds ledger and bank statement", categories: ["broker_statements", "bank_statements"] },
   [SETTLEMENTS]: { words: "payment gateway's settlement report and bank statement", categories: ["gateway_settlements", "bank_statements"] },
+  [PAYMENTS]: { words: "approved payments and their bank's payment report", categories: ["approved_payments", "bank_payment_reports"] },
 };
 
 // The purpose a workflow's consent must cover, as the engine's packs declare it (GET /workflows gives it too).
 export const PURPOSE = "tax_working_paper";
 export const PURPOSES: Record<string, { purpose: string; words: string }> = {
   [SETTLEMENTS]: { purpose: "payment_reconciliation", words: "reconciling the client's payments" },
+  [PAYMENTS]: { purpose: "payment_assurance", words: "checking the client's payments against their approvals" },
 };
 
 export function purposeOf(workflow: string): { purpose: string; words: string } {
@@ -150,6 +152,15 @@ export const CODES: Record<string, string> = {
   E21: "A settlement's lines disagree on its UTR or date",
   E22: "The bank credited a settlement short or over",
   E23: "A payment is not settled long after it was taken",
+  E24: "A payment was approved by the person who prepared it",
+  E25: "The bank made a payment no approval covers",
+  E26: "The bank paid a different account than the one approved",
+  E27: "The bank paid a different amount than the one approved",
+  E28: "The bank paid one approved payment more than once",
+  E29: "An approved payment was not paid by the end of its window",
+  E30: "A payment was made outside the days its approval covers",
+  E31: "A payment was made before it was approved",
+  E32: "A payment was made from another of the company's accounts",
 };
 
 export const DECISIONS = {
@@ -186,6 +197,7 @@ export const PACK_FILES: Record<string, string[]> = {
   [LEDGER]: ["ledger.json"],
   [RECON]: ["recon.json"],
   [SETTLEMENTS]: ["settlements.json"],
+  [PAYMENTS]: ["payments.json"],
 };
 
 export function packFiles(workflow: string): string[] {
@@ -213,6 +225,11 @@ const GROUPS: Record<string, [string, string][]> = {
     ["settlements.flow.", "How the money flowed"],
     ["settlements.settlement.", "Settlements"],
     ["settlements.bank.", "Bank lines"],
+  ],
+  [PAYMENTS]: [
+    ["payments.flow.", "From approved to paid"],
+    ["payments.payment.", "Approved payments"],
+    ["payments.line.", "Bank lines that paid nothing"],
   ],
 };
 
@@ -243,6 +260,7 @@ export function workflowShort(id: string): string {
       [LEDGER]: "Funds ledger",
       [RECON]: "Ledger against the bank",
       [SETTLEMENTS]: "Settlements against the bank",
+      [PAYMENTS]: "Payments against approvals",
     }[id] ?? id
   );
 }

@@ -3,8 +3,10 @@
 It pairs records from two sides, such as bank lines and ledger entries, payouts and orders, or tax
 credits and the books, and records why each pair was made. The pack says what makes two records
 comparable: a key that must be equal (put the currency in it), an amount, an optional date and the
-tolerances, and, where both sides print one, a reference such as a UTR or an invoice number. The kernel
-matches the same way for every module, in passes:
+tolerances, and, where both sides print one, a reference such as a UTR or an invoice number. A record may
+give a span of dates instead of one, such as the window a payment was approved for: two records' dates fit
+when their spans come within the window of days, so with a window of 0 a bank line pairs with a payment
+only on a day the payment's approval covers. The kernel matches the same way for every module, in passes:
 
     0. by reference, if both sides       records that print the same reference pair whatever their
        give references                   amounts and dates; the link keeps both totals, so the pack
@@ -45,6 +47,9 @@ class Side:
     # The references a record prints, such as a settlement's UTR, or every word of a bank line's narration.
     # When both sides give them, records that share one pair first (pass 0).
     references: Callable[[Any], Iterable[str]] | None = None
+    # The last day of a record's span of dates, such as the end of the window a payment was approved for; its
+    # date is then the span's first day. Two records' dates fit when their spans come within the spec's days.
+    until: Callable[[Any], date] | None = None
 
 
 @dataclass(frozen=True)
@@ -139,6 +144,7 @@ class _Item:
     amount: Decimal
     day: date | None
     refs: frozenset[str] = frozenset()
+    until: date | None = None  # the last day of its span of dates; None: its one date
 
     def order(self) -> tuple:
         return (self.amount, self.day or date.min, self.id)
@@ -147,6 +153,8 @@ class _Item:
 def _items(records: Iterable[Any], side: Side, name: str, spec: MatchSpec) -> list[_Item]:
     if spec.days is not None and side.date is None:
         raise ValueError(f"the {side.name} side needs a date, because the match allows {spec.days} days")
+    if side.until is not None and side.date is None:
+        raise ValueError(f"the {side.name} side gives the last day of a span of dates, so it needs the first day too")
     items = []
     for record in records:
         amount = side.amount(record)
@@ -154,7 +162,10 @@ def _items(records: Iterable[Any], side: Side, name: str, spec: MatchSpec) -> li
             raise TypeError(f"{side.name} amounts must be exact decimals, not {type(amount).__name__}")
         refs = frozenset(str(ref) for ref in side.references(record) if ref) if side.references else frozenset()
         day = side.date(record) if side.date else None
-        items.append(_Item(record.id, name, tuple(side.key(record)), amount, day, refs))
+        until = side.until(record) if side.until else None
+        if until is not None and day is not None and until < day:
+            raise ValueError(f"the {side.name} record {record.id} has a span of dates that ends before it starts")
+        items.append(_Item(record.id, name, tuple(side.key(record)), amount, day, refs, until))
     return items
 
 
@@ -181,7 +192,12 @@ class _Search:
         self.search_limited: set[str] = set()
 
     def dates_fit(self, a: _Item, b: _Item) -> bool:
-        return self.spec.days is None or abs((a.day - b.day).days) <= self.spec.days
+        """Whether two records' dates come within the window: for one date each, the days between them; for a
+        span, the days from the end of the earlier to the start of the later, none when the spans overlap."""
+        if self.spec.days is None:
+            return True
+        gap = max(a.day, b.day) - min(a.until or a.day, b.until or b.day)
+        return gap.days <= self.spec.days
 
     def close(self, items: Iterable[_Item]) -> None:
         gone = {item.id for item in items}

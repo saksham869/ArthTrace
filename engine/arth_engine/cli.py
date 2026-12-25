@@ -195,6 +195,32 @@ def _print_settlements(result: RunResult) -> None:
           f"{bank['ambiguous']['count']} ambiguous, {bank['not matched']['count']} not paired with a settlement")
 
 
+def _money(value: Decimal, currency: str) -> str:
+    """Rupees for INR, as for every other workflow; another currency by its code, in plain thousands."""
+    return _rupees(value) if currency == "INR" else f"{'-' if value < 0 else ''}{currency} {abs(value):,.2f}"
+
+
+def _print_payments(result: RunResult) -> None:
+    totals = result.computed.totals["payments"]
+    awaiting = any(not rule.get("ca_confirmed") for rule in result.computed.rules)
+    awaiting_note = " (rules awaiting CA confirmation)" if awaiting else ""
+    currency, approved, lines = totals["currency"], totals["approved"], totals["lines"]
+    print(f"Approved payments against the bank's payment report, which runs to {totals['runs_to']}{awaiting_note}")
+    by_id, by_account = approved["payment id"], approved["account and amount"]
+    said = f"{by_id + by_account} paid ({by_id} by payment id, {by_account} by account and amount)"
+    off = [f"{approved[status]['count']} {words}" for status, words in (("paid with differences", "with a difference"),
+           ("paid more than once", "paid more than once")) if approved[status]["count"]]  # fmt: skip
+    if off:
+        said += ", of which " + " and ".join(off)
+    rest = [f"{approved[status]['count']} {status} ({_money(approved[status]['amount'], currency)})"
+            for status in ("not paid", "not due yet", "ambiguous") if approved[status]["count"]]  # fmt: skip
+    print(f"  {'Approved':<12} {approved['count']:>3} for {_money(approved['amount'], currency)}: {'; '.join([said, *rest])}")
+    parts = [f"{lines['matched']['count']} paid as approved or with a difference", f"{lines['not approved']['count']} paid "
+             f"with no approval ({_money(lines['not approved']['amount'], currency)})"]  # fmt: skip
+    parts += [f"{lines[status]['count']} {status}" for status in ("ambiguous", "rejected", "returned") if lines[status]["count"]]
+    print(f"  {'Bank lines':<12} {lines['count']:>3}: {', '.join(parts)}; {_money(lines['paid']['amount'], currency)} paid in all")
+
+
 def _singular(group: str) -> str:
     """A record group's name for one record: ledger_entries gives "Ledger entry"."""
     words = group.replace("_", " ")
@@ -268,6 +294,8 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         _print_recon(result)
     elif result.pack.id == "settlement_bank":
         _print_settlements(result)
+    elif result.pack.id == "payment_execution":
+        _print_payments(result)
     print(f"Manifest hash: {result.manifest_sha256}")
     print(f"Outputs in {out}")
 

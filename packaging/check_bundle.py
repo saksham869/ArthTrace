@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 
 RUN = "0123456789abcdef"
-WORKFLOWS = ("itr3_fno", "fsi_dividends", "funds_ledger", "ledger_bank", "settlement_bank")  # every workflow the copy runs
+WORKFLOWS = ("itr3_fno", "fsi_dividends", "funds_ledger", "ledger_bank", "settlement_bank", "payment_execution")  # every workflow the copy runs
 CASE = {"firm_ref": "FIRM-CHECK", "case_ref": "SYN-CHECK-001", "tax_year": "2025-26", "origin": "synthetic"}
 
 
@@ -116,7 +116,7 @@ def checks(url: str, data: Path, bundle: Path) -> list[tuple[str, bool]]:
         ("the screens open", status == 200 and "ArthTrace" in home),
         ("their scripts load", bool(scripts) and all(ask(url + script.lstrip("/"))[0] == 200 for script in scripts)),
         ("a run's page opens", ask(url + f"runs/?id={RUN}")[0] == 200),
-        ("the service lists its five workflows", sorted(workflows) == sorted(WORKFLOWS)),
+        ("the service lists its six workflows", sorted(workflows) == sorted(WORKFLOWS)),
         ("a case is kept in the data folder", made == 200 and (data / "cases" / json.loads(case)["id"]).is_dir()),
         ("the firm's reference is kept there too", saved == 200 and (data / "settings.json").is_file()),
         ("the sample case runs", ran),

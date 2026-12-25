@@ -60,3 +60,21 @@ describe("a settlement's evidence", () => {
     expect(classify({ value, rule, status: "matched", said: "", link: null, bank: [] }).kind).toBe("unknown");
   });
 });
+
+describe("an approved payment's evidence", () => {
+  it("reads as a pairing of the approved list's side and the bank report's, with how they paired", () => {
+    const body = {
+      value,
+      rule,
+      status: "paid more than once",
+      said: "the bank paid it 2 times for one approval (exception E28)",
+      link: { id: "l1", kind: "payment_id", left_total: "48500.00", right_total: "97000.00", difference: "48500.00" },
+      paired_by: "payment id",
+      sides: { left: "Approved", right: "Bank report" },
+      report: [],
+      bank: [],
+    };
+    expect(classify(body).kind).toBe("line");
+    expect(classify({ value, rule, lines: [], next: [] }).kind).toBe("recon");
+  });
+});

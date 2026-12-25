@@ -1,6 +1,6 @@
 "use client";
 
-import { DIVIDENDS, FNO, LEDGER, RECON, SETTLEMENTS, type Run } from "@/lib/api";
+import { DIVIDENDS, FNO, LEDGER, PAYMENTS, RECON, SETTLEMENTS, type Run } from "@/lib/api";
 import { formatDate, plural } from "@/lib/format";
 
 type Stat = { label: string; value: number | string | undefined; tone?: "bad" | "warn" };
@@ -101,6 +101,28 @@ export default function WorkflowPanel({ run }: { run: Run }) {
             { label: "Lines that disagree (E21)", value: counts.disagree, tone: "bad" },
             { label: "Lines that do not add up (E20)", value: counts.lines_off, tone: "bad" },
             { label: "Not settled yet", value: counts.not_settled },
+          ]}
+        />
+      );
+    case PAYMENTS:
+      return (
+        <Stats
+          items={[
+            { label: "Source documents", value: counts.documents },
+            { label: "Approved payments", value: counts.approved },
+            { label: "Bank lines", value: counts.bank_lines },
+            { label: "Paid as approved", value: counts.paid_as_approved },
+            { label: "Paid with no approval (E25)", value: counts.not_approved, tone: "bad" },
+            { label: "Paid to another account (E26)", value: counts.beneficiary, tone: "bad" },
+            { label: "Paid a different amount (E27)", value: counts.amount, tone: "bad" },
+            { label: "Paid more than once (E28)", value: counts.twice, tone: "bad" },
+            { label: "Paid before approval (E31)", value: counts.before, tone: "bad" },
+            { label: "Paid from another account (E32)", value: counts.source, tone: "bad" },
+            { label: "Approved by its preparer (E24)", value: counts.preparer, tone: "bad" },
+            { label: "Paid outside its window (E30)", value: counts.window, tone: "warn" },
+            { label: "Not paid in its window (E29)", value: counts.not_paid, tone: "warn" },
+            { label: "Could pair more than one way (E16)", value: counts.ambiguous, tone: "warn" },
+            { label: "Not due yet", value: counts.not_due },
           ]}
         />
       );

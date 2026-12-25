@@ -251,3 +251,13 @@ Checked through the one program on a new data folder: the empty case list, the s
 ## Update 56
 
 A correction of name, with no change on the screens: the settlements workflow is the first of Banking and Settlement, the module the plan gives settlement verification and payment-to-bank matching, not of Payment Assurance, which verifies an approved payment against what the bank executed. Update 55's notes, the engine's and the service's descriptions and the README now say so, and the website shows Banking and settlement in development with this workflow, five workflows in all and 1,010 tests.
+
+## Update 57
+
+Payment Assurance's first workflow on the screens: a company's approved payments against its bank's payment report. New case lists it as "Payments against approvals", and its consent step asks for the purpose the engine declares for it, checking the client's payments against their approvals (`payment_assurance`), with the data categories approved payments and bank payment reports. A run shows the flow from the approved total to what the bank paid (what is not paid, not due yet or held as ambiguous, each payment paid again, what paid lines differ from their approvals, and paid lines no approval covers), then the payments paid as approved, paid with a difference and paid more than once, and the lines the bank rejected or returned, each figure with its payments or lines behind it. A payment opens on its approval and every line the bank's report gives for it, a rejected try and a second payment included, with how they paired (by payment id, or by account and amount) and what differs in words. The empty case list offers the payments sample beside the other two, and the exception list words E24 to E32.
+
+The website shows payment assurance's first workflow (approved payments and the payments checked against them on the map of the engine), six workflows in all and 1,058 tests. GitHub's test jobs now use the versions of its actions that run on Node 24, as GitHub asked.
+
+The note for a run whose files name no holder now says only that, as the engine does: approved payments and bank reports print accounts, so "none of these files prints an account" was not true of them.
+
+Checked through the one program on a new data folder: the empty case list, the payments sample's run, the drawer from a figure to a payment and its bank lines, a line's source row, a payment that could pair two ways, the exception list, a new payments case's consent step, both themes and a 390 pixel window. An automatic accessibility check found nothing on any of them, and nothing scrolls sideways.

@@ -209,3 +209,58 @@ def test_the_reference_pass_gives_the_same_result_in_any_order():
         random.Random(seed).shuffle(settlements)
         random.Random(seed + 7).shuffle(bank)
         assert canonical_bytes(match(settlements, bank, by_reference()).to_canonical()) == first
+
+
+@dataclass(frozen=True)
+class Dated:
+    id: str
+    amount: Decimal
+    day: date
+    until: date | None = None
+    currency: str = "INR"
+
+
+def by_span(days: int | None = 0) -> MatchSpec:
+    """Approved payments, each with the window its approval covers, against bank lines, each with one date."""
+    approved = Side("approved payment", key=lambda record: (record.currency,), amount=lambda record: record.amount,
+                    date=lambda record: record.day, until=lambda record: record.until)  # fmt: skip
+    bank = Side("bank line", key=lambda record: (record.currency,), amount=lambda record: record.amount,
+                date=lambda record: record.day)  # fmt: skip
+    return MatchSpec(rule_id="MATCH-TEST", rule_version="0.1.0", left=approved, right=bank, days=days, max_group=1)
+
+
+def test_a_date_inside_a_span_fits_and_one_outside_it_only_within_the_window_of_days():
+    approved = [Dated("p1", Decimal("500.00"), date(2026, 3, 10), date(2026, 3, 14))]
+    for day in (date(2026, 3, 10), date(2026, 3, 12), date(2026, 3, 14)):
+        assert [link.right for link in match(approved, [Dated("b1", Decimal("500.00"), day)], by_span()).links] == [("b1",)]
+    late, early = [Dated("b1", Decimal("500.00"), date(2026, 3, 16))], [Dated("b1", Decimal("500.00"), date(2026, 3, 7))]
+    assert match(approved, late, by_span()).links == () and match(approved, early, by_span()).links == ()
+    assert [link.right for link in match(approved, late, by_span(days=2)).links] == [("b1",)]
+    assert match(approved, early, by_span(days=2)).links == ()  # three days before the window opens
+    assert [link.right for link in match(approved, late, by_span(days=None)).links] == [("b1",)]
+
+
+def test_spans_on_both_sides_fit_when_they_overlap_and_a_day_two_spans_cover_is_ambiguous():
+    approved = [Dated("p1", Decimal("500.00"), date(2026, 3, 1), date(2026, 3, 10)),
+                Dated("p2", Decimal("500.00"), date(2026, 3, 8), date(2026, 3, 20))]  # fmt: skip
+    result = match(approved, [Dated("b1", Decimal("500.00"), date(2026, 3, 9))], by_span())
+    assert result.links == () and [(item.left, item.right) for item in result.ambiguous] == [(("p1", "p2"), ("b1",))]
+    alone = match(approved, [Dated("b1", Decimal("500.00"), date(2026, 3, 15))], by_span())
+    assert [(link.left, link.right) for link in alone.links] == [(("p2",), ("b1",))]
+    both = Side("other", key=lambda record: (record.currency,), amount=lambda record: record.amount,
+                date=lambda record: record.day, until=lambda record: record.until)  # fmt: skip
+    spans = MatchSpec(rule_id="MATCH-TEST", rule_version="0.1.0", left=by_span().left, right=both, days=0, max_group=1)
+    overlapping = [Dated("q1", Decimal("500.00"), date(2026, 3, 18), date(2026, 3, 25))]
+    assert [(link.left, link.right) for link in match(approved[1:], overlapping, spans).links] == [(("p2",), ("q1",))]
+    apart = [Dated("q1", Decimal("500.00"), date(2026, 3, 21), date(2026, 3, 25))]
+    assert match(approved[1:], apart, spans).links == ()
+
+
+def test_a_span_that_ends_before_it_starts_or_has_no_first_day_is_refused():
+    backwards = [Dated("p1", Decimal("500.00"), date(2026, 3, 10), date(2026, 3, 9))]
+    with pytest.raises(ValueError, match="ends before it starts"):
+        match(backwards, [], by_span())
+    no_start = Side("approved payment", key=lambda record: (record.currency,), amount=lambda record: record.amount,
+                    until=lambda record: record.until)  # fmt: skip
+    with pytest.raises(ValueError, match="needs the first day too"):
+        match([], [], MatchSpec(rule_id="MATCH-TEST", rule_version="0.1.0", left=no_start, right=by_span().right))

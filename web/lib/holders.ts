@@ -21,7 +21,7 @@ export function holderLine(check: HolderCheck | null | undefined): HolderLine | 
       return {
         tone: "neutral",
         title: "No file names its holder",
-        detail: "None of these files prints a PAN, a name or an account, so ArthTrace could not check that they are one person's.",
+        detail: "No file in this case names its holder, so ArthTrace could not check that the files are one person's.",
       };
     case "single":
       return { tone: "info", title: "One file names its holder", detail: `No other file in this case names one to compare it with.${rest}` };

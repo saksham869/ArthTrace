@@ -9,6 +9,7 @@ export const DIVIDENDS = "fsi_dividends";
 export const LEDGER = "funds_ledger";
 export const RECON = "ledger_bank";
 export const SETTLEMENTS = "settlement_bank";
+export const PAYMENTS = "payment_execution";
 
 // A figure only the CA can give a workflow, such as the rate of Indian tax for the foreign tax credit.
 export type CaInputSpec = { name: string; pattern: string; label: string; help: string; unit: string };
@@ -349,8 +350,9 @@ export type ReconLineEvidence = {
   said: string;
   link: { id: string; kind: string; left_total: string; right_total: string; difference: string } | null;
   ledger?: ReconItem[]; // the funds ledger's side, in the ledger against the bank
-  report?: ReconItem[]; // the settlement report's side, in a gateway's settlements against the bank
+  report?: ReconItem[]; // the settlement report's side, or the approved payments' side when payments meet the bank
   sides?: { left: string; right: string }; // what the two sides are called; the ledger and the bank where not given
+  paired_by?: string; // how an approved payment and the bank's lines paired: payment id, or account and amount
   bank: ReconItem[];
 };
 

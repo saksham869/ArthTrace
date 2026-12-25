@@ -66,11 +66,14 @@ come from ArthTrace's own address or from no page at all, and no other website m
     POST /firms/{firm}/maps/check    try a map on a file before anyone confirms it: the lines it reads and
                                      whether their balances follow, or why it does not fit; nothing is kept
 
-Five workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
+Six workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
 statement, and SBI's rates), the funds ledger (a broker's record of a client's money), the funds
-ledger against the bank (each deposit and withdrawal matched to the bank statement), and a payment
+ledger against the bank (each deposit and withdrawal matched to the bank statement), a payment
 gateway's settlements against the bank (each settlement matched to the bank line it was paid in, by its
-UTR or its amount), the first workflow of Banking and Settlement.
+UTR or its amount), the first workflow of Banking and Settlement, and a company's approved payments
+against its bank's payment report (each payment the bank made checked against its approval, paired by
+its payment id or by account and amount), the first workflow of Payment Assurance. It only reads: it
+holds, stops or changes no payment.
 
 A run's ID is the first 16 characters of its manifest hash, so the same inputs give the same run.
 Runs never change once written. Every response says whether the case holds real or synthetic data,
@@ -122,7 +125,7 @@ from arth_engine.local import (
 )
 from arth_engine.model import CaseInput, StatementMap
 from arth_engine.outputs import write_all
-from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS, SETTLEMENT_BANK
+from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS, PAYMENT_EXECUTION, SETTLEMENT_BANK
 from arth_engine.ports import Ports
 from arth_engine.runner import mapped_adapters, run
 from arth_engine.version import ENGINE_VERSION
@@ -154,6 +157,7 @@ PACK_FILES = {
     FUNDS_LEDGER.id: ("ledger.json",),
     LEDGER_BANK.id: ("recon.json",),
     SETTLEMENT_BANK.id: ("settlements.json",),
+    PAYMENT_EXECUTION.id: ("payments.json",),
 }
 
 # The funds ledger's figures, in the order a CA reads a statement: what each is, and how it is shown.
@@ -197,6 +201,39 @@ SETTLEMENT_STATUSES = (
     ("ambiguous", "ambiguous", "Settlements that could pair more than one way (E16)"),
     ("disagree", "lines disagree", "Settlements whose lines disagree (E21)"),
 )
+
+# Approved payments against the bank's payment report: from the approved total to what the bank paid, in the order
+# the working paper shows it.
+PAYMENT_FLOW = (
+    ("approved", "Approved payments"),
+    ("not_paid", "Approved, not paid once their window closed (E29)"),
+    ("not_due", "Approved, not due yet: their window is still open"),
+    ("held", "Approved, held as ambiguous (E16)"),
+    ("paid_again", "Paid again, for payments paid more than once (E28)"),
+    ("differences", "Paid more or less than approved (E27)"),
+    ("not_approved", "Paid with no approval (E25)"),
+    ("held_lines", "Paid lines held as ambiguous (E16)"),
+    ("paid", "Paid, as the bank's report gives it"),
+)
+# Each approved payment status a figure shows: its key in a figure's field, the status, and its words.
+PAYMENT_STATUSES = (
+    ("as_approved", "paid as approved", "Payments paid as approved"),
+    ("differences", "paid with differences", "Payments paid, with a difference from their approval"),
+    ("twice", "paid more than once", "Payments paid more than once (E28)"),
+)
+# The bank's lines that left no money paid, by what the bank did: its key in a figure's field, and its words.
+PAYMENT_LINES = (
+    ("rejected", "Lines the bank rejected: no money left"),
+    ("returned", "Lines the bank returned: the money came back"),
+)
+# What a paid line can differ in from its approval, in words, by its exception's code.
+PAYMENT_DIFFERENCES = {
+    "E26": "paid to another account or bank (E26)",
+    "E27": "a different amount (E27)",
+    "E32": "paid from another of the company's accounts (E32)",
+    "E31": "paid before it was approved (E31)",
+    "E30": "paid outside the days its approval covers (E30)",
+}
 
 
 class NewCase(BaseModel):
@@ -518,6 +555,8 @@ def create_app(root: Path | None = None) -> FastAPI:
             counts, figures = recon_figures(run_id, manifest, findings)
         elif manifest["pack"]["id"] == SETTLEMENT_BANK.id:
             counts, figures = settlement_figures(run_id, manifest, findings)
+        elif manifest["pack"]["id"] == PAYMENT_EXECUTION.id:
+            counts, figures = payment_figures(run_id, manifest, findings)
         else:
             counts, figures = trade_figures(run_id, manifest, findings, excluded)
         body = {
@@ -1126,6 +1165,160 @@ def create_app(root: Path | None = None) -> FastAPI:
             "bank": bank,
         }
 
+    def payment_chosen(stored: dict, group: str, key: str) -> tuple[list[dict], list[dict]]:
+        """The approved payments and the bank's lines a figure is made of, in the order payments.json gives them."""
+        payments, lines = stored["payments"], stored["lines"]
+        statuses = {"approved": None, "not_paid": "not paid", "not_due": "not due yet", "held": "ambiguous",
+                    "paid_again": "paid more than once"}  # fmt: skip
+        if group == "flow" and key in statuses:
+            return [item for item in payments if statuses[key] is None or item["status"] == statuses[key]], []
+        if group == "flow" and key == "differences":
+            return [item for item in payments if Decimal(item["difference"]) != 0], []
+        if group == "flow":
+            chosen = {"not_approved": lambda line: line["status"] == "not approved",
+                      "held_lines": lambda line: line["status"] == "ambiguous",
+                      "paid": lambda line: line["bank_status"] == "paid"}[key]  # fmt: skip
+            return [], [line for line in lines if chosen(line)]
+        if group == "payment":
+            status = next(status for name, status, _ in PAYMENT_STATUSES if name == key)
+            return [item for item in payments if item["status"] == status], []
+        return [], [line for line in lines if line["bank_status"] == key]
+
+    def payment_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict]]:
+        stored = store.read_output(run_id, "payments.json")
+        totals = stored["totals"]["payments"]
+        awaiting = any(not rule.get("ca_confirmed") for rule in stored["rules"])
+        figures = []
+
+        def figure(group: str, key: str, label: str, amount: str) -> None:
+            payments, lines = payment_chosen(stored, group, key)
+            figures.append({"id": f"{run_id}~payments.{group}.{key}", "field": f"payments.{group}.{key}", "label": label,
+                            "amount": amount, "entries": len(payments) + len(lines), "rule": "PAYMENT-EXECUTION-TOTALS",
+                            "awaiting_ca_confirmation": awaiting})  # fmt: skip
+
+        for key, label in PAYMENT_FLOW:
+            figure("flow", key, label, totals["flow"][key])
+        for key, status, label in PAYMENT_STATUSES:
+            figure("payment", key, label, totals["approved"][status]["amount"])
+        for key, label in PAYMENT_LINES:
+            figure("line", key, label, totals["lines"][key]["amount"])
+        codes = [finding["code"] for finding in findings]
+        named = (("preparer", "E24"), ("not_approved", "E25"), ("beneficiary", "E26"), ("amount", "E27"), ("twice", "E28"),
+                 ("not_paid", "E29"), ("window", "E30"), ("before", "E31"), ("source", "E32"), ("ambiguous", "E16"))  # fmt: skip
+        counts = {
+            "documents": len(manifest["inputs"]),
+            "approved": len(stored["payments"]),
+            "bank_lines": len(stored["lines"]),
+            "pairings": totals["links"],
+            "findings": len(findings),
+            "paid_as_approved": totals["approved"]["paid as approved"]["count"],
+            "not_due": totals["approved"]["not due yet"]["count"],
+            **{name: codes.count(code) for name, code in named},
+        }
+        return counts, figures
+
+    def payment_evidence(run_id: str, value_id: str, what: str) -> dict:
+        stored = store.read_output(run_id, "payments.json")
+        rule = next(item for item in stored["rules"] if item["id"] == "MATCH-PAYMENT-EXECUTION")
+        awaiting = any(not item.get("ca_confirmed") for item in stored["rules"])
+        records = {item["id"]: item for item in store.read_output(run_id, "payment_records.jsonl")}
+        payments = {item["payment"]: item for item in stored["payments"]}
+        lines = {item["line"]: item for item in stored["lines"]}
+        order = {record_id: index for index, record_id in enumerate(payments, start=1)}
+        sides = {"left": "Approved", "right": "Bank report"}
+
+        def payment_item(item: dict) -> dict:
+            return {"id": item["payment"], "sequence": order[item["payment"]], "status": item["status"],
+                    "link": item["link"], "place": source_of(run_id, records[item["payment"]]["raw_row_id"]),
+                    "kind": f"{item['payment_id']} to {item['beneficiary']}", "traded": item["approved_on"],
+                    "amount": item["amount"]}  # fmt: skip
+
+        def line_item(item: dict) -> dict:
+            whom = item["beneficiary"] or "a beneficiary the report does not name"
+            reason = f" ({item['reason']})" if item["reason"] else ""
+            return {"id": item["line"], "sequence": item["sequence"], "status": item["status"], "link": item["link"],
+                    "place": source_of(run_id, records[item["line"]]["raw_row_id"]), "posted": item["executed_on"],
+                    "narration": f"{item['bank_status'].capitalize()} to {whom}, account {item['account']}{reason}",
+                    "reference": item["bank_reference"], "amount": item["amount"]}  # fmt: skip
+
+        def by_date(items: list[dict]) -> list[dict]:
+            return sorted(items, key=lambda line: (line["posted"], line["place"]["file"], line["sequence"]))
+
+        if what.startswith("payments."):
+            listed = payment_figures(run_id, store.read_output(run_id, "manifest.json")["manifest"], [])[1]
+            figure = next((item for item in listed if item["field"] == what), None)
+            if figure is None:
+                raise HTTPException(404, f"no figure {value_id}")
+            group, _, key = what.removeprefix("payments.").partition(".")
+            chosen_payments, chosen_lines = payment_chosen(stored, group, key)
+            chosen = [payment_item(item) for item in chosen_payments] + [line_item(line) for line in chosen_lines]
+            return {
+                "value": {"id": value_id, "field": what, "label": figure["label"], "amount": figure["amount"]},
+                "rule": rule,
+                "awaiting_ca_confirmation": awaiting,
+                "lines": chosen,
+                "next": [f"{run_id}~{item['id']}" for item in chosen],
+            }
+        found = [record_id for record_id in [*payments, *lines] if record_id.startswith(what)] if len(what) >= 12 else []
+        if len(found) != 1:
+            raise HTTPException(404, f"no figure, approved payment or bank line {value_id}")
+        record_id = found[0]
+        ambiguity = next((group for group in stored["ambiguities"] if record_id in group["left"] + group["right"]), None)
+        if record_id in lines and lines[record_id]["payment"]:  # a line paired with an approved payment: that payment
+            record_id = lines[record_id]["payment"]
+        elif record_id in lines and ambiguity:  # a line that could pair more than one way: what it could pair with
+            record_id = ambiguity["left"][0]
+        link = next((link for link in stored["links"] if record_id in link["left"] + link["right"]), None)
+        if record_id in payments:
+            item = payments[record_id]
+            held = item["status"] == "ambiguous" and ambiguity is not None
+            approved = [payment_item(payments[key]) for key in (ambiguity["left"] if held else [record_id])]
+            bank = by_date([line_item(lines[key]) for key in (ambiguity["right"] if held else item["line_ids"])])
+            codes = sorted({finding["code"] for finding in store.read_output(run_id, "findings.json")
+                            if record_id in finding["record_ids"]})  # fmt: skip
+            by_account = item["paired_by"] == "account and amount"
+            said = {
+                "paid as approved": (f"paired by {rule['id']}: no payment id the list approved, but the approved account "
+                                     "and bank code, exactly the approved amount, on a day its approval covers"
+                                     if by_account else f"paired by {rule['id']}: the bank's line gives back its payment "
+                                     f"id {item['payment_id']}, and the bank paid it as approved"),
+                "paid with differences": "paid, but not as approved: "
+                + "; ".join(words for code, words in PAYMENT_DIFFERENCES.items() if code in codes),
+                "paid more than once": f"the bank paid it {item['paid_lines']} times for one approval (exception E28)",
+                "not paid": "no paid line in the bank's report by the end of its window (exception E29)",
+                "not due yet": (f"its window runs to {item['pay_until']}, after the bank's report ends on "
+                                f"{stored['totals']['payments']['runs_to']}: not due yet"),
+                "ambiguous": "these could pair more than one way by account and amount, so the engine paired none "
+                             "(exception E16)",
+            }[item["status"]]  # fmt: skip
+            if "E24" in codes:
+                said += "; it was approved by the person who prepared it (exception E24)"
+            label, amount, status = f"Payment {item['payment_id']} to {item['beneficiary']}", item["amount"], item["status"]
+            paired_by = item["paired_by"]
+        else:  # a line no approved payment pairs with
+            line = lines[record_id]
+            approved, bank = [], [line_item(line)]
+            said = {
+                "not approved": ("no approved payment pairs with this line: not by payment id, nor by account and amount "
+                                 "on a day an approval covers (exception E25)"),
+                "rejected": "the bank rejected it, so no money left; it gives no payment id the approved list has",
+                "returned": "the bank returned it, so the money came back; it gives no payment id the approved list has",
+            }[line["status"]]  # fmt: skip
+            label = f"{line['beneficiary'] or 'A payment'} on {line['executed_on']}"
+            amount, status, paired_by = line["amount"], line["status"], ""
+        return {
+            "value": {"id": value_id, "field": "line", "label": label, "amount": amount},
+            "rule": rule,
+            "awaiting_ca_confirmation": awaiting,
+            "status": status,
+            "said": said,
+            "link": link,
+            "paired_by": paired_by,
+            "sides": sides,
+            "report": approved,
+            "bank": bank,
+        }
+
     @app.get("/")
     def index() -> dict:
         return {"service": "ArthTrace", "engine": ENGINE_VERSION, "see": "/docs"}
@@ -1524,6 +1717,8 @@ def create_app(root: Path | None = None) -> FastAPI:
                 return recon_evidence(run_id, value_id, what)
             if workflow == SETTLEMENT_BANK.id:
                 return settlement_evidence(run_id, value_id, what)
+            if workflow == PAYMENT_EXECUTION.id:
+                return payment_evidence(run_id, value_id, what)
             pnl = store.read_output(run_id, "pnl.json")
         except NotFound as exc:
             raise fail(exc) from exc

@@ -198,7 +198,7 @@ def test_the_screens_learn_what_a_map_may_declare_and_which_workflows_read_maps(
     assert "DD/MM/YYYY" in listed["dates"] and listed["numbers"] == ["1,23,456.78", "123,456.78", "123456.78"]
     reads = {workflow["id"]: workflow["maps"] for workflow in client.get("/workflows").json()}
     assert reads == {"itr3_fno": [], "fsi_dividends": ["foreign.dividends"], "funds_ledger": [], "ledger_bank": ["bank.statement"],
-                     "settlement_bank": ["bank.statement"]}
+                     "settlement_bank": ["bank.statement"], "payment_execution": []}
 
 
 def test_a_tried_map_gives_its_rows_and_the_opening_and_closing_balances(client):
