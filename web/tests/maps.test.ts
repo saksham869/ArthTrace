@@ -3,6 +3,7 @@ import { api, type MapPreview, type StoredMap } from "@/lib/api";
 import {
   AIS_KIND,
   APPROVED_KIND,
+  TDS_KIND,
   BANK_KIND,
   buildMap,
   columnName,
@@ -667,5 +668,53 @@ describe("a map of the AIS's download of sales of securities", () => {
 
   it("words its guidance for the AIS's own rows", () => {
     expect([SALES.document, SALES.noun, SALES.rowNoun, SALES.rupeesOnly, SALES.wrapping]).toEqual(["AIS download of sales of securities", ["sale", "sales"], "sale", true, ["security", "reported_by"]]);
+  });
+});
+
+describe("a map of a Form 26AS download of tax deducted", () => {
+  const TDS_LINES = KINDS[TDS_KIND];
+  const HEADER_T = ["Sr. No.", "Name of Deductor", "TAN of Deductor", "Section", "Transaction Date", "Status of Booking", "Date of Booking", "Remarks", "Amount Paid / Credited", "Tax Deducted", "TDS Deposited"];
+  const columns = {
+    deductor: "Name of Deductor",
+    tan: "TAN of Deductor",
+    section: "Section",
+    transaction_date: "Transaction Date",
+    amount_paid: "Amount Paid / Credited",
+    tax_deducted: "Tax Deducted",
+  };
+  const download = (changes: Partial<MapDraft> = {}): MapDraft => ({
+    ...emptyDraft(TDS_LINES),
+    headerRow: 4,
+    columns,
+    dates: "DD-MMM-YYYY",
+    numbers: "1,23,456.78",
+    title: "Form 26AS-style download of tax deducted (made-up example)",
+    ...changes,
+  });
+
+  it("needs the deductor, its TAN, the section, the date and both amounts, and gives rupees without asking", () => {
+    expect(emptyDraft(TDS_LINES).currency).toBe("INR");
+    expect(stillNeeded(download({ columns: { deductor: "Name of Deductor", tan: "TAN of Deductor" } }), TDS_LINES)).toEqual([
+      "a column for Section",
+      "a column for Date of payment or credit",
+      "a column for Amount paid or credited",
+      "a column for Tax deducted",
+    ]);
+    expect(stillNeeded(download(), TDS_LINES)).toEqual([]);
+    const named = download({ columns: { ...columns, booking_status: "Status of Booking", tds_deposited: "TDS Deposited" } });
+    const map = buildMap(named, HEADER_T, 1, FORMAT, TDS_LINES);
+    expect(map.kind).toBe("tax.tds_lines");
+    expect([map.columns.booking_status, map.columns.tds_deposited, map.currency, map.order, map.types, map.sides]).toEqual(["Status of Booking", "TDS Deposited", "INR", undefined, undefined, undefined]);
+  });
+
+  it("words its guidance for Form 26AS's own rows", () => {
+    expect([TDS_LINES.document, TDS_LINES.noun, TDS_LINES.rowNoun, TDS_LINES.rupeesOnly, TDS_LINES.rupeesSource, TDS_LINES.wrapping]).toEqual([
+      "Form 26AS download of tax deducted",
+      ["line", "lines"],
+      "line",
+      true,
+      "Form 26AS",
+      ["deductor", "remarks"],
+    ]);
   });
 });

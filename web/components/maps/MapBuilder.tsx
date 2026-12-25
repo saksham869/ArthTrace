@@ -8,6 +8,7 @@ import {
   type CheckedBankPayment,
   type CheckedSettlementLine,
   type CheckedAisSale,
+  type CheckedTdsLine,
   type CheckedDividend,
   type CheckedLine,
   type CheckedPayment,
@@ -25,6 +26,7 @@ import {
   REPORT_KIND,
   SETTLEMENT_KIND,
   AIS_KIND,
+  TDS_KIND,
   CA_REFERENCE,
   buildMap,
   columnName,
@@ -699,7 +701,7 @@ export default function MapBuilder({
                 {spec.rupeesOnly ? (
                   <div className="field">
                     <span className="label">Currency</span>
-                    <span className="small muted">Rupees: the AIS gives every value in INR.</span>
+                    <span className="small muted">Rupees: {spec.rupeesSource ?? "the file"} gives every value in INR.</span>
                   </div>
                 ) : mapCurrency(draft, spec) ? (
                   <div className="field">
@@ -967,6 +969,72 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
                   </td>
                   <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.net, item.currency)}>
                     {money(item.net, item.currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {more}
+      </div>
+    );
+  }
+  if (spec.kind === TDS_KIND) {
+    const items = shown as CheckedTdsLine[];
+    return (
+      <div className="stack" style={{ gap: 10 }}>
+        <Notice tone="good">
+          {read} {result.summary}.
+        </Notice>
+        {passed}
+        <div className="table-wrap" style={frame} role="region" tabIndex={0} aria-label="The lines of tax deducted the map reads">
+          <table className="table" aria-label="The lines of tax deducted the map reads">
+            <thead>
+              <tr>
+                <th scope="col" className="num">
+                  {label}
+                </th>
+                <th scope="col">Date</th>
+                <th scope="col">Deductor</th>
+                <th scope="col">Section</th>
+                <th scope="col">Status</th>
+                <th scope="col" className="num">
+                  Amount paid
+                </th>
+                <th scope="col" className="num">
+                  Tax deducted
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((item) => (
+                <tr key={`${item.page ?? 0}-${item.row}`}>
+                  <td className="num mono tiny faint" style={{ whiteSpace: "nowrap" }}>
+                    {at(item)}
+                  </td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.transaction_date}
+                  </td>
+                  <td className="small">
+                    {item.deductor}
+                    <span className="mono tiny faint" style={{ display: "block" }}>
+                      {item.tan}
+                    </span>
+                  </td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.section}
+                    {item.kind && (
+                      <span className="faint tiny" style={{ display: "block", fontFamily: "inherit" }}>
+                        {item.kind === "interest" ? "Interest" : "Dividend"}
+                      </span>
+                    )}
+                  </td>
+                  <td className="mono small">{item.booking_status || <span className="faint">None given</span>}</td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.amount_paid, "INR")}>
+                    {money(item.amount_paid, "INR")}
+                  </td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.tax_deducted, "INR")}>
+                    {money(item.tax_deducted, "INR")}
                   </td>
                 </tr>
               ))}

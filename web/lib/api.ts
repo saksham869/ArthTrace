@@ -11,6 +11,7 @@ export const RECON = "ledger_bank";
 export const SETTLEMENTS = "settlement_bank";
 export const PAYMENTS = "payment_execution";
 export const AIS = "ais_trades";
+export const TDS = "tds_bank";
 
 // A figure only the CA can give a workflow, such as the rate of Indian tax for the foreign tax credit.
 export type CaInputSpec = { name: string; pattern: string; label: string; help: string; unit: string };
@@ -635,6 +636,23 @@ export type CheckedAisSale = {
   fund_units: boolean;
 };
 
+// One line of tax deducted as a map reads it from a download of Form 26AS, before a CA confirms the map.
+export type CheckedTdsLine = {
+  page?: number | null;
+  row: number;
+  deductor: string;
+  tan: string;
+  section: string;
+  kind: string; // interest, dividend, or "" for a section not compared with the bank
+  transaction_date: string;
+  booking_status: string; // F, U, P or O, or "" where the file gives none
+  booking_date: string;
+  amount_paid: string;
+  tax_deducted: string;
+  tds_deposited: string; // "" where the file gives none
+  remarks: string;
+};
+
 export type StatusTotal = { count: number; amount: string };
 
 export type CurrencyTotal = { currency: string; gross: string; tax_withheld: string; count: number };
@@ -658,7 +676,7 @@ export type MapCheck = {
   count?: number;
   balances_follow?: boolean;
   breaks?: number;
-  lines?: (CheckedLine | CheckedDividend | CheckedPayment | CheckedBankPayment | CheckedSettlementLine | CheckedAisSale)[];
+  lines?: (CheckedLine | CheckedDividend | CheckedPayment | CheckedBankPayment | CheckedSettlementLine | CheckedAisSale | CheckedTdsLine)[];
   rows?: [number, number];
   opening?: string;
   closing?: string;
@@ -680,6 +698,13 @@ export type MapCheck = {
   securities?: number;
   fund_units?: number;
   consideration?: string;
+  deductors?: number; // a download of Form 26AS's, as are interest, dividends, others, not_final, amount_paid, tax_deducted
+  interest?: number;
+  dividends?: number;
+  others?: number;
+  not_final?: number;
+  amount_paid?: string;
+  tax_deducted?: string;
   payment?: StatusTotal;
   refund?: StatusTotal;
   chargeback?: StatusTotal;

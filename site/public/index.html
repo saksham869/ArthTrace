@@ -354,7 +354,7 @@ main{position:relative;z-index:2}
 <div class="chap" data-cam="modules" style="--h:160vh">
 <div class="pin high"><div class="copy">
 <h2>Six modules on one engine.</h2>
-<p>Capital markets is built, with five workflows. Banking and settlement and payment assurance each have a first workflow, tested on made-up files. Cross-border, portfolio and wealth, and institutional compliance are planned, each started only when customers ask for it.</p>
+<p>Capital markets is built, with six workflows. Banking and settlement and payment assurance each have a first workflow, tested on made-up files. Cross-border, portfolio and wealth, and institutional compliance are planned, each started only when customers ask for it.</p>
 </div></div>
 </div>
 
@@ -362,9 +362,9 @@ main{position:relative;z-index:2}
 <div class="pin high"><div class="copy">
 <h2>Built and tested. Ready for real records.</h2>
 <ul class="cards">
-<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><b>7</b><span>workflows built, from F&amp;O returns to payment checks</span></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><b>8</b><span>workflows built, from F&amp;O returns to payment checks</span></li>
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg><b>9</b><span>engine stages, from intake to a sealed run</span></li>
-<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 12.5l2.8 2.8L16.5 9"/></svg><b>1,146</b><span>automated tests on every change</span></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 12.5l2.8 2.8L16.5 9"/></svg><b>1,177</b><span>automated tests on every change</span></li>
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4M10 8.5l4 1.5-4 1.5z"/></svg><b>15</b><span>start checks for the Windows program</span></li>
 </ul>
 <p class="fine">The sample run, 31ab87fe0c45beaa, uses made-up files. Real, consented records come next.</p>
@@ -382,7 +382,7 @@ main{position:relative;z-index:2}
 <div class="pin high"><div class="copy">
 <h3>Phase 1, prove the engine</h3>
 <p class="when"><span class="tag live">We are here</span></p>
-<p>Seven workflows run on the engine today. Next come real, consented records, with every figure checked independently.</p>
+<p>Eight workflows run on the engine today. Next come real, consented records, with every figure checked independently.</p>
 </div></div>
 </div>
 <div class="chap" data-cam="phase2" style="--h:105vh">
@@ -454,7 +454,7 @@ main{position:relative;z-index:2}
 <li class="lay">
 <div><h3><small>Layer 3</small>Specialised modules</h3><p class="ldesc">Each owns its own rules and has its own buyer.</p></div>
 <ul class="parts">
-<li class="pt live"><span class="sr">Built: </span>Capital markets: five workflows</li>
+<li class="pt live"><span class="sr">Built: </span>Capital markets: six workflows</li>
 <li class="pt next"><span class="sr">In development: </span>Payment assurance: first workflow</li>
 <li class="pt next"><span class="sr">In development: </span>Banking and settlement: first workflow</li>
 <li class="pt plan"><span class="sr">Planned: </span>Cross-border</li>
@@ -484,8 +484,9 @@ main{position:relative;z-index:2}
 <li class="pt live"><span class="sr">Built: </span>Scans read by OCR</li>
 <li class="pt live"><span class="sr">Built: </span>Layout maps for new formats</li>
 <li class="pt live"><span class="sr">Built: </span>The AIS's sales of securities</li>
+<li class="pt live"><span class="sr">Built: </span>Form 26AS's tax deducted</li>
 <li class="pt next"><span class="sr">In development: </span>More real broker and bank formats</li>
-<li class="pt next"><span class="sr">In development: </span>Form 26AS, the rest of the AIS and contract notes</li>
+<li class="pt next"><span class="sr">In development: </span>The rest of the AIS, and contract notes</li>
 <li class="pt plan"><span class="sr">Planned: </span>Bank, broker and ERP connections</li>
 </ul>
 </li>
@@ -515,14 +516,15 @@ main{position:relative;z-index:2}
 <div class="flow">
 <ul class="col" id="ins" aria-label="Files that go in">
 <li><button class="slip in" type="button" data-id="tradebook" data-feeds="itr aischeck exceptions workpaper evidence" aria-pressed="false"><b>Broker tradebooks</b><span>Every equity and F&amp;O trade</span></button></li>
-<li><button class="slip in" type="button" data-id="bank" data-feeds="match settle exceptions workpaper evidence" aria-pressed="false"><b>Bank statements</b><span>PDF, Excel or the bank's download</span></button></li>
+<li><button class="slip in" type="button" data-id="bank" data-feeds="match settle tdscheck exceptions workpaper evidence" aria-pressed="false"><b>Bank statements</b><span>PDF, Excel or the bank's download</span></button></li>
 <li><button class="slip in" type="button" data-id="dividends" data-feeds="fsi exceptions workpaper evidence" aria-pressed="false"><b>Dividend statements</b><span>Dividends paid from abroad</span></button></li>
 <li><button class="slip in" type="button" data-id="ais" data-feeds="aischeck exceptions workpaper evidence" aria-pressed="false"><b>The AIS's sales</b><span>Shares and fund units sold</span></button></li>
+<li><button class="slip in" type="button" data-id="tds" data-feeds="tdscheck exceptions workpaper evidence" aria-pressed="false"><b>Form 26AS's tax deducted</b><span>Every deductor, line by line</span></button></li>
 <li><button class="slip in" type="button" data-id="ledger" data-feeds="match exceptions workpaper evidence" aria-pressed="false"><b>Broker funds ledgers</b><span>The broker's record of the money</span></button></li>
 <li><button class="slip in" type="button" data-id="settlements" data-feeds="settle exceptions workpaper evidence" aria-pressed="false"><b>Gateway settlement reports</b><span>Payments, fees, refunds and UTRs</span></button></li>
 <li><button class="slip in" type="button" data-id="approvals" data-feeds="paycheck exceptions workpaper evidence" aria-pressed="false"><b>Approved payments</b><span>With the bank's payment report</span></button></li>
 <li><button class="slip in" type="button" data-id="scans" data-feeds="match fsi exceptions evidence" aria-pressed="false"><b>Scanned statements</b><span>Read by OCR, checked by the CA</span></button></li>
-<li><button class="slip next" type="button" data-id="f26as" aria-pressed="false"><b>Form 26AS and the rest of the AIS</b><span>Next: income and tax deducted</span></button></li>
+<li><button class="slip next" type="button" data-id="aisrest" aria-pressed="false"><b>The rest of the AIS</b><span>Next: interest and dividends it lists</span></button></li>
 </ul>
 <div class="core" id="core">
 <h3><span class="mk"><img src="logo/mark-64.png" width="97" height="64" alt=""></span>ArthTrace</h3>
@@ -544,6 +546,7 @@ main{position:relative;z-index:2}
 <li><button class="slip out" type="button" data-id="itr" aria-pressed="false"><b>ITR-3 schedules</b><span>F&amp;O, intraday and capital gains</span></button></li>
 <li><button class="slip out" type="button" data-id="fsi" aria-pressed="false"><b>Schedule FSI</b><span>Foreign dividends and tax credit</span></button></li>
 <li><button class="slip out" type="button" data-id="aischeck" aria-pressed="false"><b>The AIS checked against the trades</b><span>Each sale by its ISIN and quantity</span></button></li>
+<li><button class="slip out" type="button" data-id="tdscheck" aria-pressed="false"><b>Tax deducted checked against the bank</b><span>Each line's status, each payment's net</span></button></li>
 <li><button class="slip out" type="button" data-id="match" aria-pressed="false"><b>Ledger matched to the bank</b><span>Every deposit and withdrawal</span></button></li>
 <li><button class="slip out" type="button" data-id="settle" aria-pressed="false"><b>Settlements matched to the bank</b><span>Each by its UTR or its amount</span></button></li>
 <li><button class="slip out" type="button" data-id="paycheck" aria-pressed="false"><b>Payments checked against approvals</b><span>Each by its payment id or account</span></button></li>
@@ -698,7 +701,7 @@ main{position:relative;z-index:2}
 <h2 id="services-h">What we offer.</h2>
 <p class="lead">Software first, run where the records already are. Each offer below says plainly whether it exists today.</p>
 <div class="svc">
-<article><span class="tag live">Ready for pilots</span><h3>ArthTrace for CA firms</h3><p>The engine, the screens and the seven workflows as one program for Windows. The firm unzips it, starts it with a double click, and its client files never leave its computer.</p></article>
+<article><span class="tag live">Ready for pilots</span><h3>ArthTrace for CA firms</h3><p>The engine, the screens and the eight workflows as one program for Windows. The firm unzips it, starts it with a double click, and its client files never leave its computer.</p></article>
 <article><span class="tag next">From February 2027</span><h3>Pilots</h3><p>We set ArthTrace up with each pilot on its own computer and run real, consented records with it. Two first workflows are tested: evidence for CA firms, and read-only payment checks for treasury teams.</p></article>
 <article><span class="tag next">In development</span><h3>Payment assurance, read-only</h3><p>Each payment compared with its approved intent and with what the bank actually executed. The first workflow is built and tested on made-up files, and reads an ERP's export and a bank's report in their own layouts once each layout is mapped. It reads records and never moves money.</p></article>
 <article><span class="tag plan">Planned</span><h3>Evidence API and private deployment</h3><p>Other systems send files and get figures back with their evidence, and institutions with strict data rules run ArthTrace in their own environment.</p></article>
@@ -718,7 +721,7 @@ main{position:relative;z-index:2}
 <div><h3>Backups that check themselves</h3><p>One zip of the data folder with each file's SHA-256. Restoring checks every file first and never changes one already there.</p></div>
 <div><h3>Erasure on request</h3><p>A case can be deleted with its files and runs, all or nothing, once its client reference is typed.</p></div>
 <div><h3>Decisions on the record</h3><p>Each exception decision and each rule sign-off is kept with the run, under a reference for the person who made it, never a name.</p></div>
-<div><h3>Tested on every change</h3><p>1,146 automated tests run for every change, the engine's and the service's again on Windows, and the Windows program passes 15 start checks.</p></div>
+<div><h3>Tested on every change</h3><p>1,177 automated tests run for every change, the engine's and the service's again on Windows, and the Windows program passes 15 start checks.</p></div>
 <div><h3>No client data in the code</h3><p>The data folder can never sit inside the code repository, and test files are made up.</p></div>
 </div>
 </div>
@@ -1360,7 +1363,7 @@ motionButtons.forEach(btn => btn.addEventListener('click', () => {
 
 /* ---------- the map of the engine ---------- */
 const F = {
-  cm: ['Module', 'Capital markets and financial evidence', 'live', 'Five workflows built', 'Broker tradebooks, dividend statements, funds ledgers, bank statements and the AIS turned into figures a CA can sign: ITR-3 F&O and capital gains, Schedule FSI, ledger checks, bank matching and the AIS checked against the trades.', 'Built and tested on made-up files. Next: real, consented client records.', '#run', 'See it in the real run'],
+  cm: ['Module', 'Capital markets and financial evidence', 'live', 'Six workflows built', 'Broker tradebooks, dividend statements, funds ledgers, bank statements, the AIS and Form 26AS turned into figures a CA can sign: ITR-3 F&O and capital gains, Schedule FSI, ledger checks, bank matching, the AIS checked against the trades and tax deducted checked against the bank.', 'Built and tested on made-up files. Next: real, consented client records.', '#run', 'See it in the real run'],
   pay: ['Module', 'Payment assurance', 'next', 'In development', 'Read-only checks for treasury teams: each payment compared with its approved intent and with what the bank actually executed. It reads records and never moves money.', 'Its first workflow is built and tested on made-up files: approved payments checked against the bank\'s payment report, by payment id first, and anything ambiguous left to a person.', '#for-whom', 'Who it is for'],
   xb: ['Module', 'Cross-border', 'plan', 'Planned', 'International records in many currencies, converted at the right rate on the right date, with each country\'s rules kept in its own module.', 'Seeded today by foreign dividends, converted at the SBI TT buying rate.', '#for-whom', 'Who it is for'],
   wealth: ['Module', 'Portfolio and wealth', 'plan', 'Planned', 'Holdings, transactions and income from many custodians and platforms, turned into one view backed by evidence.', '', '#for-whom', 'Who it is for'],
@@ -1374,18 +1377,20 @@ const F = {
   settlements: ['File in', 'Gateway settlement reports', 'live', 'Built', 'A payment gateway\'s settlement report, in ArthTrace\'s template or in the gateway\'s own layout through a map confirmed once: each payment, refund, chargeback and adjustment with its fee and the tax on that fee, and the settlement and UTR it was paid in.', 'Each line\'s credit or debit must follow from its amount, fee and tax, or it becomes an exception.', '#engine', 'Back to the engine'],
   scans: ['File in', 'Scanned statements', 'live', 'Built', 'A scanned PDF has no text of its own, so it is read once by OCR on the firm\'s computer, and the CA checks and corrects the reading before it counts.', 'The reading is kept with the case, with every correction on the record.', '#security', 'How files are kept'],
   ais: ['File in', 'The AIS\'s sales of securities', 'live', 'Built', 'The sales of shares and fund units the tax department\'s AIS records for a client, in ArthTrace\'s template or in the AIS download\'s own layout through a map confirmed once, each with its ISIN checked by its check digit.', 'The department publishes no layout for the download, so the map is made once on a real file.', '#engine', 'Back to the engine'],
-  f26as: ['File in', 'Form 26AS and the rest of the AIS', 'next', 'Next', 'The tax department\'s statements of a client\'s income and tax deducted, to be matched against what the broker and bank files show.', 'Built next, from real statements.', '#vision', 'See the roadmap'],
+  tds: ['File in', 'Form 26AS\'s tax deducted', 'live', 'Built', 'Each line of tax deducted from a payment to the client: the deductor and its TAN, the section, the date, the amount paid, the tax deducted and deposited, and the status of booking, in ArthTrace\'s template or through a map confirmed once.', 'Sections are read under both Acts: 194A and 194 under the old, and the new section codes such as 1029.', '#engine', 'Back to the engine'],
+  aisrest: ['File in', 'The rest of the AIS', 'next', 'Next', 'The interest and dividends the AIS lists from banks and companies, to be matched against what the bank and broker files show.', 'Built next, from real statements.', '#vision', 'See the roadmap'],
   intake: ['Engine stage', 'Intake', 'live', 'Stage 1 of 9', 'Each file is checked and hashed on arrival, and the client\'s consent is recorded before anything runs.', 'Every file gets its SHA-256 fingerprint here.', '#run', 'See it in the real run'],
   parse: ['Engine stage', 'Parse', 'live', 'Stage 2 of 9', 'CSV, Excel and PDF are read line by line, and a scan through the reading the CA has checked.', 'Five file types: CSV, XLSX, XLS, PDF and scans.', '#run', 'See it in the real run'],
   standardise: ['Engine stage', 'Standardise', 'live', 'Stage 3 of 9', 'Every row becomes a typed record, a trade, a dividend or a ledger line, that remembers its file, page and row.', 'Money is kept exact, with no floating-point rounding.', '#run', 'See it in the real run'],
   validate: ['Engine stage', 'Validate', 'live', 'Stage 4 of 9', 'Duplicate rows, gaps and impossible values are caught before any figure is made.', 'In the sample run, rows 11 and 12 are caught as one trade twice.', '#run', 'See it in the real run'],
-  'match-stage': ['Engine stage', 'Match', 'live', 'Stage 5 of 9', 'Trades are paired first in, first out, a funds ledger is matched to the bank line by line, each gateway settlement to its bank line by its UTR, each payment the bank made to its approval by its payment id, and each sale in the AIS to the client\'s trades by its ISIN.', 'In the sample run, 45 F&O positions are matched.', '#run', 'See it in the real run'],
+  'match-stage': ['Engine stage', 'Match', 'live', 'Stage 5 of 9', 'Trades are paired first in, first out, a funds ledger is matched to the bank line by line, each gateway settlement to its bank line by its UTR, each payment the bank made to its approval by its payment id, each sale in the AIS to the client\'s trades by its ISIN, and each payment of interest or a dividend in Form 26AS to its bank credit by its net.', 'In the sample run, 45 F&O positions are matched.', '#run', 'See it in the real run'],
   compute: ['Engine stage', 'Compute', 'live', 'Stage 6 of 9', 'Exact money, exchange rates and versioned rules give every figure.', 'The F&O gross profit in the sample run is ₹4,77,541.75.', '#run', 'See it in the real run'],
   classify: ['Engine stage', 'Classify', 'live', 'Stage 7 of 9', 'Each finding becomes an exception with its code, its severity and the records behind it.', 'The duplicate row becomes exception E4, medium.', '#run', 'See it in the real run'],
   review: ['Engine stage', 'Review', 'live', 'Stage 8 of 9', 'The CA\'s decisions and rule sign-offs are applied, and each one is kept with the run under a reference, never a name.', 'Nothing is final until the CA decides.', '#security', 'Decisions on the record'],
   export: ['Engine stage', 'Export', 'live', 'Stage 9 of 9', 'The working paper, its evidence and the run\'s identity, the SHA-256 of its manifest, are written.', 'The sample run is 31ab87fe0c45beaa.', '#run', 'See it in the real run'],
   itr: ['Result out', 'ITR-3 schedules', 'live', 'Built', 'F&O gross profit and turnover, same-day equity profit and capital gains, worked out first in, first out, for the CA\'s schedules.', 'Sample run: F&O gross profit ₹4,77,541.75 and turnover ₹11,33,592.75.', '#run', 'See it in the real run'],
   aischeck: ['Result out', 'The AIS checked against the trades', 'live', 'Built', 'Each sale the AIS records found among the delivery sales in the client\'s tradebooks, by its ISIN and quantity within 5 days, since a depository records a sale when the shares leave the account.', 'A sale no tradebook shows and a delivery sale the AIS does not list each become an exception; the AIS\'s value, often a day\'s price, is shown beside the trades\', never raised.', '#engine', 'Back to the engine'],
+  tdscheck: ['Result out', 'Tax deducted checked against the bank', 'live', 'Built', 'Each line Form 26AS does not mark final is raised, since the return\'s credit is restricted to what Form 26AS reflects, and each payment of interest or a dividend is found in the bank by its net, the amount paid less the tax, within 3 days.', 'The tax is added up by status, by kind of income and by deductor, as the return\'s schedules list it.', '#engine', 'Back to the engine'],
   fsi: ['Result out', 'Schedule FSI and tax credit', 'live', 'Built', 'Foreign dividends and the tax withheld abroad, converted to rupees, with the foreign tax credit worked out from the CA\'s inputs.', 'The treaty rate is the CA\'s input, and foreign tax above it is left out of the credit.', '#engine', 'Back to the engine'],
   match: ['Result out', 'Ledger matched to the bank', 'live', 'Built', 'Every deposit and withdrawal in the broker\'s funds ledger matched to the bank statement, and whatever does not match becomes an exception.', 'Exact amounts within 3 days, a split transfer matched to up to three lines, and anything that fits two ways left for the CA.', '#engine', 'Back to the engine'],
   paycheck: ['Result out', 'Payments checked against approvals', 'live', 'Built', 'Each payment the bank made paired with its approval by its payment id, or by account and amount on a day the approval covers, then checked: the account paid, the amount, the account paid from and the day.', 'A payment with no approval, one paid twice, one sent to a changed account and an approval never paid each become an exception for the CA.', '#engine', 'Back to the engine'],

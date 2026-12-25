@@ -4,7 +4,8 @@ The one program starts on a new, empty data folder with the screens built in web
 pack's made-up tradebooks (testpack/out/seeded). Each screen is taken at 1280 by 800 with twice the pixels, a ring is
 drawn around what the step presses, and the screen is kept in site/public/how-it-works at 1600 pixels wide, as WebP.
 A screen is cut short above any words the public site does not show: the data folder's path on the first screen, and
-the names in check.py's NAMES_KEPT_OFF, such as the brokers whose files the workflows read.
+the names in check.py's NAMES_KEPT_OFF, such as the brokers whose files the workflows read. The page's width and height
+for each screen are written as the screen comes out, since a screen cut short changes height.
 
 The words on the page are written by hand, so each step also names words its screen must show. When a screen no
 longer shows them, nothing is written and the script says which: change the page's words, then these.
@@ -147,6 +148,7 @@ class Walk:
             raise SystemExit("walkthrough: nothing written, as these screens no longer show what the page says:\n  "
                              + "\n  ".join(self.missing))
         OUT.mkdir(parents=True, exist_ok=True)
+        sizes = {}
         for name, png, bottom, box in self.screens:
             image = Image.open(io.BytesIO(png)).convert("RGB").crop((0, 0, WIDTH * DENSITY, bottom * DENSITY))
             left, top = box["x"] - 6, box["y"] - 6  # a ring that runs past the cut runs off the picture, as the screen does
@@ -159,6 +161,21 @@ class Walk:
             size = (KEPT, round(image.height * KEPT / image.width))
             image.resize(size, Image.LANCZOS).save(OUT / f"{name}.webp", "WEBP", quality=82, method=6)
             print(f"{name}.webp  {size[0]} by {size[1]}")
+            sizes[name] = size
+        declare(sizes)
+
+
+def declare(sizes):
+    """The page's width and height for each screen, as the screen now is, so the browser keeps its room before it
+    loads and draws it undistorted: a screen cut short above words the site does not use changes height."""
+    page = OUT / "index.html"
+    text = page.read_text(encoding="utf-8")
+    for name, (width, height) in sizes.items():
+        tag = re.compile(rf'(src="/how-it-works/{re.escape(name)}\.webp" width=")\d+(" height=")\d+(")')
+        text, found = tag.subn(rf"\g<1>{width}\g<2>{height}\g<3>", text)
+        if found != 1:
+            raise SystemExit(f"walkthrough: how-it-works/index.html shows {name}.webp {found} times, not once")
+    page.write_text(text, encoding="utf-8")
 
 
 def walk(base, hidden):

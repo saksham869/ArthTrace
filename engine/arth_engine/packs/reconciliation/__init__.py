@@ -16,10 +16,15 @@
                            by ISIN and quantity within five days
     ais_totals.py          AIS-TRADES-TOTALS: both sides by status, and the values of the sales found on both
     ais_workbook.py        the working paper: every AIS sale and every delivery sale, with formulas
+    tds_bank.py            MATCH-TDS-BANK: Form 26AS's interest and dividends against the bank's credits, by their net
+                           within three days
+    tds_totals.py          TDS-BANK-TOTALS: the tax by status of booking, kind and deductor, and what the bank showed
+    tds_workbook.py        the working paper: every line, every deductor and every bank line, with formulas
 
 The first module to use the matcher on real kinds of record. Its exceptions are E15, a record one
 source shows and the other does not, and E16, a record that could pair more than one way; settlements add
 E22, a settlement the bank credited short or over, payments E25 to E32, what a payment the bank made
-does not share with its approval, and the AIS E33, a sale the AIS records that no tradebook shows, and E34, a
-delivery sale the AIS does not list.
+does not share with its approval, the AIS E33, a sale the AIS records that no tradebook shows, and E34, a
+delivery sale the AIS does not list, and tax deducted E36, interest or a dividend in Form 26AS with no bank credit of
+its net.
 """

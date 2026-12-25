@@ -223,3 +223,23 @@ describe("the AIS against the tradebooks", () => {
     expect([CODES.E33, CODES.E34]).toEqual(["The AIS records a sale that no file in the case shows", "A delivery sale in the tradebooks that the AIS does not list"]);
   });
 });
+
+describe("tax deducted against the bank", () => {
+  it("asks for consent to the client's Form 26AS and bank statement, for a tax working paper", () => {
+    expect(purposeOf("tds_bank")).toEqual({ purpose: "tax_working_paper", words: "a tax working paper" });
+    const at = new Date("2026-12-26T00:00:00Z");
+    expect(syntheticConsent("tds_bank", at)).toMatchObject({
+      purposes: ["tax_working_paper"],
+      data_categories: ["tax_statements", "bank_statements"],
+    });
+  });
+
+  it("groups its figures, names its files and words its exceptions", () => {
+    const figure = (field: string) => ({ id: `r~${field}`, field, label: field, amount: "1.00", entries: 1 }) as Figure;
+    const groups = groupFigures("tds_bank", [figure("tds.tax.deducted"), figure("tds.income.interest"), figure("tds.bank.no_credit")]);
+    expect(groups.map((group) => group.title)).toEqual(["Tax deducted, as Form 26AS gives it", "Income with tax deducted", "Interest and dividends in the bank"]);
+    expect(packFiles("tds_bank")).toContain("tds.json");
+    expect(workflowShort("tds_bank")).toBe("Tax deducted against the bank");
+    expect([CODES.E35, CODES.E36]).toEqual(["Tax deducted that Form 26AS does not mark final", "Interest or a dividend with no bank credit of its net"]);
+  });
+});

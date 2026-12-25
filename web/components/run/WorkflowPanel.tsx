@@ -1,6 +1,6 @@
 "use client";
 
-import { AIS, DIVIDENDS, FNO, LEDGER, PAYMENTS, RECON, SETTLEMENTS, type Run } from "@/lib/api";
+import { AIS, DIVIDENDS, FNO, LEDGER, PAYMENTS, RECON, SETTLEMENTS, TDS, type Run } from "@/lib/api";
 import { formatDate, plural } from "@/lib/format";
 
 type Stat = { label: string; value: number | string | undefined; tone?: "bad" | "warn" };
@@ -138,6 +138,21 @@ export default function WorkflowPanel({ run }: { run: Run }) {
             { label: "Delivery sales not in the AIS (E34)", value: counts.not_in_ais, tone: "warn" },
             { label: "Could pair more than one way (E16)", value: counts.ambiguous, tone: "warn" },
             { label: "Sales of a fund's units", value: counts.fund_units },
+          ]}
+        />
+      );
+    case TDS:
+      return (
+        <Stats
+          items={[
+            { label: "Source documents", value: counts.documents },
+            { label: "Lines of tax deducted", value: counts.tds_lines },
+            { label: "Deductors", value: counts.deductors },
+            { label: "Interest and dividends compared", value: counts.compared },
+            { label: "Found in the bank", value: counts.pairings },
+            { label: "Not marked final (E35)", value: counts.not_final, tone: "bad" },
+            { label: "No bank credit (E36)", value: counts.no_bank_credit, tone: "warn" },
+            { label: "Could pair more than one way (E16)", value: counts.ambiguous, tone: "warn" },
           ]}
         />
       );

@@ -64,7 +64,7 @@ jobs:
         working-directory: engine
         env:
           ARTH_REQUIRE_LIBREOFFICE: "1"
-        run: uv run --locked pytest -q -rs tests/test_workbook.py tests/test_fsi_dividends.py tests/test_funds_ledger.py tests/test_ledger_bank.py tests/test_settlement_bank.py tests/test_payment_execution.py tests/test_ais_trades.py tests/test_ftc.py tests/test_xls.py
+        run: uv run --locked pytest -q -rs tests/test_workbook.py tests/test_fsi_dividends.py tests/test_funds_ledger.py tests/test_ledger_bank.py tests/test_settlement_bank.py tests/test_payment_execution.py tests/test_ais_trades.py tests/test_tds_bank.py tests/test_ftc.py tests/test_xls.py
 
   ocr:
     # Tesseract reading the test pack's scan as the kept reading says (kernel/scans.py), with arth ocr and when the

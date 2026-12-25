@@ -66,11 +66,13 @@ come from ArthTrace's own address or from no page at all, and no other website m
     POST /firms/{firm}/maps/check    try a map on a file before anyone confirms it: the lines it reads and
                                      whether their balances follow, or why it does not fit; nothing is kept
 
-Seven workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
+Eight workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
 statement, and SBI's rates), the funds ledger (a broker's record of a client's money), the funds
 ledger against the bank (each deposit and withdrawal matched to the bank statement), the AIS against
 the tradebooks (each sale of securities the AIS records found among the client's delivery sales, by its
-ISIN and quantity), a payment gateway's settlements against the bank (each settlement matched to the
+ISIN and quantity), tax deducted at source against the bank (each line of Form 26AS checked for its
+status of booking, and each payment of interest or a dividend found in the bank by its net), a payment
+gateway's settlements against the bank (each settlement matched to the
 bank line it was paid in, by its UTR or its amount), the first workflow of Banking and Settlement, and a
 company's approved payments against its bank's payment report (each payment the bank made checked
 against its approval, paired by its payment id or by account and amount), the first workflow of Payment
@@ -127,7 +129,7 @@ from arth_engine.local import (
 from arth_engine.model import CaseInput, StatementMap
 from arth_engine.outputs import write_all
 from arth_engine.packs import (
-    AIS_TRADES, FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS, PAYMENT_EXECUTION, SETTLEMENT_BANK,
+    AIS_TRADES, FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS, PAYMENT_EXECUTION, SETTLEMENT_BANK, TDS_BANK,
 )  # fmt: skip
 from arth_engine.ports import Ports
 from arth_engine.runner import mapped_adapters, run
@@ -162,6 +164,7 @@ PACK_FILES = {
     SETTLEMENT_BANK.id: ("settlements.json",),
     PAYMENT_EXECUTION.id: ("payments.json",),
     AIS_TRADES.id: ("ais.json",),
+    TDS_BANK.id: ("tds.json",),
 }
 
 # The funds ledger's figures, in the order a CA reads a statement: what each is, and how it is shown.
@@ -241,6 +244,21 @@ AIS_FIGURES = (
     ("trades", "found", "Delivery sales found in the AIS", "trades", "found"),
     ("trades", "not_in_ais", "Delivery sales the AIS does not list (E34)", "trades", "not in the AIS"),
     ("found", "difference", "Sales found on both sides: the AIS's values less the trades'", "ais", "found"),
+)
+# Tax deducted at source against the bank: each figure's group and key in its field, its words, and the lines it is
+# made of, by the field of a line in tds.json and its value (None: every line; "short": a line shown deposited short).
+TDS_FIGURES = (
+    ("tax", "deducted", "Tax deducted, as Form 26AS gives it", None, None),
+    ("tax", "deposited", "TDS deposited, as Form 26AS gives it", None, None),
+    ("tax", "final", "TDS deposited on lines marked final (F)", "credit", "final"),
+    ("tax", "not_final", "Tax deducted on lines not marked final (E35)", "credit", "not final"),
+    ("tax", "not_deposited", "Tax deducted that Form 26AS does not show as deposited", "short", None),
+    ("income", "interest", "Interest paid or credited, before the tax", "kind", "interest"),
+    ("income", "dividend", "Dividends paid, before the tax", "kind", "dividend"),
+    ("income", "other", "Other payments with tax deducted, not compared with the bank", "kind", ""),
+    ("bank", "found", "Interest and dividends found in the bank, at their net", "bank", "found"),
+    ("bank", "no_credit", "Interest and dividends with no bank credit (E36)", "bank", "no bank credit"),
+    ("bank", "ambiguous", "Interest and dividends that could pair more than one way (E16)", "bank", "ambiguous"),
 )
 
 # What a paid line can differ in from its approval, in words, by its exception's code.
@@ -576,6 +594,8 @@ def create_app(root: Path | None = None) -> FastAPI:
             counts, figures = payment_figures(run_id, manifest, findings)
         elif manifest["pack"]["id"] == AIS_TRADES.id:
             counts, figures = ais_figures(run_id, manifest, findings)
+        elif manifest["pack"]["id"] == TDS_BANK.id:
+            counts, figures = tds_figures(run_id, manifest, findings)
         else:
             counts, figures = trade_figures(run_id, manifest, findings, excluded)
         body = {
@@ -1475,6 +1495,149 @@ def create_app(root: Path | None = None) -> FastAPI:
             "bank": trade_side,
         }
 
+    def tds_chosen(stored: dict, field: str | None, value: str | None) -> list[dict]:
+        """The lines of tax deducted a figure is made of, in the order tds.json gives them."""
+        if field is None:
+            return list(stored["lines"])
+        if field == "short":
+            return [line for line in stored["lines"] if line["tds_deposited"] is not None
+                    and Decimal(line["tds_deposited"]) < Decimal(line["tax_deducted"])]  # fmt: skip
+        return [line for line in stored["lines"] if line[field] == value]
+
+    def tds_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict]]:
+        stored = store.read_output(run_id, "tds.json")
+        totals = stored["totals"]["tds"]
+        awaiting = any(not rule.get("ca_confirmed") for rule in stored["rules"])
+        amounts = {
+            ("tax", "deducted"): totals["lines"]["tax_deducted"],
+            ("tax", "deposited"): totals["lines"]["tds_deposited"],
+            ("tax", "final"): totals["status"]["final"]["tds_deposited"],
+            ("tax", "not_final"): totals["status"]["not final"]["tax_deducted"],
+            ("tax", "not_deposited"): totals["short"]["difference"],
+            ("income", "interest"): totals["kinds"]["interest"]["amount_paid"],
+            ("income", "dividend"): totals["kinds"]["dividend"]["amount_paid"],
+            ("income", "other"): totals["kinds"]["other"]["amount_paid"],
+            ("bank", "found"): totals["bank"]["found"]["net"],
+            ("bank", "no_credit"): totals["bank"]["no bank credit"]["net"],
+            ("bank", "ambiguous"): totals["bank"]["ambiguous"]["net"],
+        }
+        figures = [
+            {"id": f"{run_id}~tds.{group}.{key}", "field": f"tds.{group}.{key}", "label": label,
+             "amount": amounts[(group, key)], "entries": len(tds_chosen(stored, field, value)), "rule": "TDS-BANK-TOTALS",
+             "awaiting_ca_confirmation": awaiting}
+            for group, key, label, field, value in TDS_FIGURES
+        ]  # fmt: skip
+        codes = [finding["code"] for finding in findings]
+        compared = sum(totals["bank"][state]["count"] for state in ("found", "no bank credit", "ambiguous"))
+        counts = {
+            "documents": len(manifest["inputs"]),
+            "tds_lines": totals["lines"]["count"],
+            "deductors": len(totals["deductors"]),
+            "compared": compared,
+            "pairings": totals["bank"]["found"]["count"],
+            "findings": len(findings),
+            "not_final": codes.count("E35"),
+            "no_bank_credit": codes.count("E36"),
+            "ambiguous": codes.count("E16"),
+        }
+        return counts, figures
+
+    def tds_evidence(run_id: str, value_id: str, what: str) -> dict:
+        stored = store.read_output(run_id, "tds.json")
+        rule = next(item for item in stored["rules"] if item["id"] == "MATCH-TDS-BANK")
+        awaiting = any(not item.get("ca_confirmed") for item in stored["rules"])
+        days = stored["totals"]["tds"]["days"]
+        records = {item["id"]: item for item in store.read_output(run_id, "statement_lines.jsonl")}
+        listed = {item["line"]: item for item in stored["lines"]}
+        bank_lines = {item["line"]: item for item in stored["bank"]}
+        link_of = {record_id: link for link in stored["links"] for record_id in link["left"] + link["right"]}
+        sides = {"left": "Form 26AS", "right": "Bank"}
+        statuses = {"U": "unmatched", "P": "provisional", "O": "overbooked"}
+
+        def paid_words(item: dict) -> str:
+            what = {"interest": "interest from", "dividend": "dividend from"}.get(item["kind"], "paid by")
+            return (f"{item['amount_paid']} {what} {item['deductor']}, less {item['tax_deducted']} tax "
+                    f"(section {item['section']})")  # fmt: skip
+
+        def line_item(item: dict) -> dict:
+            return {"id": item["line"], "sequence": item["sequence"], "status": item["bank"],
+                    "link": link_of.get(item["line"], {}).get("id"), "place": source_of(run_id, records[item["line"]]["raw_row_id"]),
+                    "kind": paid_words(item), "traded": item["paid_on"], "amount": item["net"]}  # fmt: skip
+
+        def bank_item(line: dict) -> dict:
+            return dict(line, id=line["line"], link=link_of.get(line["line"], {}).get("id"),
+                        place=source_of(run_id, records[line["line"]]["raw_row_id"]))  # fmt: skip
+
+        if what.startswith("tds."):
+            figure = next((item for item in tds_figures(run_id, store.read_output(run_id, "manifest.json")["manifest"], [])[1]
+                           if item["field"] == what), None)  # fmt: skip
+            if figure is None:
+                raise HTTPException(404, f"no figure {value_id}")
+            group, _, key = what.removeprefix("tds.").partition(".")
+            _, _, _, field, value = next(spec for spec in TDS_FIGURES if spec[0] == group and spec[1] == key)
+            chosen = [line_item(item) for item in tds_chosen(stored, field, value)]
+            return {
+                "value": {"id": value_id, "field": what, "label": figure["label"], "amount": figure["amount"]},
+                "rule": rule,
+                "awaiting_ca_confirmation": awaiting,
+                "lines": chosen,
+                "next": [f"{run_id}~{item['id']}" for item in chosen],
+            }
+        found = [record_id for record_id in [*listed, *bank_lines] if record_id.startswith(what)] if len(what) >= 12 else []
+        if len(found) != 1:
+            raise HTTPException(404, f"no figure, line of tax deducted or bank line {value_id}")
+        record_id = found[0]
+        link = link_of.get(record_id)
+        ambiguity = next((group for group in stored["ambiguities"] if record_id in group["left"] + group["right"]), None)
+        if record_id in bank_lines and (link or ambiguity):  # a paired bank credit: the line it paired with
+            record_id = (link or ambiguity)["left"][0]
+        if record_id in bank_lines:
+            line = bank_lines[record_id]
+            return {
+                "value": {"id": value_id, "field": "line", "label": f"{line['narration']}, {line['posted']}",
+                          "amount": line["credit"] if Decimal(line["credit"]) else line["debit"]},
+                "rule": rule,
+                "awaiting_ca_confirmation": awaiting,
+                "status": line["status"],
+                "said": "no line of Form 26AS pairs with this bank line",
+                "link": None,
+                "paired_by": "",
+                "sides": sides,
+                "report": [],
+                "bank": [bank_item(line)],
+            }  # fmt: skip
+        item = listed[record_id]
+        group = link or ambiguity or {"left": [record_id], "right": []}
+        report = sorted((line_item(listed[key]) for key in group["left"] if key in listed),
+                        key=lambda line: (line["traded"], line["place"]["file"], line["sequence"]))  # fmt: skip
+        bank = sorted((bank_item(bank_lines[key]) for key in group["right"] if key in bank_lines),
+                      key=lambda line: (line["posted"], line["place"]["file"], line["sequence"]))  # fmt: skip
+        partner = bank_lines.get(item["found_as"] or "")
+        said = {
+            "found": (f"paired by {rule['id']}: the bank credited its net, {item['net']}, on "
+                      f"{partner['posted'] if partner else ''}, within {days} days of its date of payment or credit"),
+            "no bank credit": f"the bank statement has no credit of its net, {item['net']}, within {days} days (exception E36)",
+            "ambiguous": "these could pair more than one way by net and date, so the engine paired none (exception E16)",
+            "not compared": (f"section {item['section']} is not interest or a dividend, so its payment reaches the bank net "
+                             "of other deductions too: it is listed, not compared"),
+        }[item["bank"]]  # fmt: skip
+        if item["status"] in statuses:
+            said += f"; Form 26AS marks its tax {statuses[item['status']]} ({item['status']}), exception E35"
+        what_was = {"interest": "Interest from", "dividend": "Dividend from"}.get(item["kind"], "Paid by")
+        return {
+            "value": {"id": value_id, "field": "line", "label": f"{what_was} {item['deductor']} on {item['paid_on']}",
+                      "amount": item["amount_paid"]},
+            "rule": rule,
+            "awaiting_ca_confirmation": awaiting,
+            "status": item["bank"],
+            "said": said,
+            "link": link,
+            "paired_by": "net amount and date" if link else "",
+            "sides": sides,
+            "report": report,
+            "bank": bank,
+        }
+
     @app.get("/")
     def index() -> dict:
         return {"service": "ArthTrace", "engine": ENGINE_VERSION, "see": "/docs"}
@@ -1877,6 +2040,8 @@ def create_app(root: Path | None = None) -> FastAPI:
                 return payment_evidence(run_id, value_id, what)
             if workflow == AIS_TRADES.id:
                 return ais_evidence(run_id, value_id, what)
+            if workflow == TDS_BANK.id:
+                return tds_evidence(run_id, value_id, what)
             pnl = store.read_output(run_id, "pnl.json")
         except NotFound as exc:
             raise fail(exc) from exc

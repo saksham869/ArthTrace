@@ -12,12 +12,14 @@ export const APPROVED_KIND = "company.approved_payments";
 export const REPORT_KIND = "bank.payment_report";
 export const SETTLEMENT_KIND = "gateway.settlement_report";
 export const AIS_KIND = "ais.sale_of_securities";
+export const TDS_KIND = "tax.tds_lines";
 
 export type FieldSpec = { field: string; label: string; help: string };
 
 // What a map of one kind of document names, and which of a map's parts it gives, as the engine's adapter
 // for that kind reads it: packs/banking/adapters/bank_map.py, packs/foreign_income/adapters/dividend_map.py,
-// packs/assurance/adapters/approved_map.py and report_map.py, and packs/payments/adapters/settlement_map.py.
+// packs/assurance/adapters/approved_map.py and report_map.py, packs/payments/adapters/settlement_map.py,
+// packs/ais/adapters/sales_map.py and packs/tds/adapters/lines_map.py.
 export type KindSpec = {
   kind: string;
   document: string; // what the file is, for people
@@ -42,6 +44,7 @@ export type KindSpec = {
   currencyNeed?: string; // what the form needs when the file prints no currency column
   foreignOnly?: boolean; // the records are never in rupees, as foreign dividends are not
   rupeesOnly?: boolean; // the records are always in rupees, as the AIS's are: the map gives INR and asks nothing
+  rupeesSource?: string; // who gives them in rupees, for people: "the AIS", "Form 26AS"
   order: boolean; // the map says which line comes first
   marks: boolean; // balances may carry Cr or Dr
   currencyColumn: boolean; // the file may print each record's currency; else the map gives one for them all
@@ -296,6 +299,7 @@ export const KINDS: Record<string, KindSpec> = {
       { field: "reported_by", label: "Reported by", help: "Who reported the sale, such as a depository." },
     ],
     rupeesOnly: true,
+    rupeesSource: "the AIS",
     order: false,
     marks: false,
     currencyColumn: false,
@@ -308,6 +312,39 @@ export const KINDS: Record<string, KindSpec> = {
     skipPlaceholder: "Total",
     compared: "with the AIS as the portal shows it: the dates, ISINs, quantities and values of the sales",
     wrapping: ["security", "reported_by"],
+  },
+  [TDS_KIND]: {
+    kind: TDS_KIND,
+    document: "Form 26AS download of tax deducted",
+    noun: ["line", "lines"],
+    required: [
+      { field: "deductor", label: "Deductor", help: "The deductor's name, printed on every line." },
+      { field: "tan", label: "TAN", help: "The deductor's TAN: four letters, five digits and a letter." },
+      { field: "section", label: "Section", help: "The section or section code the tax was deducted under, such as 194A or 1029." },
+      { field: "transaction_date", label: "Date of payment or credit", help: "The transaction date Form 26AS gives." },
+      { field: "amount_paid", label: "Amount paid or credited", help: "In rupees, before the tax." },
+      { field: "tax_deducted", label: "Tax deducted", help: "In rupees." },
+    ],
+    optional: [
+      { field: "booking_status", label: "Status of booking", help: "F, U, P or O, as Form 26AS prints it." },
+      { field: "booking_date", label: "Date of booking", help: "The date Form 26AS booked the line." },
+      { field: "tds_deposited", label: "TDS deposited", help: "In rupees." },
+      { field: "remarks", label: "Remarks", help: "As printed." },
+    ],
+    rupeesOnly: true,
+    rupeesSource: "Form 26AS",
+    order: false,
+    marks: false,
+    currencyColumn: false,
+    dateField: "transaction_date",
+    numberField: "amount_paid",
+    numberLabel: "amount paid",
+    rowNoun: "line",
+    endExample: "Total",
+    skipExample: "a deductor's total",
+    skipPlaceholder: "Total",
+    compared: "with Form 26AS as TRACES shows it: the deductors, sections, dates and amounts of the lines",
+    wrapping: ["deductor", "remarks"],
   },
 };
 const BANK = KINDS[BANK_KIND];

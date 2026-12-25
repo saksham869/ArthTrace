@@ -240,6 +240,31 @@ def _print_ais(result: RunResult) -> None:
           f"{_money(found['trades'], 'INR')}; difference {_money(found['difference'], 'INR')}, often the AIS's estimate")
 
 
+def _print_tds(result: RunResult) -> None:
+    totals = result.computed.totals["tds"]
+    awaiting = any(not rule.get("ca_confirmed") for rule in result.computed.rules)
+    awaiting_note = " (rules awaiting CA confirmation)" if awaiting else ""
+    lines, status, bank = totals["lines"], totals["status"], totals["bank"]
+    print(f"Tax deducted at source as Form 26AS gives it, and its interest and dividends against the bank, within "
+          f"{totals['days']} days{awaiting_note}")  # fmt: skip
+    print(f"  {'Lines':<15} {lines['count']:>3} by {len(totals['deductors'])} deductors: {_money(lines['amount_paid'], 'INR')} "
+          f"paid or credited, {_money(lines['tax_deducted'], 'INR')} deducted, {_money(lines['tds_deposited'], 'INR')} "
+          "deposited")  # fmt: skip
+    parts = [f"{status[group]['count']} {group} ({_money(status[group]['tax_deducted'], 'INR')})"
+             for group in ("final", "not final", "not given") if status[group]["count"]]  # fmt: skip
+    print(f"  {'Status':<15} {', '.join(parts)}")
+    kinds = totals["kinds"]
+    print(f"  {'By kind':<15} " + ", ".join(f"{kinds[kind]['count']} {kind} ({_money(kinds[kind]['amount_paid'], 'INR')})"
+                                         for kind in ("interest", "dividend", "other")))  # fmt: skip
+    found = [f"{bank[state]['count']} {state} ({_money(bank[state]['net'], 'INR')})"
+             for state in ("found", "no bank credit", "ambiguous") if bank[state]["count"]]  # fmt: skip
+    print(f"  {'In the bank':<15} {', '.join(found) or 'nothing to compare'}; {bank['not compared']['count']} "
+          "lines of other sections not compared")  # fmt: skip
+    if totals["short"]["count"]:
+        print(f"  {totals['short']['count']} line(s) show {_money(totals['short']['difference'], 'INR')} less deposited "
+              "than deducted")  # fmt: skip
+
+
 def _singular(group: str) -> str:
     """A record group's name for one record: ledger_entries gives "Ledger entry"."""
     words = group.replace("_", " ")
@@ -317,6 +342,8 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         _print_payments(result)
     elif result.pack.id == "ais_trades":
         _print_ais(result)
+    elif result.pack.id == "tds_bank":
+        _print_tds(result)
     print(f"Manifest hash: {result.manifest_sha256}")
     print(f"Outputs in {out}")
 

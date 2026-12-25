@@ -548,6 +548,11 @@ const STATUS_TONE: Record<string, "good" | "bad" | "warn" | "neutral"> = {
   "not approved": "bad",
   rejected: "warn",
   returned: "warn",
+  found: "good",
+  "not in the files": "bad",
+  "not in the AIS": "warn",
+  "no bank credit": "warn",
+  "not compared": "neutral",
 };
 
 // What each side of a pairing is, for the source panel's title and the line that compares their totals.
@@ -558,8 +563,18 @@ const SIDE_SOURCE: Record<string, string> = {
   "Bank report": "The line as the bank's payment report has it",
   AIS: "The sale as the AIS lists it",
   Tradebook: "The trade as the tradebook has it",
+  "Form 26AS": "The line as Form 26AS has it",
 };
-const SIDE_NOUN: Record<string, string> = { Ledger: "ledger", Report: "settlement", Approved: "approved", Bank: "bank", "Bank report": "bank", AIS: "AIS", Tradebook: "tradebook" };
+const SIDE_NOUN: Record<string, string> = {
+  Ledger: "ledger",
+  Report: "settlement",
+  Approved: "approved",
+  Bank: "bank",
+  "Bank report": "bank",
+  AIS: "AIS",
+  Tradebook: "tradebook",
+  "Form 26AS": "Form 26AS",
+};
 
 function reconAmount(item: ReconItem): string | null {
   if (item.amount !== undefined) return item.amount;

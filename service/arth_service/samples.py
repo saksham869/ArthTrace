@@ -8,7 +8,9 @@ with one problem of each kind planted. The payments sample is the test pack's pr
 (testpack/payment_samples.py): a made-up company's approved payments and its made-up bank's payment report, with
 one problem of each kind planted. The AIS sample is the ITR-3 sample's two tradebooks with the test pack's AIS
 sales (testpack/ais_samples.py): made-up sales of the seeded client, with a sale through another broker, a fund's
-units and a delivery sale left out planted. A test checks each sample is still the same bytes. A sample is filed under its own firm reference, SAMPLE, never the firm's own, so a sign-off or a map
+units and a delivery sale left out planted. The tax deducted sample is the test pack's Form 26AS lines and bank
+statement (testpack/tds_samples.py): a made-up client's year, with lines not marked final, interest with no bank
+credit and two dividends that could pair either way planted. A test checks each sample is still the same bytes. A sample is filed under its own firm reference, SAMPLE, never the firm's own, so a sign-off or a map
 tried on it never reaches the firm's cases; its files are synthetic, and every screen and export says so.
 """
 from __future__ import annotations
@@ -39,6 +41,7 @@ SAMPLES = {
     "settlement_bank": Sample("settlement_bank", "SAMPLE-SETTLE", "2025-26", ("gateway_settlements", "bank_statements")),
     "payment_execution": Sample("payment_execution", "SAMPLE-PAY", "2025-26", ("approved_payments", "bank_payment_reports")),
     "ais_trades": Sample("ais_trades", "SAMPLE-AIS", "2025-26", ("broker_statements", "tax_statements")),
+    "tds_bank": Sample("tds_bank", "SAMPLE-TDS", "2025-26", ("tax_statements", "bank_statements")),
 }
 
 

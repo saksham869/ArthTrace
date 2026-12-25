@@ -1,6 +1,6 @@
 // What the screens need to know about workflows beyond what GET /workflows says. Nothing here computes a
 // figure: it words things for people, decides what a case still lacks, and groups the service's figures.
-import { AIS, DIVIDENDS, FNO, LEDGER, PAYMENTS, RECON, SETTLEMENTS, type CaInputSpec, type CaseRecord, type Figure, type Workflow } from "./api";
+import { AIS, DIVIDENDS, FNO, LEDGER, PAYMENTS, RECON, SETTLEMENTS, TDS, type CaInputSpec, type CaseRecord, type Figure, type Workflow } from "./api";
 
 // What a workflow's consent covers, in the client's words, and the data category the service records.
 export const CONSENT: Record<string, { words: string; categories: string[] }> = {
@@ -9,6 +9,7 @@ export const CONSENT: Record<string, { words: string; categories: string[] }> = 
   [LEDGER]: { words: "funds ledger, their broker's record of their money", categories: ["broker_statements"] },
   [RECON]: { words: "funds ledger and bank statement", categories: ["broker_statements", "bank_statements"] },
   [AIS]: { words: "broker statements (tradebooks) and Annual Information Statement (AIS)", categories: ["broker_statements", "tax_statements"] },
+  [TDS]: { words: "tax credit statement (Form 26AS) and bank statement", categories: ["tax_statements", "bank_statements"] },
   [SETTLEMENTS]: { words: "payment gateway's settlement report and bank statement", categories: ["gateway_settlements", "bank_statements"] },
   [PAYMENTS]: { words: "approved payments and their bank's payment report", categories: ["approved_payments", "bank_payment_reports"] },
 };
@@ -164,6 +165,8 @@ export const CODES: Record<string, string> = {
   E32: "A payment was made from another of the company's accounts",
   E33: "The AIS records a sale that no file in the case shows",
   E34: "A delivery sale in the tradebooks that the AIS does not list",
+  E35: "Tax deducted that Form 26AS does not mark final",
+  E36: "Interest or a dividend with no bank credit of its net",
 };
 
 export const DECISIONS = {
@@ -202,6 +205,7 @@ export const PACK_FILES: Record<string, string[]> = {
   [SETTLEMENTS]: ["settlements.json"],
   [PAYMENTS]: ["payments.json"],
   [AIS]: ["ais.json"],
+  [TDS]: ["tds.json"],
 };
 
 export function packFiles(workflow: string): string[] {
@@ -240,6 +244,11 @@ const GROUPS: Record<string, [string, string][]> = {
     ["ais.trades.", "Delivery sales in the tradebooks"],
     ["ais.found.", "The sales found on both sides"],
   ],
+  [TDS]: [
+    ["tds.tax.", "Tax deducted, as Form 26AS gives it"],
+    ["tds.income.", "Income with tax deducted"],
+    ["tds.bank.", "Interest and dividends in the bank"],
+  ],
 };
 
 // The service's figures, in its order, under the headings of the schedule or statement they belong to.
@@ -271,6 +280,7 @@ export function workflowShort(id: string): string {
       [SETTLEMENTS]: "Settlements against the bank",
       [PAYMENTS]: "Payments against approvals",
       [AIS]: "AIS against the trades",
+      [TDS]: "Tax deducted against the bank",
     }[id] ?? id
   );
 }

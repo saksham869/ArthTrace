@@ -72,7 +72,7 @@ export default function MapsPage() {
   const header = (
     <PageHeader
       title="Maps"
-      description="The layouts a CA of the firm has mapped: banks' downloads and statements, lists of dividends such as a broker's report, a company's payment files from its ERP and its bank, payment gateways' settlement reports, and the AIS's download of a client's sales of securities. The firm's uploads and runs read files in these layouts, and each run records the map version that read its files. A map is never changed: a new version takes its place for new runs, and runs made before keep theirs."
+      description="The layouts a CA of the firm has mapped: banks' downloads and statements, lists of dividends such as a broker's report, a company's payment files from its ERP and its bank, payment gateways' settlement reports, the AIS's download of a client's sales of securities, and downloads of Form 26AS's tax deducted. The firm's uploads and runs read files in these layouts, and each run records the map version that read its files. A map is never changed: a new version takes its place for new runs, and runs made before keep theirs."
     />
   );
 

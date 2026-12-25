@@ -4,7 +4,7 @@ import { Loader2, Plus } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { AIS, api, PAYMENTS, problemText, SETTLEMENTS, type CaseBrief } from "@/lib/api";
+import { AIS, api, PAYMENTS, problemText, SETTLEMENTS, TDS, type CaseBrief } from "@/lib/api";
 import { caseStatus, choices, filtering, filterQuery, matches, NO_FILTERS, readFilters, STATUS_CHOICES, type CaseFilters } from "@/lib/cases";
 import { formatDateTime, taxYearLabel } from "@/lib/format";
 import { casePath, runPath } from "@/lib/navigation";
@@ -227,7 +227,8 @@ function NoCases() {
   const settlements = useSampleCase(SETTLEMENTS);
   const payments = useSampleCase(PAYMENTS);
   const ais = useSampleCase(AIS);
-  const failed = sample.error || settlements.error || payments.error || ais.error;
+  const tds = useSampleCase(TDS);
+  const failed = sample.error || settlements.error || payments.error || ais.error || tds.error;
   return (
     <section className="section">
       <EmptyState
@@ -254,13 +255,17 @@ function NoCases() {
               {ais.opening ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
               {ais.opening ? "Opening the AIS sample…" : "Open the AIS sample"}
             </button>
+            <button type="button" className="btn" onClick={tds.open} disabled={tds.opening}>
+              {tds.opening ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
+              {tds.opening ? "Opening the tax deducted sample…" : "Open the tax deducted sample"}
+            </button>
           </span>
         }
       >
         Each case you start is kept in this computer&apos;s data folder and listed here. The sample case shows a finished run on made-up F&amp;O
         tradebooks; the settlements sample, a made-up payment gateway&apos;s settlements against the bank; the payments sample, a made-up
         company&apos;s approved payments against its bank&apos;s payment report; the AIS sample, a made-up client&apos;s AIS sales against the
-        same F&amp;O sample&apos;s tradebooks.
+        same F&amp;O sample&apos;s tradebooks; the tax deducted sample, a made-up client&apos;s Form 26AS against their bank statement.
       </EmptyState>
       {failed ? (
         <div className="section-body">
