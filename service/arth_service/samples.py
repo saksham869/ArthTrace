@@ -2,8 +2,9 @@
 run, its exceptions and the lines behind each figure before it gives ArthTrace a real file.
 
 The ITR-3 F&O sample's two tradebooks are the test pack's seeded case (testpack/make_pack.py): trades made up
-on real NSE closing prices, with problems planted for the run to raise. A test checks they are still the same
-bytes. A sample is filed under its own firm reference, SAMPLE, never the firm's own, so a sign-off or a map
+on real NSE closing prices, with problems planted for the run to raise. The settlements sample is the test
+pack's problem month (testpack/settlement_samples.py): a made-up gateway's report and a made-up bank statement,
+with one problem of each kind planted. A test checks each sample is still the same bytes. A sample is filed under its own firm reference, SAMPLE, never the firm's own, so a sign-off or a map
 tried on it never reaches the firm's cases; its files are synthetic, and every screen and export says so.
 """
 from __future__ import annotations
@@ -29,7 +30,10 @@ class Sample:
                 if path.is_file() and not path.name.startswith(".")]  # fmt: skip
 
 
-SAMPLES = {"itr3_fno": Sample("itr3_fno", "SAMPLE-FNO", "2025-26", ("broker_statements",))}
+SAMPLES = {
+    "itr3_fno": Sample("itr3_fno", "SAMPLE-FNO", "2025-26", ("broker_statements",)),
+    "settlement_bank": Sample("settlement_bank", "SAMPLE-SETTLE", "2025-26", ("gateway_settlements", "bank_statements")),
+}
 
 
 def consent(sample: Sample, purpose: str, at: str) -> dict:

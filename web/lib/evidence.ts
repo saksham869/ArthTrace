@@ -39,7 +39,7 @@ export function classify(body: unknown): Evidence {
   if (has(body, "conversion", "dividend", "rate")) return { kind: "conversion", body: body as ConversionEvidence };
   if (has(body, "entries", "next")) return { kind: "ledger", body: body as LedgerEvidence };
   if (has(body, "entry", "balance")) return { kind: "entry", body: body as LedgerEntryEvidence };
-  if (has(body, "said", "ledger", "bank")) return { kind: "line", body: body as ReconLineEvidence };
+  if (has(body, "said", "bank") && ("ledger" in body || "report" in body)) return { kind: "line", body: body as ReconLineEvidence };
   if (has(body, "lines", "next")) return { kind: "recon", body: body as ReconEvidence };
   return { kind: "unknown", body };
 }

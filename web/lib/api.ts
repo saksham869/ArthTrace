@@ -8,6 +8,7 @@ export const FNO = "itr3_fno";
 export const DIVIDENDS = "fsi_dividends";
 export const LEDGER = "funds_ledger";
 export const RECON = "ledger_bank";
+export const SETTLEMENTS = "settlement_bank";
 
 // A figure only the CA can give a workflow, such as the rate of Indian tax for the foreign tax credit.
 export type CaInputSpec = { name: string; pattern: string; label: string; help: string; unit: string };
@@ -16,6 +17,7 @@ export type Workflow = {
   id: string;
   version: string;
   title: string;
+  purpose?: string; // the purpose the client's consent must cover, such as tax_working_paper
   reads: string;
   inputs: string[];
   references: string[];
@@ -326,6 +328,7 @@ export type ReconItem = {
   line?: string; // a bank line
   posted?: string;
   narration?: string;
+  reference?: string;
   debit?: string;
   credit?: string;
 };
@@ -345,7 +348,9 @@ export type ReconLineEvidence = {
   status: string;
   said: string;
   link: { id: string; kind: string; left_total: string; right_total: string; difference: string } | null;
-  ledger: ReconItem[];
+  ledger?: ReconItem[]; // the funds ledger's side, in the ledger against the bank
+  report?: ReconItem[]; // the settlement report's side, in a gateway's settlements against the bank
+  sides?: { left: string; right: string }; // what the two sides are called; the ledger and the bank where not given
   bank: ReconItem[];
 };
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { DIVIDENDS, FNO, LEDGER, RECON, type Run } from "@/lib/api";
+import { DIVIDENDS, FNO, LEDGER, RECON, SETTLEMENTS, type Run } from "@/lib/api";
 import { formatDate, plural } from "@/lib/format";
 
 type Stat = { label: string; value: number | string | undefined; tone?: "bad" | "warn" };
@@ -83,6 +83,24 @@ export default function WorkflowPanel({ run }: { run: Run }) {
             { label: "Pairings", value: counts.pairings },
             { label: "Missing from the bank (E15)", value: counts.missing, tone: "bad" },
             { label: "Could pair more than one way (E16)", value: counts.ambiguous, tone: "warn" },
+          ]}
+        />
+      );
+    case SETTLEMENTS:
+      return (
+        <Stats
+          items={[
+            { label: "Source documents", value: counts.documents },
+            { label: "Report lines", value: counts.report_lines },
+            { label: "Settlements", value: counts.settlements },
+            { label: "Bank lines", value: counts.bank_lines },
+            { label: "Paired with their bank line", value: counts.pairings },
+            { label: "Credited short or over (E22)", value: counts.short, tone: "bad" },
+            { label: "Missing from the bank (E15)", value: counts.missing, tone: "bad" },
+            { label: "Could pair more than one way (E16)", value: counts.ambiguous, tone: "warn" },
+            { label: "Lines that disagree (E21)", value: counts.disagree, tone: "bad" },
+            { label: "Lines that do not add up (E20)", value: counts.lines_off, tone: "bad" },
+            { label: "Not settled yet", value: counts.not_settled },
           ]}
         />
       );

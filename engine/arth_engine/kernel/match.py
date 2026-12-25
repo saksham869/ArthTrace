@@ -3,8 +3,12 @@
 It pairs records from two sides, such as bank lines and ledger entries, payouts and orders, or tax
 credits and the books, and records why each pair was made. The pack says what makes two records
 comparable: a key that must be equal (put the currency in it), an amount, an optional date and the
-tolerances. The kernel matches the same way for every module, in passes:
+tolerances, and, where both sides print one, a reference such as a UTR or an invoice number. The kernel
+matches the same way for every module, in passes:
 
+    0. by reference, if both sides       records that print the same reference pair whatever their
+       give references                   amounts and dates; the link keeps both totals, so the pack
+                                         can raise the difference
     1. one to one, exact amounts         dates within the window, if one is set
     2. one to one, within the tolerance
     3. one to many, then many to one     one record against up to max_group records on the other
@@ -38,6 +42,9 @@ class Side:
     key: Callable[[Any], tuple]  # records match only within an equal key; include the currency
     amount: Callable[[Any], Decimal]
     date: Callable[[Any], date] | None = None  # needed when the spec sets a date window
+    # The references a record prints, such as a settlement's UTR, or every word of a bank line's narration.
+    # When both sides give them, records that share one pair first (pass 0).
+    references: Callable[[Any], Iterable[str]] | None = None
 
 
 @dataclass(frozen=True)
@@ -131,6 +138,7 @@ class _Item:
     key: tuple
     amount: Decimal
     day: date | None
+    refs: frozenset[str] = frozenset()
 
     def order(self) -> tuple:
         return (self.amount, self.day or date.min, self.id)
@@ -144,7 +152,9 @@ def _items(records: Iterable[Any], side: Side, name: str, spec: MatchSpec) -> li
         amount = side.amount(record)
         if not isinstance(amount, Decimal) or not amount.is_finite():
             raise TypeError(f"{side.name} amounts must be exact decimals, not {type(amount).__name__}")
-        items.append(_Item(record.id, name, tuple(side.key(record)), amount, side.date(record) if side.date else None))
+        refs = frozenset(str(ref) for ref in side.references(record) if ref) if side.references else frozenset()
+        day = side.date(record) if side.date else None
+        items.append(_Item(record.id, name, tuple(side.key(record)), amount, day, refs))
     return items
 
 
@@ -209,6 +219,47 @@ class _Search:
             )
         )
         self.close(items)
+
+    def by_reference(self) -> None:
+        """Pass 0: a record on one side and a record on the other that print the same reference pair, whatever
+        their amounts and dates, when each is the other's only such record. Records tied by references to more
+        than one record on the other side are listed together as ambiguous. A record that shares no reference
+        goes on to the later passes."""
+        holders: dict[str, dict[str, list[_Item]]] = {}
+        for side in ("left", "right"):
+            for item in self.open[side]:
+                for ref in item.refs:
+                    holders.setdefault(ref, {"left": [], "right": []})[side].append(item)
+        parent: dict[str, str] = {}
+        items: dict[str, _Item] = {}
+
+        def root(node: str) -> str:
+            while parent[node] != node:
+                parent[node] = parent[parent[node]]
+                node = parent[node]
+            return node
+
+        for ref in sorted(holders):
+            both = holders[ref]
+            if not both["left"] or not both["right"]:
+                continue
+            members = both["left"] + both["right"]
+            for item in members:
+                items[item.id] = item
+                parent.setdefault(item.id, item.id)
+            for item in members[1:]:
+                parent[root(item.id)] = root(members[0].id)
+        components: dict[str, list[_Item]] = {}
+        for node, item in sorted(items.items()):
+            components.setdefault(root(node), []).append(item)
+        for members in sorted(components.values(), key=lambda group: sorted(item.id for item in group)):
+            lefts = [item for item in members if item.side == "left"]
+            rights = [item for item in members if item.side == "right"]
+            if len(lefts) == 1 and len(rights) == 1:
+                self.link("reference", lefts, rights)
+            else:
+                self.hold(members, f"{len(lefts)} {self.spec.left.name} and {len(rights)} {self.spec.right.name} "
+                                   "records print the same reference")  # fmt: skip
 
     def one_to_one(self, tolerance: Decimal) -> None:
         """Links pairs that are each other's only candidate; a tangle of candidates is ambiguous."""
@@ -301,6 +352,8 @@ class _Search:
                 self.link("group", list(lefts), list(rights))
 
     def run(self) -> None:
+        if self.spec.left.references and self.spec.right.references:
+            self.by_reference()
         self.one_to_one(ZERO)
         if self.spec.tolerance > 0:
             self.one_to_one(self.spec.tolerance)

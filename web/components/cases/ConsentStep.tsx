@@ -4,7 +4,7 @@ import { Loader2, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { api, problemText, type CaseRecord, type ConsentRecord } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { CONSENT, PURPOSE, realConsent, syntheticConsent } from "@/lib/workflow";
+import { CONSENT, purposeOf, realConsent, syntheticConsent } from "@/lib/workflow";
 import { Badge, Notice } from "../common/ui";
 
 // Consent comes before any file: the service refuses a run without it, and a real client's files should
@@ -69,7 +69,8 @@ export default function ConsentStep({ kase, onRecorded }: { kase: CaseRecord; on
   return (
     <div className="stack">
       <p className="muted">
-        ArthTrace processes the files for one purpose: a tax working paper (<code>{PURPOSE}</code>). The consent covers the client&apos;s {covers}.
+        ArthTrace processes the files for one purpose: {purposeOf(kase.workflow).words} (<code>{purposeOf(kase.workflow).purpose}</code>). The consent covers
+        the client&apos;s {covers}.
       </p>
       {synthetic ? (
         <>

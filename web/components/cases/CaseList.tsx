@@ -4,7 +4,7 @@ import { Loader2, Plus } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "react";
-import { api, problemText, type CaseBrief } from "@/lib/api";
+import { api, problemText, SETTLEMENTS, type CaseBrief } from "@/lib/api";
 import { caseStatus, choices, filtering, filterQuery, matches, NO_FILTERS, readFilters, STATUS_CHOICES, type CaseFilters } from "@/lib/cases";
 import { formatDateTime, taxYearLabel } from "@/lib/format";
 import { casePath, runPath } from "@/lib/navigation";
@@ -224,9 +224,11 @@ function CaseRow({ brief }: { brief: CaseBrief }) {
 
 function NoCases() {
   const sample = useSampleCase();
+  const settlements = useSampleCase(SETTLEMENTS);
   return (
     <section className="section">
       <EmptyState
+        level={2}
         title="No cases yet"
         action={
           <span className="row" style={{ justifyContent: "center" }}>
@@ -237,14 +239,19 @@ function NoCases() {
               {sample.opening ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
               {sample.opening ? "Opening the sample case…" : "Open the sample case"}
             </button>
+            <button type="button" className="btn" onClick={settlements.open} disabled={settlements.opening}>
+              {settlements.opening ? <Loader2 size={14} className="spin" aria-hidden="true" /> : null}
+              {settlements.opening ? "Opening the settlements sample…" : "Open the settlements sample"}
+            </button>
           </span>
         }
       >
-        Each case you start is kept in this computer&apos;s data folder and listed here. The sample case shows a finished run on made-up files.
+        Each case you start is kept in this computer&apos;s data folder and listed here. The sample case shows a finished run on made-up F&amp;O
+        tradebooks; the settlements sample, a made-up payment gateway&apos;s settlements against the bank.
       </EmptyState>
-      {sample.error ? (
+      {sample.error || settlements.error ? (
         <div className="section-body">
-          <Notice tone="bad">The sample case did not open. {sample.error}</Notice>
+          <Notice tone="bad">The sample case did not open. {sample.error || settlements.error}</Notice>
         </div>
       ) : null}
     </section>

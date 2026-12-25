@@ -534,6 +534,12 @@ const STATUS_TONE: Record<string, "good" | "bad" | "warn" | "neutral"> = {
   "missing from the bank": "bad",
   ambiguous: "warn",
   "not matched": "neutral",
+  "credited short": "bad",
+  "credited over": "warn",
+  "lines disagree": "bad",
+  "nothing to pay": "neutral",
+  settled: "good",
+  "not settled": "warn",
 };
 
 function reconAmount(item: ReconItem): string | null {
@@ -586,7 +592,11 @@ export function ReconView({ body, open }: { body: ReconEvidence; open: Open }) {
 }
 
 export function LineView({ body, open }: { body: ReconLineEvidence; open: Open }) {
-  const all = [...body.ledger.map((item) => ({ side: "Ledger", item })), ...body.bank.map((item) => ({ side: "Bank", item }))];
+  const left = body.sides?.left ?? "Ledger";
+  const right = body.sides?.right ?? "Bank";
+  const all = [...(body.ledger ?? body.report ?? []).map((item) => ({ side: left, item })), ...body.bank.map((item) => ({ side: right, item }))];
+  const source = (side: string) =>
+    side === "Ledger" ? "The ledger line as the statement has it" : side === "Report" ? "The line as the settlement report has it" : "The bank line as the statement has it";
   return (
     <>
       <ValueHead label={body.value.label} amount={body.value.amount} rules={[body.rule]} awaiting={body.awaiting_ca_confirmation} />
@@ -596,7 +606,7 @@ export function LineView({ body, open }: { body: ReconLineEvidence; open: Open }
       </div>
       {body.link && (
         <div className="formula">
-          ledger {body.link.left_total} against bank {body.link.right_total}: difference {body.link.difference} ({body.link.kind.replace(/_/g, " ")})
+          {body.sides ? "settlement" : "ledger"} {body.link.left_total} against bank {body.link.right_total}: difference {body.link.difference} ({body.link.kind === "reference" ? "the same UTR" : body.link.kind.replace(/_/g, " ")})
         </div>
       )}
       <ul className="files" style={{ marginTop: 0 }}>
@@ -619,7 +629,7 @@ export function LineView({ body, open }: { body: ReconLineEvidence; open: Open }
                 open({
                   level: "source",
                   label: `${item.place.file}, ${placeText(item.place)}`,
-                  lines: [{ title: side === "Ledger" ? "The ledger line as the statement has it" : "The bank line as the statement has it", source: item.place }],
+                  lines: [{ title: source(side), source: item.place }],
                 })
               }
             >

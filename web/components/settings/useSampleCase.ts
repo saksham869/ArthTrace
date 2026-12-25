@@ -6,9 +6,9 @@ import { api, FNO, problemText } from "@/lib/api";
 import { runPath } from "@/lib/navigation";
 import { rememberCase } from "@/lib/storage";
 
-// Opening the sample case: the service makes and runs it the first time (POST /samples/itr3_fno), and the same
-// case after; then its run opens.
-export function useSampleCase() {
+// Opening a sample case: the service makes and runs it the first time (POST /samples/{workflow}, the F&O one
+// unless another is named), and the same case after; then its run opens.
+export function useSampleCase(kind: string = FNO) {
   const router = useRouter();
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
@@ -18,7 +18,7 @@ export function useSampleCase() {
     setOpening(true);
     setError("");
     try {
-      const sample = await api.makeSample(FNO);
+      const sample = await api.makeSample(kind);
       const { id, firm_ref, case_ref, tax_year, workflow } = sample.case;
       rememberCase({ case_id: id, firm_ref, case_ref, tax_year, workflow, last_run_id: sample.run_id });
       router.push(runPath(sample.run_id));

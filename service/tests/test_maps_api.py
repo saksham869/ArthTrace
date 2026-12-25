@@ -84,7 +84,7 @@ def test_each_map_version_is_kept_and_the_next_must_be_one_more(client):
     assert [(item["id"], item["version"]) for item in listed["maps"]] == [("example-bank-savings", 2)]
     assert [item["version"] for item in listed["history"]] == [1, 2]
     kinds = {kind["kind"]: kind["workflows"] for kind in listed["kinds"]}
-    assert kinds == {"bank.statement": ["ledger_bank"], "foreign.dividends": ["fsi_dividends"]}
+    assert kinds == {"bank.statement": ["ledger_bank", "settlement_bank"], "foreign.dividends": ["fsi_dividends"]}
 
 
 @pytest.mark.parametrize(
@@ -197,7 +197,8 @@ def test_the_screens_learn_what_a_map_may_declare_and_which_workflows_read_maps(
     assert listed["orders"] == ["oldest first", "newest first"]
     assert "DD/MM/YYYY" in listed["dates"] and listed["numbers"] == ["1,23,456.78", "123,456.78", "123456.78"]
     reads = {workflow["id"]: workflow["maps"] for workflow in client.get("/workflows").json()}
-    assert reads == {"itr3_fno": [], "fsi_dividends": ["foreign.dividends"], "funds_ledger": [], "ledger_bank": ["bank.statement"]}
+    assert reads == {"itr3_fno": [], "fsi_dividends": ["foreign.dividends"], "funds_ledger": [], "ledger_bank": ["bank.statement"],
+                     "settlement_bank": ["bank.statement"]}
 
 
 def test_a_tried_map_gives_its_rows_and_the_opening_and_closing_balances(client):

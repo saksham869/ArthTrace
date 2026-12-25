@@ -8,10 +8,13 @@ import {
   latestRun,
   orderWorkflows,
   packFiles,
+  purposeOf,
   readiness,
   realConsent,
   reviewerProblem,
   syntheticConsent,
+  CODES,
+  workflowShort,
 } from "@/lib/workflow";
 
 const DIVIDENDS: Workflow = {
@@ -154,5 +157,28 @@ describe("words for the run", () => {
       ["Other figures", 1],
     ]);
     expect(groupFigures("funds_ledger", [figure("ledger.closing_balance", "6749.50")])[0].title).toBe("Funds ledger");
+  });
+});
+
+describe("a gateway's settlements against the bank", () => {
+  it("asks for consent to reconcile payments, not for a tax working paper", () => {
+    expect(purposeOf("settlement_bank")).toEqual({ purpose: "payment_reconciliation", words: "reconciling the client's payments" });
+    expect(purposeOf("ledger_bank").purpose).toBe("tax_working_paper");
+    const at = new Date("2026-12-25T00:00:00Z");
+    expect(syntheticConsent("settlement_bank", at)).toMatchObject({
+      purposes: ["payment_reconciliation"],
+      data_categories: ["gateway_settlements", "bank_statements"],
+    });
+    expect(realConsent("settlement_bank", " notice-v2 ", " in person ", at).purposes).toEqual(["payment_reconciliation"]);
+    expect(realConsent("itr3_fno", "notice-v2", "in person", at).purposes).toEqual(["tax_working_paper"]);
+  });
+
+  it("groups its figures, names its files and words its exceptions", () => {
+    const figure = (field: string) => ({ id: `r~${field}`, field, label: field, amount: "1.00", entries: 1 }) as Figure;
+    const groups = groupFigures("settlement_bank", [figure("settlements.flow.payments"), figure("settlements.settlement.short"), figure("settlements.bank.in")]);
+    expect(groups.map((group) => group.title)).toEqual(["How the money flowed", "Settlements", "Bank lines"]);
+    expect(packFiles("settlement_bank")).toContain("settlements.json");
+    expect(workflowShort("settlement_bank")).toBe("Settlements against the bank");
+    expect(Object.keys(CODES)).toEqual(expect.arrayContaining(["E20", "E21", "E22", "E23"]));
   });
 });

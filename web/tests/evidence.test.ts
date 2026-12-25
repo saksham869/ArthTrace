@@ -52,3 +52,11 @@ describe("a dividend's lines in its file", () => {
     ]);
   });
 });
+
+describe("a settlement's evidence", () => {
+  it("reads as a pairing when it names the report's side and the bank's", () => {
+    const body = { value, rule, status: "credited short", said: "", link: null, sides: { left: "Report", right: "Bank" }, report: [], bank: [] };
+    expect(classify(body).kind).toBe("line");
+    expect(classify({ value, rule, status: "matched", said: "", link: null, bank: [] }).kind).toBe("unknown");
+  });
+});

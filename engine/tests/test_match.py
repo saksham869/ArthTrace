@@ -150,3 +150,62 @@ def test_duplicate_ids_and_inexact_amounts_are_refused():
     with pytest.raises(ValueError):
         no_dates = Side("bank", key=lambda line: (), amount=lambda line: line.amount)
         match([], [], MatchSpec("R", "1", left=no_dates, right=side("ledger"), days=2))
+
+
+@dataclass(frozen=True)
+class Printed:
+    """A record that prints references, such as a settlement's UTR or the words of a bank line's narration."""
+
+    id: str
+    amount: Decimal
+    refs: tuple[str, ...] = ()
+    day: date = date(2026, 1, 5)
+    currency: str = "INR"
+
+
+def by_reference(**changes) -> MatchSpec:
+    def sided(name: str) -> Side:
+        return Side(name, key=lambda record: (record.currency,), amount=lambda record: record.amount,
+                    date=lambda record: record.day, references=lambda record: record.refs)  # fmt: skip
+
+    return MatchSpec(rule_id="MATCH-TEST", rule_version="0.1.0", left=sided("settlement"), right=sided("bank"),
+                     days=3, max_group=1, **changes)  # fmt: skip
+
+
+def test_records_that_print_the_same_reference_pair_whatever_their_amounts_and_dates():
+    settlements = [Printed("s1", Decimal("1000.00"), ("UTR0001",)), Printed("s2", Decimal("500.00"), ("UTR0002",))]
+    bank = [Printed("b1", Decimal("985.00"), ("NEFT", "UTR0001", "EXAMPLE"), date(2026, 2, 1)),
+            Printed("b2", Decimal("500.00"), ("NEFT", "EXAMPLE"))]  # fmt: skip
+    result = match(settlements, bank, by_reference())
+    kinds = {(link.left, link.right): (link.kind, link.difference) for link in result.links}
+    assert kinds == {(("s1",), ("b1",)): ("reference", Decimal("-15.00")), (("s2",), ("b2",)): ("one_to_one", 0)}
+    assert result.ambiguous == () and result.unmatched == ()
+
+
+def test_a_reference_two_records_print_on_one_side_is_ambiguous_and_never_falls_through_to_amounts():
+    settlements = [Printed("s1", Decimal("1000.00"), ("UTR0001",))]
+    bank = [Printed("b1", Decimal("1000.00"), ("UTR0001",)), Printed("b2", Decimal("1000.00"), ("UTR0001",))]
+    result = match(settlements, bank, by_reference())
+    assert result.links == ()
+    assert [(group.left, group.right) for group in result.ambiguous] == [(("s1",), ("b1", "b2"))]
+    assert "print the same reference" in result.ambiguous[0].why
+
+
+def test_references_only_one_side_prints_join_nothing_and_without_references_the_pass_is_skipped():
+    settlements = [Printed("s1", Decimal("1000.00"), ("UTR0001",))]
+    bank = [Printed("b1", Decimal("1000.00"), ("NEFT",)), Printed("b2", Decimal("1000.00"), ("NEFT",), date(2026, 3, 1))]
+    assert [link.kind for link in match(settlements, bank, by_reference()).links] == ["one_to_one"]
+    plain = MatchSpec(rule_id="MATCH-TEST", rule_version="0.1.0", left=side("bank"), right=side("ledger"))
+    tied = [Line("l1", Decimal("5.00"))], [Line("r1", Decimal("7.00"))]
+    assert [item.id for item in match(*tied, plain).unmatched] == ["l1", "r1"]
+
+
+def test_the_reference_pass_gives_the_same_result_in_any_order():
+    settlements = [Printed(f"s{n}", Decimal(100 * n), (f"UTR{n:04d}",)) for n in range(1, 7)]
+    bank = [Printed(f"b{n}", Decimal(100 * n - (5 if n == 3 else 0)), ("NEFT", f"UTR{n:04d}")) for n in range(1, 7)]
+    bank.append(Printed("b9", Decimal("400.00"), ("NEFT", "UTR0004")))
+    first = canonical_bytes(match(settlements, bank, by_reference()).to_canonical())
+    for seed in range(5):
+        random.Random(seed).shuffle(settlements)
+        random.Random(seed + 7).shuffle(bank)
+        assert canonical_bytes(match(settlements, bank, by_reference()).to_canonical()) == first

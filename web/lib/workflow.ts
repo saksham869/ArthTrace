@@ -1,6 +1,6 @@
 // What the screens need to know about workflows beyond what GET /workflows says. Nothing here computes a
 // figure: it words things for people, decides what a case still lacks, and groups the service's figures.
-import { DIVIDENDS, FNO, LEDGER, RECON, type CaInputSpec, type CaseRecord, type Figure, type Workflow } from "./api";
+import { DIVIDENDS, FNO, LEDGER, RECON, SETTLEMENTS, type CaInputSpec, type CaseRecord, type Figure, type Workflow } from "./api";
 
 // What a workflow's consent covers, in the client's words, and the data category the service records.
 export const CONSENT: Record<string, { words: string; categories: string[] }> = {
@@ -8,9 +8,18 @@ export const CONSENT: Record<string, { words: string; categories: string[] }> = 
   [DIVIDENDS]: { words: "statements of dividends received from abroad", categories: ["foreign_income_statements"] },
   [LEDGER]: { words: "funds ledger, their broker's record of their money", categories: ["broker_statements"] },
   [RECON]: { words: "funds ledger and bank statement", categories: ["broker_statements", "bank_statements"] },
+  [SETTLEMENTS]: { words: "payment gateway's settlement report and bank statement", categories: ["gateway_settlements", "bank_statements"] },
 };
 
+// The purpose a workflow's consent must cover, as the engine's packs declare it (GET /workflows gives it too).
 export const PURPOSE = "tax_working_paper";
+export const PURPOSES: Record<string, { purpose: string; words: string }> = {
+  [SETTLEMENTS]: { purpose: "payment_reconciliation", words: "reconciling the client's payments" },
+};
+
+export function purposeOf(workflow: string): { purpose: string; words: string } {
+  return PURPOSES[workflow] ?? { purpose: PURPOSE, words: "a tax working paper" };
+}
 
 export type ConsentBody = {
   notice_version: string;
@@ -24,7 +33,7 @@ export type ConsentBody = {
 export function syntheticConsent(workflow: string, now = new Date()): ConsentBody {
   return {
     notice_version: "synthetic-v1",
-    purposes: [PURPOSE],
+    purposes: [purposeOf(workflow).purpose],
     data_categories: CONSENT[workflow]?.categories ?? ["client_statements"],
     given_at: now.toISOString(),
     channel: "synthetic test data",
@@ -34,7 +43,7 @@ export function syntheticConsent(workflow: string, now = new Date()): ConsentBod
 export function realConsent(workflow: string, noticeVersion: string, channel: string, now = new Date()): ConsentBody {
   return {
     notice_version: noticeVersion.trim(),
-    purposes: [PURPOSE],
+    purposes: [purposeOf(workflow).purpose],
     data_categories: CONSENT[workflow]?.categories ?? ["client_statements"],
     given_at: now.toISOString(),
     channel: channel.trim(),
@@ -137,6 +146,10 @@ export const CODES: Record<string, string> = {
   E17: "The files name different holders",
   E18: "The files may name one holder, which a CA confirms",
   E19: "Figures read from a scan by OCR, for a CA to check",
+  E20: "A line's credit or debit does not follow from its amount, fee and tax",
+  E21: "A settlement's lines disagree on its UTR or date",
+  E22: "The bank credited a settlement short or over",
+  E23: "A payment is not settled long after it was taken",
 };
 
 export const DECISIONS = {
@@ -172,6 +185,7 @@ export const PACK_FILES: Record<string, string[]> = {
   [DIVIDENDS]: ["dividends.json", "references.json"],
   [LEDGER]: ["ledger.json"],
   [RECON]: ["recon.json"],
+  [SETTLEMENTS]: ["settlements.json"],
 };
 
 export function packFiles(workflow: string): string[] {
@@ -194,6 +208,11 @@ const GROUPS: Record<string, [string, string][]> = {
     ["recon.deposit", "Deposits"],
     ["recon.withdrawal", "Withdrawals"],
     ["recon.bank", "Bank lines"],
+  ],
+  [SETTLEMENTS]: [
+    ["settlements.flow.", "How the money flowed"],
+    ["settlements.settlement.", "Settlements"],
+    ["settlements.bank.", "Bank lines"],
   ],
 };
 
@@ -223,6 +242,7 @@ export function workflowShort(id: string): string {
       [DIVIDENDS]: "Dividends from abroad",
       [LEDGER]: "Funds ledger",
       [RECON]: "Ledger against the bank",
+      [SETTLEMENTS]: "Settlements against the bank",
     }[id] ?? id
   );
 }

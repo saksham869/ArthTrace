@@ -169,6 +169,32 @@ def _print_recon(result: RunResult) -> None:
           "or missing from the ledger")
 
 
+def _print_settlements(result: RunResult) -> None:
+    totals = result.computed.totals["settlements"]
+    awaiting = any(not rule.get("ca_confirmed") for rule in result.computed.rules)
+    awaiting_note = " (rules awaiting CA confirmation)" if awaiting else ""
+    print(f"Gateway settlements against the bank, within {totals['days']} days{awaiting_note}")
+    lines, flow = totals["lines"], totals["flow"]
+    kinds = [f"{lines[kind]['count']} {kind}{'' if lines[kind]['count'] == 1 else 's'} ({_rupees(lines[kind]['amount'])})"
+             for kind in ("payment", "refund", "chargeback", "adjustment") if lines[kind]["count"]]  # fmt: skip
+    print(f"  {'Lines':<12} {lines['count']:>3}: {', '.join(kinds)}; fees {_rupees(flow['fees'])}, "
+          f"tax on fees {_rupees(flow['tax'])}; {totals['not_settled']['count']} not settled yet")
+    found = totals["settlements"]
+    paired = found["by UTR"] + found["by amount and date"]
+    said = f"{paired} paired with their bank line ({found['by UTR']} by UTR, {found['by amount and date']} by amount and date)"
+    off = [f"{found[status]['count']} {status} ({_rupees(found[status]['net'])})"
+           for status in ("credited short", "credited over") if found[status]["count"]]  # fmt: skip
+    if off:
+        said += ", of which " + " and ".join(off)
+    rest = [f"{found[status]['count']} {words} ({_rupees(found[status]['net'])})"
+            for status, words in (("missing from the bank", "with no bank line"), ("ambiguous", "ambiguous"),
+                                  ("lines disagree", "whose lines disagree")) if found[status]["count"]]  # fmt: skip
+    print(f"  {'Settlements':<12} {found['count']:>3} for {_rupees(found['net'])}: {'; '.join([said, *rest])}")
+    bank = totals["bank"]
+    print(f"  {'Bank lines':<12} {bank['lines']:>3}: {bank['matched']['count']} paired with a settlement, "
+          f"{bank['ambiguous']['count']} ambiguous, {bank['not matched']['count']} not paired with a settlement")
+
+
 def _singular(group: str) -> str:
     """A record group's name for one record: ledger_entries gives "Ledger entry"."""
     words = group.replace("_", " ")
@@ -240,6 +266,8 @@ def _print_result(result: RunResult, case_ref: str, tax_year: str, out: Path) ->
         _print_ledger(result)
     elif result.pack.id == "ledger_bank":
         _print_recon(result)
+    elif result.pack.id == "settlement_bank":
+        _print_settlements(result)
     print(f"Manifest hash: {result.manifest_sha256}")
     print(f"Outputs in {out}")
 

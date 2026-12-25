@@ -66,9 +66,11 @@ come from ArthTrace's own address or from no page at all, and no other website m
     POST /firms/{firm}/maps/check    try a map on a file before anyone confirms it: the lines it reads and
                                      whether their balances follow, or why it does not fit; nothing is kept
 
-Four workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
-statement, and SBI's rates), the funds ledger (a broker's record of a client's money) and the funds
-ledger against the bank (each deposit and withdrawal matched to the bank statement).
+Five workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a dividend schedule or
+statement, and SBI's rates), the funds ledger (a broker's record of a client's money), the funds
+ledger against the bank (each deposit and withdrawal matched to the bank statement), and a payment
+gateway's settlements against the bank (each settlement matched to the bank line it was paid in, by its
+UTR or its amount), the first workflow of Payment Assurance.
 
 A run's ID is the first 16 characters of its manifest hash, so the same inputs give the same run.
 Runs never change once written. Every response says whether the case holds real or synthetic data,
@@ -120,7 +122,7 @@ from arth_engine.local import (
 )
 from arth_engine.model import CaseInput, StatementMap
 from arth_engine.outputs import write_all
-from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS
+from arth_engine.packs import FSI_DIVIDENDS, FUNDS_LEDGER, ITR3_FNO, LEDGER_BANK, PACKS, SETTLEMENT_BANK
 from arth_engine.ports import Ports
 from arth_engine.runner import mapped_adapters, run
 from arth_engine.version import ENGINE_VERSION
@@ -151,6 +153,7 @@ PACK_FILES = {
     FSI_DIVIDENDS.id: ("dividends.json", "references.json"),
     FUNDS_LEDGER.id: ("ledger.json",),
     LEDGER_BANK.id: ("recon.json",),
+    SETTLEMENT_BANK.id: ("settlements.json",),
 }
 
 # The funds ledger's figures, in the order a CA reads a statement: what each is, and how it is shown.
@@ -170,6 +173,29 @@ RECON_STATUSES = (
     ("matched", "matched", "matched to the bank"),
     ("missing", "missing from the bank", "with no bank line (E15)"),
     ("ambiguous", "ambiguous", "that could pair more than one way (E16)"),
+)
+
+# A gateway's settlements against the bank: how the money flowed, in the order the working paper shows it.
+SETTLEMENT_FLOW = (
+    ("payments", "Payments taken"),
+    ("fees", "Gateway fees, without tax"),
+    ("tax", "Tax on the gateway's fees"),
+    ("refunds", "Refunds"),
+    ("chargebacks", "Chargebacks"),
+    ("adjustments_in", "Adjustments in"),
+    ("adjustments_out", "Adjustments out"),
+    ("from_amounts", "Net the amounts, fees and tax give"),
+    ("reported", "Net the report gives, credit less debit"),
+    ("difference", "Difference: zero when every line adds up (E20)"),
+)
+# Each settlement status a figure shows: its key in a figure's field, the status, and its words.
+SETTLEMENT_STATUSES = (
+    ("matched", "matched", "Settlements matched to their bank line"),
+    ("short", "credited short", "Settlements the bank credited short (E22)"),
+    ("over", "credited over", "Settlements the bank credited over (E22)"),
+    ("missing", "missing from the bank", "Settlements with no bank line (E15)"),
+    ("ambiguous", "ambiguous", "Settlements that could pair more than one way (E16)"),
+    ("disagree", "lines disagree", "Settlements whose lines disagree (E21)"),
 )
 
 
@@ -490,6 +516,8 @@ def create_app(root: Path | None = None) -> FastAPI:
             counts, figures, statement = ledger_figures(run_id, manifest, findings)
         elif manifest["pack"]["id"] == LEDGER_BANK.id:
             counts, figures = recon_figures(run_id, manifest, findings)
+        elif manifest["pack"]["id"] == SETTLEMENT_BANK.id:
+            counts, figures = settlement_figures(run_id, manifest, findings)
         else:
             counts, figures = trade_figures(run_id, manifest, findings, excluded)
         body = {
@@ -925,6 +953,179 @@ def create_app(root: Path | None = None) -> FastAPI:
                            key=lambda line: (line["posted"], line["place"]["file"], line["sequence"])),
         }  # fmt: skip
 
+    def settlement_lines(run_id: str) -> list[dict]:
+        """The settlement report's lines, as the run stored them, in report order."""
+        lines = [item for item in store.read_output(run_id, "statement_lines.jsonl") if "entity_id" in item]
+        return sorted(lines, key=lambda line: line["sequence"])
+
+    def line_off(line: dict) -> bool:
+        """Whether a line's credit or debit does not follow from its amount, fee and tax (E20)."""
+        amount, fee, tax = (Decimal(line[key]["amount"]) for key in ("amount", "fee", "tax"))
+        debit, credit = Decimal(line["debit"]["amount"]), Decimal(line["credit"]["amount"])
+        takes = line["type"] in ("refund", "chargeback") or (line["type"] == "adjustment" and debit > 0)
+        return credit - debit != (-(amount + fee + tax) if takes else amount - fee - tax)
+
+    def flow_lines(lines: list[dict], key: str) -> list[dict]:
+        """The lines a figure of how the money flowed is made of."""
+        chosen = {
+            "payments": lambda line: line["type"] == "payment",
+            "fees": lambda line: Decimal(line["fee"]["amount"]) > 0,
+            "tax": lambda line: Decimal(line["tax"]["amount"]) > 0,
+            "refunds": lambda line: line["type"] == "refund",
+            "chargebacks": lambda line: line["type"] == "chargeback",
+            "adjustments_in": lambda line: line["type"] == "adjustment" and Decimal(line["debit"]["amount"]) == 0,
+            "adjustments_out": lambda line: line["type"] == "adjustment" and Decimal(line["debit"]["amount"]) > 0,
+            "difference": line_off,
+        }.get(key, lambda line: True)
+        return [line for line in lines if chosen(line)]
+
+    def settlement_figures(run_id: str, manifest: dict, findings: list[dict]) -> tuple[dict, list[dict]]:
+        stored = store.read_output(run_id, "settlements.json")
+        totals = stored["totals"]["settlements"]
+        awaiting = any(not rule.get("ca_confirmed") for rule in stored["rules"])
+        lines = settlement_lines(run_id)
+        figures = []
+
+        def figure(field: str, label: str, amount: str, entries: int) -> None:
+            figures.append({"id": f"{run_id}~settlements.{field}", "field": f"settlements.{field}", "label": label,
+                            "amount": amount, "entries": entries, "rule": "SETTLEMENT-BANK-TOTALS",
+                            "awaiting_ca_confirmation": awaiting})  # fmt: skip
+
+        for key, label in SETTLEMENT_FLOW:
+            figure(f"flow.{key}", label, totals["flow"][key], len(flow_lines(lines, key)))
+        for key, status, label in SETTLEMENT_STATUSES:
+            found = totals["settlements"][status]
+            figure(f"settlement.{key}", label, found["net"], found["count"])
+        unpaired = [line for line in stored["bank"] if line["status"] == "not matched" and Decimal(line["credit"]) > 0]
+        figure("bank.in", "Bank money in not paired with a settlement", totals["bank"]["not matched"]["credits"],
+               len(unpaired))  # fmt: skip
+        codes = [finding["code"] for finding in findings]
+        counts = {
+            "documents": len(manifest["inputs"]),
+            "report_lines": len(lines),
+            "settlements": len(stored["settlements"]),
+            "bank_lines": len(stored["bank"]),
+            "pairings": totals["links"],
+            "findings": len(findings),
+            "short": codes.count("E22"),
+            "missing": codes.count("E15"),
+            "ambiguous": codes.count("E16"),
+            "disagree": codes.count("E21"),
+            "lines_off": codes.count("E20"),
+            "not_settled": totals["not_settled"]["count"],
+            "pending": codes.count("E23"),
+        }
+        return counts, figures
+
+    def settlement_evidence(run_id: str, value_id: str, what: str) -> dict:
+        stored = store.read_output(run_id, "settlements.json")
+        rule = next(item for item in stored["rules"] if item["id"] == "MATCH-SETTLEMENT-BANK")
+        awaiting = any(not item.get("ca_confirmed") for item in stored["rules"])
+        days = stored["totals"]["settlements"]["days"]
+        lines = settlement_lines(run_id)
+        records = {item["id"]: item for item in store.read_output(run_id, "statement_lines.jsonl")}
+        settlements = {item["settlement"]: item for item in stored["settlements"]}
+        settlement_of = {line_id: item for item in stored["settlements"] for line_id in item["line_ids"]}
+        bank_lines = {line["line"]: line for line in stored["bank"]}
+        sides = {"left": "Report", "right": "Bank"}
+
+        def line_item(line: dict) -> dict:
+            settled = settlement_of.get(line["id"])
+            return {"id": line["id"], "sequence": line["sequence"], "status": "settled" if settled else "not settled",
+                    "link": settled["link"] if settled else None, "place": source_of(run_id, line["raw_row_id"]),
+                    "kind": f"{line['type']} {line['entity_id']}", "traded": line["created_on"],
+                    "amount": line["amount"]["amount"]}  # fmt: skip
+
+        def settlement_item(item: dict) -> dict:
+            first = records[item["line_ids"][0]]
+            return {"id": item["settlement"], "sequence": list(settlements).index(item["settlement"]) + 1,
+                    "status": item["status"], "link": item["link"], "place": source_of(run_id, first["raw_row_id"]),
+                    "kind": f"Settlement {item['settlement_id']}", "posted": item["settled_on"], "amount": item["net"]}  # fmt: skip
+
+        def bank_item(line: dict) -> dict:
+            return dict(line, id=line["line"], place=source_of(run_id, records[line["line"]]["raw_row_id"]))
+
+        if what.startswith("settlements."):
+            figure = next((item for item in settlement_figures(run_id, store.read_output(run_id, "manifest.json")["manifest"],
+                                                               [])[1] if item["field"] == what), None)  # fmt: skip
+            if figure is None:
+                raise HTTPException(404, f"no figure {value_id}")
+            group, _, key = what.removeprefix("settlements.").partition(".")
+            if group == "flow":
+                chosen = [line_item(line) for line in flow_lines(lines, key)]
+                ids = [settlement_of[item["id"]]["settlement"] if item["id"] in settlement_of else item["id"] for item in chosen]
+            elif group == "settlement":
+                status = next(status for name, status, _ in SETTLEMENT_STATUSES if name == key)
+                chosen = [settlement_item(item) for item in stored["settlements"] if item["status"] == status]
+                ids = [item["id"] for item in chosen]
+            else:
+                chosen = [bank_item(line) for line in stored["bank"]
+                          if line["status"] == "not matched" and Decimal(line["credit"]) > 0]  # fmt: skip
+                ids = [item["id"] for item in chosen]
+            return {
+                "value": {"id": value_id, "field": what, "label": figure["label"], "amount": figure["amount"]},
+                "rule": rule,
+                "awaiting_ca_confirmation": awaiting,
+                "lines": chosen,
+                "next": [f"{run_id}~{record_id}" for record_id in ids],
+            }
+        found = [record_id for record_id in [*settlements, *(line["id"] for line in lines), *bank_lines]
+                 if record_id.startswith(what)] if len(what) >= 12 else []  # fmt: skip
+        if len(found) != 1:
+            raise HTTPException(404, f"no figure, settlement or line {value_id}")
+        record_id = found[0]
+        if record_id in settlement_of:  # a settled line: its settlement
+            record_id = settlement_of[record_id]["settlement"]
+        link = next((link for link in stored["links"] if record_id in link["left"] + link["right"]), None)
+        ambiguity = next((group for group in stored["ambiguities"] if record_id in group["left"] + group["right"]), None)
+        if record_id in bank_lines and (link or ambiguity):  # a paired bank line: what it paired with
+            record_id = (link or ambiguity)["left"][0]
+        if record_id in settlements:
+            item = settlements[record_id]
+            group = link or ambiguity or {"left": [record_id], "right": []}
+            held = [settlements[key] for key in group["left"] if key in settlements]
+            report = [line_item(records[line_id]) for settlement in held for line_id in settlement["line_ids"]]
+            bank = sorted((bank_item(bank_lines[key]) for key in group["right"] if key in bank_lines),
+                          key=lambda line: (line["posted"], line["place"]["file"], line["sequence"]))  # fmt: skip
+            difference = Decimal(item["difference"])
+            said = {
+                "matched": (f"paired by {rule['id']}: the bank line prints the settlement's UTR {item['utr']}"
+                            if item["paired_by"] == "UTR"
+                            else f"paired by {rule['id']}: the same amount, posted within {days} days"),
+                "credited short": f"the bank line prints the settlement's UTR, and the bank paid {abs(difference)} less "
+                                  "than the settlement (exception E22)",
+                "credited over": f"the bank line prints the settlement's UTR, and the bank paid {abs(difference)} more "
+                                 "than the settlement (exception E22)",
+                "missing from the bank": f"no bank line prints its UTR, and none of its amount is posted within {days} "
+                                         "days (exception E15)",
+                "ambiguous": "these lines could pair more than one way, so the engine paired none (exception E16)",
+                "lines disagree": "its lines disagree on its UTR or date, so the engine did not match it (exception E21)",
+                "nothing to pay": "its lines net to nothing, so there is no bank line to find",
+            }[item["status"]]  # fmt: skip
+            label, amount, status = f"Settlement {item['settlement_id']}, settled {item['settled_on']}", item["net"], item["status"]
+        elif record_id in bank_lines:
+            line = bank_lines[record_id]
+            report, bank = [], [bank_item(line)]
+            said, status = "no settlement pairs with this bank line", line["status"]
+            label = f"{line['narration']}, {line['posted']}"
+            amount = line["credit"] if Decimal(line["credit"]) else line["debit"]
+        else:  # a line not settled yet
+            line = records[record_id]
+            report, bank = [line_item(line)], []
+            said, status = "not settled yet: it comes out of a later settlement", "not settled"
+            label, amount = f"{line['type'].capitalize()} {line['entity_id']}, {line['created_on']}", line["amount"]["amount"]
+        return {
+            "value": {"id": value_id, "field": "line", "label": label, "amount": amount},
+            "rule": rule,
+            "awaiting_ca_confirmation": awaiting,
+            "status": status,
+            "said": said,
+            "link": link,
+            "sides": sides,
+            "report": report,
+            "bank": bank,
+        }
+
     @app.get("/")
     def index() -> dict:
         return {"service": "ArthTrace", "engine": ENGINE_VERSION, "see": "/docs"}
@@ -936,6 +1137,7 @@ def create_app(root: Path | None = None) -> FastAPI:
                 "id": pack.id,
                 "version": pack.version,
                 "title": pack.title,
+                "purpose": pack.purpose,  # the purpose the client's consent must cover
                 "reads": pack.reads,
                 "inputs": list(pack.inputs),
                 "references": [reader.kind for reader in pack.references],
@@ -1320,6 +1522,8 @@ def create_app(root: Path | None = None) -> FastAPI:
                 return ledger_evidence(run_id, value_id, what)
             if workflow == LEDGER_BANK.id:
                 return recon_evidence(run_id, value_id, what)
+            if workflow == SETTLEMENT_BANK.id:
+                return settlement_evidence(run_id, value_id, what)
             pnl = store.read_output(run_id, "pnl.json")
         except NotFound as exc:
             raise fail(exc) from exc

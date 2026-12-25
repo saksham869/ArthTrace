@@ -1,6 +1,6 @@
 # ArthTrace service
 
-A small API around the engine, for the demo screens and for other systems. The calls follow the Engine Spec's internal API. It runs every workflow the engine has: ITR-3 for an F&O trader (the default), Schedule FSI for dividends from abroad, the funds ledger, and the funds ledger against the bank.
+A small API around the engine, for the demo screens and for other systems. The calls follow the Engine Spec's internal API. It runs every workflow the engine has: ITR-3 for an F&O trader (the default), Schedule FSI for dividends from abroad, the funds ledger, the funds ledger against the bank, and a payment gateway's settlements against the bank.
 
 ```bash
 cd service
@@ -17,10 +17,10 @@ Cases and runs live in `~/arth-private/service`, or wherever `ARTH_DATA` points.
 
 | Call | Does |
 |---|---|
-| `GET /workflows` | The workflows this engine runs: what each reads, the reference data it needs and the CA inputs it takes |
+| `GET /workflows` | The workflows this engine runs: what each reads, the purpose a case's consent must cover (`tax_working_paper`, or `payment_reconciliation` for settlements against the bank), the reference data it needs and the CA inputs it takes |
 | `GET /settings` | What this copy keeps for the firm that uses it: `firm_ref`, the firm's own reference (`null` until one is saved), and `data_dir`, the folder its cases are kept in |
 | `PUT /settings` | Save the firm's reference, `{"firm_ref": "FIRM-001"}`, in `settings.json` in the data folder, where it stays after a restart; the screens start each new case with it. Refused unless it is 2 to 40 letters, digits, dots, dashes or underscores starting with a letter or digit (so never a name, which has a space), and when it looks like a PAN or is `SAMPLE` |
-| `POST /samples/{workflow}` | The workflow's sample case, for a firm to look at before it gives ArthTrace a real file: made the first time under the firm reference `SAMPLE`, never the firm's own, with synthetic consent and the made-up files shipped inside the service (for `itr3_fno`, the test pack's seeded tradebooks), and run. Asked again, it answers with the same case as it stands. Returns the case, `run_id` and whether this call `made` the run |
+| `POST /samples/{workflow}` | The workflow's sample case, for a firm to look at before it gives ArthTrace a real file: made the first time under the firm reference `SAMPLE`, never the firm's own, with synthetic consent and the made-up files shipped inside the service (for `itr3_fno`, the test pack's seeded tradebooks; for `settlement_bank`, the test pack's problem month of a made-up gateway's settlements), and run. Asked again, it answers with the same case as it stands. Returns the case, `run_id` and whether this call `made` the run |
 | `GET /cases` | Every case in the data folder, the one changed last first: its references, workflow, origin, `created_at` and `updated_at`, whether consent is recorded, how many files and runs it has, its `latest_run`, and that run's `exceptions` and `open_exceptions` (those with no decision in that run). `?firm=` keeps one firm's cases. A case made before its times were kept has `created_at` null and the time its file last changed |
 | `POST /cases` | Create a case for a client reference, year and `workflow` (default `itr3_fno`), marked `real` or `synthetic` |
 | `GET /ocr` | Whether a scan can be read on this computer, asked of Tesseract each time so an install shows at once: `available`, the `tesseract` program found (named by `ARTH_TESSERACT`, on the PATH, or on Windows where its installer puts it), its `engine` version and `languages`, and when it cannot, the `problem` and how to `install` it, with the Windows installer's page as `installer` on Windows |
