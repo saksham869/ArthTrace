@@ -16,7 +16,7 @@ Packs may import the kernel; the kernel never imports a pack.
     funds_ledger.py   a funds ledger checked line by line, wired from funds
     ledger_bank.py    a funds ledger against the bank statement, wired from funds, banking and reconciliation
     settlement_bank.py  a gateway's settlements against the bank statement, wired from payments, banking and
-                      reconciliation: the first workflow of Payment Assurance
+                      reconciliation: the first workflow of Banking and Settlement
 """
 from __future__ import annotations
 

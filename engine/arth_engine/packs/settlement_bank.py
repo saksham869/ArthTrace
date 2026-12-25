@@ -1,6 +1,6 @@
 """Gateway settlements against the bank statement: every settlement matched to the bank line it was paid in.
 
-The fifth workflow, and the first of Payment Assurance. It reads a payment gateway's settlement report in
+The fifth workflow, and the first of Banking and Settlement: settlement verification and payment-to-bank matching. It reads a payment gateway's settlement report in
 ArthTrace's template (payments/adapters/settlement_report.py), as a CSV file or an Excel workbook, and the
 bank statements of the account the gateway pays into: ArthTrace's template, or a bank's own download or PDF
 statement in a layout a CA has mapped (banking/adapters/bank_map.py). It only reads: it moves no money and

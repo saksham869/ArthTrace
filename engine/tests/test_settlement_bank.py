@@ -1,4 +1,4 @@
-"""A payment gateway's settlements against the bank statement: the first workflow of Payment Assurance.
+"""A payment gateway's settlements against the bank statement: the first workflow of Banking and Settlement.
 
 Each settlement pairs with the bank line that prints its UTR, or else with the one bank line of its exact net
 within three days (MATCH-SETTLEMENT-BANK). E22 is a settlement the bank credited short or over, E15 one with no

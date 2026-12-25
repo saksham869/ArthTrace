@@ -8,7 +8,7 @@
     pending.py      SETTLEMENT-PENDING: a payment taken more than seven days before the report ends and
                     not settled (E23)
 
-Built for the first workflow of Payment Assurance: a gateway's settlements against the bank account
+Built for the first workflow of Banking and Settlement: a gateway's settlements against the bank account
 they are paid into (settlement_bank.py, with reconciliation/settlement_bank.py). Adapters for gateways'
 own reports come with consented files.
 """

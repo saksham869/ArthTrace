@@ -70,7 +70,7 @@ Five workflows run today: ITR-3 F&O (tradebooks), Schedule FSI dividends (a divi
 statement, and SBI's rates), the funds ledger (a broker's record of a client's money), the funds
 ledger against the bank (each deposit and withdrawal matched to the bank statement), and a payment
 gateway's settlements against the bank (each settlement matched to the bank line it was paid in, by its
-UTR or its amount), the first workflow of Payment Assurance.
+UTR or its amount), the first workflow of Banking and Settlement.
 
 A run's ID is the first 16 characters of its manifest hash, so the same inputs give the same run.
 Runs never change once written. Every response says whether the case holds real or synthetic data,
