@@ -2,10 +2,10 @@
 in the client's bank statement.
 
 The eighth workflow, and the sixth of Capital markets and financial evidence. It reads Form 26AS's lines of tax
-deducted (Form No. 168 from Tax Year 2026-27, and the AIS's part on TDS gives the same lines): ArthTrace's template
-(tds/adapters/lines.py) as a CSV file or an Excel workbook, or a download whose rows each name the deductor in a
-layout a CA of the firm has mapped once (tds/adapters/lines_map.py), since the department publishes no layout for its
-downloads. And it reads the client's bank statements: ArthTrace's template, or a bank's own download or PDF statement
+deducted (Form No. 168 from Tax Year 2026-27, and the AIS's part on TDS gives the same lines): Form 26AS as TRACES
+gives a taxpayer, its Text download or its HTML view saved from the browser, Part I read as downloaded
+(tds/adapters/download.py); ArthTrace's template (tds/adapters/lines.py) as a CSV file or an Excel workbook; or a
+download whose rows each name the deductor in a layout a CA of the firm has mapped once (tds/adapters/lines_map.py). And it reads the client's bank statements: ArthTrace's template, or a bank's own download or PDF statement
 in a layout a CA has mapped (banking/adapters/bank_map.py).
 
 Stage 4 checks each line's status of booking (TDS-CREDIT, E35): the return's credit is restricted to what Form 26AS
@@ -32,6 +32,7 @@ from .reconciliation import tds_bank, tds_totals, tds_workbook
 from .reconciliation.tds_bank import TdsBankMatch
 from .tds import credit
 from .tds.adapters import lines_map
+from .tds.adapters.download import Form26asDownload
 from .tds.adapters.lines import TdsLinesTemplate
 
 
@@ -94,7 +95,7 @@ TDS_BANK = WorkflowPack(
     purpose="tax_working_paper",
     inputs=(lines_map.KIND, "bank.statement"),
     required=(lines_map.KIND, "bank.statement"),
-    adapters=(TdsLinesTemplate(), BankStatementTemplate()),
+    adapters=(TdsLinesTemplate(), Form26asDownload(), BankStatementTemplate()),
     record_group="statement_lines",
     checks=(credit, bank_balance),
     match=tds_bank.run,
@@ -104,9 +105,10 @@ TDS_BANK = WorkflowPack(
     title="Tax deducted at source against the bank: every line of Form 26AS, and each payment of interest or a dividend "
     "found in the bank",
     reads=(
-        "Form 26AS's lines of tax deducted in ArthTrace's template (deductor, tan, section, transaction_date, "
-        "booking_status, booking_date, amount_paid, tax_deducted, tds_deposited, remarks) as a CSV file or an Excel "
-        "workbook, or a download in a layout the firm has mapped, and the bank statement in ArthTrace's template (date, "
+        "Form 26AS as TRACES gives it, its Text download or its HTML view saved from the browser, or its lines of tax "
+        "deducted in ArthTrace's template (deductor, tan, section, transaction_date, booking_status, booking_date, "
+        "amount_paid, tax_deducted, tds_deposited, remarks) as a CSV file or an Excel workbook, or a download in a "
+        "layout the firm has mapped, and the bank statement in ArthTrace's template (date, "
         "value_date, narration, reference, currency, debit, credit, balance), or a bank's own download or PDF statement "
         "in a layout the firm has mapped"
     ),

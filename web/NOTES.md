@@ -311,3 +311,9 @@ The website shows Form 26AS's tax deducted as built, with tax deducted checked a
 No screen changes. The engine gains `arth layout`, which prints a file's column titles and the kind of each value, never a value, a name or the file's name, so a real download in a layout ArthTrace does not read yet, such as a client's AIS or Form 26AS, can be shown to its maintainers without the file (see the README, "Showing a new layout without its values"). A locked PDF or zip asks for its password at a prompt and keeps it nowhere.
 
 The website's security section says a new file layout reaches ArthTrace as its column titles and the kind of each value, never a value, and the site counts 1,255 tests.
+
+## Update 64
+
+No screen changes. Form 26AS as TRACES gives it is read as downloaded: the text file, its columns split at ^, or the HTML view saved from the browser. The engine finds Part I by the titles its tables print, each deductor's row with its totals and the lines under it, checks that each deductor's lines add up to those totals, and passes over every other part. A case of tax deducted against the bank takes the download with no map: the uploader takes it as it takes any file, and each line opens at its own row of the download. The reader is built from public descriptions of the statement and tested on made-up files only, so a real download is checked once with `arth layout`.
+
+The website counts 1,270 tests.

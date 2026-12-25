@@ -1,7 +1,8 @@
 """The service checks Form 26AS's tax deducted against the client's bank: each line's status of booking, and each payment
 of interest or a dividend found in the bank by its net within three days, on made-up files (testpack/tds_samples.py).
 Two clicks lead from a figure to a line of Form 26AS and the bank credit it was found as, each at its place in its own
-file. A download of Form 26AS is read through a map a CA of the firm confirms once."""
+file. Form 26AS as TRACES gives it, the Text download or the saved HTML view, is read as downloaded; a download in
+another layout is read through a map a CA of the firm confirms once."""
 import io
 import json
 import sys
@@ -128,6 +129,18 @@ def test_a_download_of_form_26as_is_read_by_the_firms_map(client):
     run = run_tds(client, (tds_samples.DOWNLOAD_FILE, tds_samples.download()))
     assert run["maps"][0]["id"] == "example-form-26as"
     assert run["counts"]["pairings"] == 8 and run["exceptions_by_code"] == {"E16": 1, "E35": 3, "E36": 1}
+
+
+@pytest.mark.parametrize("name", [tds_samples.TEXT_FILE, tds_samples.PAGE_FILE])
+def test_form_26as_as_traces_gives_it_is_read_as_downloaded_with_no_map(client, name):
+    blob = tds_samples.text_download() if name == tds_samples.TEXT_FILE else tds_samples.page()
+    run = run_tds(client, (name, blob))
+    assert run["maps"] == []
+    assert run["counts"] == {"documents": 2, "tds_lines": 15, "deductors": 8, "compared": 11, "pairings": 8,
+                             "findings": 5, "not_final": 3, "no_bank_credit": 1, "ambiguous": 1}  # fmt: skip
+    found = evidence(client, figure(run, "tds.bank.found")["id"])
+    line = evidence(client, found["next"][0])
+    assert [(item["place"]["file"], item["place"]["row"]) for item in line["report"]] == [(name, 16)]
 
 
 def test_the_export_holds_tds_json(client):

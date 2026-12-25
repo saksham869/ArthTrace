@@ -14,12 +14,18 @@ statement for the year in ArthTrace's bank statement template, for checking tax 
                 statement's own column titles, dates DD-MMM-YYYY and rupees grouped the Indian way. The department
                 publishes no layout for its downloads, so this one is made up: it shows how a map reads such a file,
                 never what TRACES gives. LINES_MAP is the map a CA of the firm would make for it
-    CASE        a case.json for LINES and BANK; MAPPED_CASE for DOWNLOAD and BANK, with LINES_MAP
+    TEXT        LINES as Form 26AS's Text download lays them out, by public descriptions of the statement: ^ between
+                columns, each part's heading and its own column titles, and in Part I each deductor's row with its
+                totals above its lines; PAGE is the same statement as the HTML view saved from the browser. No real
+                file was seen to make them, so they show what the reader of the download expects, never what TRACES
+                gives; a person's own download, checked with arth layout, says whether they match
+    CASE        a case.json for LINES and BANK; MAPPED_CASE for DOWNLOAD and BANK, with LINES_MAP; TEXT_CASE for TEXT
+                and BANK
 
 Every deductor, TAN, payment and bank line here is made up: the TANs start ZZZ, which no jurisdiction uses here, and
 no employer, bank, company or department issued these files.
 
-    python3 testpack/tds_samples.py   writes them to testpack/out/tds and tds-mapped
+    python3 testpack/tds_samples.py   writes them to testpack/out/tds, tds-mapped and tds-download
 """
 from __future__ import annotations
 
@@ -196,6 +202,66 @@ LINES_MAP = {
 
 LINES_FILE, BANK_FILE = "tds-lines-2025-26.csv", "bank-2025-26.csv"
 DOWNLOAD_FILE, MAP_FILE = "form-26as-download-2025-26.csv", "example-form-26as.map.json"
+TEXT_FILE, PAGE_FILE = "form-26as-2025-26.txt", "form-26as-2025-26.html"
+CLIENT_PAN = "ZZZPZ9999Z"  # made up: no PAN starts ZZZ
+DEDUCTOR_TITLES = ["Sr. No.", "Name of Deductor", "TAN of Deductor", "", "", "", "", "Total Amount Paid / Credited",
+                   "Total Tax Deducted #", "Total TDS Deposited"]  # fmt: skip
+LINE_TITLES = ["", "Sr. No.", "Section", "Transaction Date", "Status of Booking*", "Date of Booking", "Remarks**",
+               "Amount Paid / Credited", "Tax Deducted ##", "TDS Deposited"]  # fmt: skip
+
+
+def statement(rows: tuple = LINES) -> list[list[str]]:
+    """Form 26AS's rows, cell by cell, as public descriptions of the statement lay it out (made up): the statement's
+    name, the client's details, PART-I with each deductor's row and its totals over its lines, PART-II and PART-VI with
+    no transactions, and the legend."""
+    table = [["Form 26AS", "Annual Tax Statement (made-up example, laid out from public descriptions)"],
+             ["Data updated till", "14-Nov-2026"],
+             ["Permanent Account Number (PAN)", CLIENT_PAN, "Current Status of PAN", "Active", "Financial Year",
+              "2025-26", "Assessment Year", "2026-27"],
+             ["Name of Assessee", "Example Client (made up)"],
+             ["Address of Assessee", "Example House, Example Road, Example City (made up)"],
+             ["PART-I - Details of Tax Deducted at Source"],
+             DEDUCTOR_TITLES]  # fmt: skip
+    deductors: dict[tuple[str, str], list[tuple[str, ...]]] = {}
+    for row in rows:
+        deductors.setdefault((row[0], row[1]), []).append(row)
+    for number, ((deductor, tan), lines) in enumerate(deductors.items(), start=1):
+        paid, tax, deposited = (sum(Decimal(line[index]) for line in lines) for index in (6, 7, 8))
+        table.append([str(number), deductor, tan, "", "", "", "", f"{paid:.2f}", f"{tax:.2f}", f"{deposited:.2f}"])
+        table.append(LINE_TITLES)
+        for at, (_, _, section, paid_on, status, booked_on, amount, deducted, deposit, _) in enumerate(lines, start=1):
+            table.append(["", str(at), section, _dmy(paid_on), status, _dmy(booked_on), "-", amount, deducted, deposit])
+    table += [["PART-II - Details of Tax Deducted at Source for 15G / 15H"],
+              ["Sr. No.", "Name of Deductor", "TAN of Deductor", "", "", "", "", "Total Amount Paid / Credited"],
+              ["", "Sr. No.", "Section", "Transaction Date", "Remarks**", "Amount Paid / Credited"],
+              ["No Transactions Present"],
+              ["PART-VI - Details of Tax Collected at Source"],
+              ["Sr. No.", "Name of Collector", "TAN of Collector", "", "", "", "", "Total Amount Paid / Debited",
+               "Total Tax Collected +", "Total TCS Deposited"],
+              ["No Transactions Present"],
+              ["Legends used in Form 26AS"],
+              ["*Status of Booking", "Legend", "Description"],
+              ["", "U", "Unmatched"], ["", "P", "Provisional"], ["", "F", "Final"], ["", "O", "Overbooked"]]  # fmt: skip
+    return table
+
+
+def text_download(rows: tuple = LINES) -> bytes:
+    """The statement as its Text download (made up): one line per row, ^ between the cells."""
+    return "".join("^".join(cells) + "\r\n" for cells in statement(rows)).encode("utf-8")
+
+
+def page(rows: tuple = LINES) -> bytes:
+    """The statement as its HTML view, saved from the browser (made up): a heading per part, a table per block."""
+    body = []
+    for cells in statement(rows):
+        if len(cells) == 1:
+            body.append(f"<p>{cells[0]}</p>")
+        else:
+            body.append("<table><tr>" + "".join(f"<td>{cell}</td>" for cell in cells) + "</tr></table>")
+    return ("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Form 26AS (made up)</title></head><body>"
+            + "".join(body) + "</body></html>").encode("utf-8")  # fmt: skip
+
+
 CASE = {
     "firm_ref": "FIRM-DEMO",
     "case_ref": "SYN-TDS-001",
@@ -210,6 +276,7 @@ CASE = {
     "documents": [LINES_FILE, BANK_FILE],
 }
 MAPPED_CASE = dict(CASE, case_ref="SYN-TDS-MAP", documents=[DOWNLOAD_FILE, BANK_FILE], maps=[MAP_FILE])
+TEXT_CASE = dict(CASE, case_ref="SYN-TDS-TXT", documents=[TEXT_FILE, BANK_FILE])
 
 
 def write(folder: Path) -> Path:
@@ -231,7 +298,19 @@ def write_mapped(folder: Path) -> Path:
     return folder
 
 
+def write_download(folder: Path) -> Path:
+    """Form 26AS's Text download (made up), the same statement's saved HTML view, and the bank statement, as a case
+    of the text download and the bank statement."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / TEXT_FILE).write_bytes(text_download())
+    (folder / PAGE_FILE).write_bytes(page())
+    (folder / BANK_FILE).write_bytes(bank_file())
+    (folder / "case.json").write_text(json.dumps(TEXT_CASE, indent=2) + "\n", encoding="utf-8")
+    return folder
+
+
 if __name__ == "__main__":
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / "out"
     print(write(out / "tds"))
     print(write_mapped(out / "tds-mapped"))
+    print(write_download(out / "tds-download"))
