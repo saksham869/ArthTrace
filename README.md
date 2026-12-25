@@ -13,7 +13,7 @@ This repository holds the engine, the service API around it and the screens. On 
 | `service/` | `arth_service`: a small FastAPI service around `run()` for the demo screens (see `service/README.md`) |
 | `web/` | The web app: a case from consent to the evidence pack, on the service API (see `web/README.md`; a two-minute walkthrough in `web/DEMO.md`) |
 | `packaging/` | The Windows zip a CA firm unzips and starts: a standalone Python with ArthTrace and the screens, built and started on Windows by CI, and kept for good on a release page for each version, such as `v0.1` (see `packaging/README.md`) |
-| `site/` | The public website, live at https://arthtrace.pages.dev: one page in `site/public` that tells ArthTrace as a scroll story in particles, then the four layers, a map of the engine, market figures with their sources and a real run, with its security headers; Cloudflare Pages publishes it from `main` once its check passes (see `site/README.md`) |
+| `site/` | The public website, live at https://arthtrace.pages.dev: a page in `site/public` that tells ArthTrace as a scroll story in particles, then the four layers, a map of the engine, market figures with their sources and a real run, and a page that walks a CA through a case in twelve steps on screenshots of the real program, with its security headers; Cloudflare Pages publishes it from `main` once its check passes (see `site/README.md`) |
 | `demo.sh` | Makes the test files and starts ArthTrace as one program for the demo (`arthtrace`: the screens and the service on one address) |
 
 ## Rules

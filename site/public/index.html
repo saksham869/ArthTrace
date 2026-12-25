@@ -191,7 +191,7 @@ main{position:relative;z-index:2}
 .runwrap{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:32px 64px;align-items:start}
 .runwrap .intro{position:sticky;top:110px}
 .note{margin-top:14px;font-size:14px;color:var(--dim)}
-.runwrap .btn{margin-top:26px}
+.runacts{display:flex;flex-wrap:wrap;gap:12px;margin-top:26px}
 .bar2{height:2px;margin-bottom:20px;overflow:hidden;border-radius:2px;background:rgba(255,255,255,.18)}
 .bar2 i{display:block;width:100%;height:100%;background:var(--teal);transition:width .6s}
 .log{display:grid;margin:0;padding:clamp(18px,3vw,32px);border-radius:14px;background:rgba(255,255,255,.04);outline:1px solid var(--line);outline-offset:-1px;list-style:none}
@@ -276,6 +276,7 @@ main{position:relative;z-index:2}
 <li><a href="#engine">Engine</a></li>
 <li><a href="#market">Market</a></li>
 <li><a href="#run">Real run</a></li>
+<li><a href="how-it-works/">How it works</a></li>
 <li><a href="#security">Security</a></li>
 <li><a href="#vision">Vision</a></li>
 </ul>
@@ -622,7 +623,7 @@ main{position:relative;z-index:2}
 <h2 id="run-h">Watch the engine run a case.</h2>
 <p class="lead">A trader's year of equity and F&amp;O trades, from two broker tradebooks to figures a CA can sign, with the trail behind every number.</p>
 <p class="note">The files are made up for this sample. The engine, version 0.2.0, is the real one, and the same files give the same run ID on any computer.</p>
-<button class="btn blue" type="button" id="replay">Replay the run</button>
+<div class="runacts"><button class="btn blue" type="button" id="replay">Replay the run</button><a class="btn" href="how-it-works/">How a CA uses it</a></div>
 </div>
 <div>
 <div class="bar2" aria-hidden="true"><i id="bar"></i></div>
@@ -749,6 +750,7 @@ main{position:relative;z-index:2}
 <li><a href="#platform">The platform</a></li>
 <li><a href="#engine">The engine</a></li>
 <li><a href="#run">A real run</a></li>
+<li><a href="how-it-works/">How a CA uses it</a></li>
 <li><a href="#services">What we offer</a></li>
 <li><a href="#security">Security</a></li>
 </ul></nav>

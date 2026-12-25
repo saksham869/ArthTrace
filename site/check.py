@@ -1,6 +1,7 @@
 """Checks the public website in site/public before it goes online, with the standard library only.
 
-1. Every local file a page names (in its tags, its styles and its script) is in site/public.
+1. Every local file a page names (in its tags, its styles and its script) is in site/public, found from the page's
+   own folder as a browser finds it.
 2. Nothing is loaded from another host: no script, stylesheet, font, image or frame from elsewhere. Links to other
    sites are fine, and use https.
 3. Every link to a part of a page (#name) has a part with that id.
@@ -11,7 +12,8 @@
 7. Every file in site/public is a page, a file a page uses, a font's licence, _headers, robots.txt or sitemap.xml:
    everything in that folder is public, so nothing else belongs there.
 8. The site's address is the same everywhere it is written: the canonical link, og:url, og:image, robots.txt and
-   sitemap.xml.
+   sitemap.xml. Every other page but the 404 page has its own address under it, in its canonical link and og:url,
+   and the sitemap lists it.
 9. The content security policy in _headers allows exactly the pages' own scripts, by their SHA-256.
 
 Run from the repository: python3 site/check.py. Cloudflare Pages runs it too, as the build command, so a site that
@@ -28,7 +30,7 @@ from urllib.parse import urlparse
 
 SITE = Path(__file__).resolve().parent
 PUBLIC = SITE / "public"
-PAGES = ("index.html", "404.html")  # 404.html is what the host shows for an address with no page
+PAGES = ("index.html", "how-it-works/index.html", "404.html")  # 404.html is what the host shows for an address with no page
 HEADERS = PUBLIC / "_headers"
 SITE_FILES = ("_headers", "robots.txt", "sitemap.xml")
 
@@ -100,12 +102,18 @@ class Page(HTMLParser):
             self.text.append(data)
 
 
-def local(path):
-    """The file in site/public that a path names: /fonts/a.woff2 and fonts/a.woff2 alike, and / as index.html."""
-    clean = path.split("#", 1)[0].split("?", 1)[0].lstrip("/")
+def local(path, page="index.html"):
+    """The file in site/public that a path on a page names, as a browser finds it: /fonts/a.woff2 from the top of the
+    site, fonts/a.woff2 beside the page, and a folder, such as / or how-it-works/, as its index.html. None when there
+    is no such file, or the path leads out of site/public."""
+    clean = path.split("#", 1)[0].split("?", 1)[0]
+    if not clean.startswith("/"):
+        clean = page.rpartition("/")[0] + "/" + clean
+    clean = clean.lstrip("/")
     if clean == "" or clean.endswith("/"):
         clean += "index.html"
-    return PUBLIC / clean
+    found, root = (PUBLIC / clean).resolve(), PUBLIC.resolve()
+    return found if root in found.parents and found.is_file() else None
 
 
 def script_hashes(html):
@@ -149,10 +157,10 @@ def check_page(name, problems, used):
             continue
         if url.scheme or ref.startswith("//"):
             problems.append(f"{name}: loaded from another host: {ref}")
-        elif not local(ref).is_file():
+        elif not local(ref, name):
             problems.append(f"{name}: named but not in site/public: {ref}")
         else:
-            used.add(local(ref).resolve())
+            used.add(local(ref, name))
 
     for ref in page.links:
         url = urlparse(ref)
@@ -164,8 +172,8 @@ def check_page(name, problems, used):
         elif url.scheme == "http":
             problems.append(f"{name}: a link that is not https: {ref}")
         elif not url.scheme and not ref.startswith("//"):
-            if local(ref).is_file():
-                used.add(local(ref).resolve())
+            if local(ref, name):
+                used.add(local(ref, name))
             else:
                 problems.append(f"{name}: links to a file that is not in site/public: {ref}")
 
@@ -196,15 +204,37 @@ def check_address(home, problems, used):
     image = home.meta.get("og:image", "")
     if not image.startswith(address):
         problems.append(f"og:image should be on the site's own address {address}: {image or 'missing'}")
-    elif not local(image[len(address):]).is_file():
+    elif not local(image[len(address):]):
         problems.append(f"og:image names a file that is not in site/public: {image}")
     else:
-        used.add(local(image[len(address):]).resolve())
+        used.add(local(image[len(address):]))
     robots, sitemap = PUBLIC / "robots.txt", PUBLIC / "sitemap.xml"
     if robots.is_file() and f"Sitemap: {address}sitemap.xml" not in robots.read_text(encoding="utf-8"):
         problems.append(f"robots.txt should name the sitemap as Sitemap: {address}sitemap.xml")
     if sitemap.is_file() and f"<loc>{address}</loc>" not in sitemap.read_text(encoding="utf-8"):
         problems.append(f"sitemap.xml should list the site's address <loc>{address}</loc>")
+
+
+def check_listed(pages, address, problems, used):
+    """Every page but the home page and the 404 page has its own address under the site's: its canonical link and
+    og:url name it, its og:image is on the site, and the sitemap lists it, so a search engine finds it."""
+    sitemap = PUBLIC / "sitemap.xml"
+    listed = sitemap.read_text(encoding="utf-8") if sitemap.is_file() else ""
+    for name, page in pages.items():
+        if name in ("index.html", "404.html"):
+            continue
+        own = address + (name[: -len("index.html")] if name.endswith("index.html") else name[: -len(".html")])
+        if page.canonical != own:
+            problems.append(f"{name}: its canonical link should be its own address {own}, not {page.canonical}")
+        if page.meta.get("og:url") != own:
+            problems.append(f"{name}: og:url should be its own address {own}, not {page.meta.get('og:url')}")
+        image = page.meta.get("og:image", "")
+        if image and not (image.startswith(address) and local(image[len(address):])):
+            problems.append(f"{name}: og:image should be a file on the site's own address {address}: {image}")
+        elif image:
+            used.add(local(image[len(address):]))
+        if f"<loc>{own}</loc>" not in listed:
+            problems.append(f"sitemap.xml should list {name} at its address, as <loc>{own}</loc>")
 
 
 def main():
@@ -219,6 +249,9 @@ def main():
         scripts += n
     if "index.html" in pages:
         check_address(pages["index.html"], problems, used)
+        address = pages["index.html"].canonical or ""
+        if address.startswith("https://") and address.endswith("/"):
+            check_listed(pages, address, problems, used)
 
     fonts = PUBLIC / "fonts"
     licences = set()

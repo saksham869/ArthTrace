@@ -184,7 +184,7 @@ jobs:
           ARTH_SCREENS="$GITHUB_WORKSPACE/web/out" pytest -q -rs tests/test_desktop.py
 
   site:
-    # The public website in site/public: one page and its files, with no build step.
+    # The public website in site/public: its pages and their files, with no build step.
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -192,7 +192,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Every file the page names is there, nothing loads from another host, every link works, no contact details, every font with its licence, and the security policy allows the page script by its hash
+      - name: Every file the pages name is there, nothing loads from another host, every link works, no contact details, every font with its licence, every page in the sitemap, and the security policy allows the page script by its hash
         run: python3 site/check.py
 
   windows-zip:

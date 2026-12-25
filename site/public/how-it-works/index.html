@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How a CA uses ArthTrace: twelve steps on the real screens</title>
+<meta name="description" content="Twelve steps on the real screens of ArthTrace, from opening the program to downloading the evidence pack, with every figure traced to the row of the client's file it came from.">
+<meta name="theme-color" content="#000000">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="ArthTrace">
+<meta property="og:title" content="How a CA uses ArthTrace">
+<meta property="og:description" content="Twelve steps on the real screens, from opening the program to downloading the evidence pack, with every figure traced to the row it came from.">
+<link rel="canonical" href="https://arthtrace.pages.dev/how-it-works/">
+<meta property="og:url" content="https://arthtrace.pages.dev/how-it-works/">
+<meta property="og:image" content="https://arthtrace.pages.dev/social.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The ArthTrace logo drawn in points of light, under the words: Every financial number, traced to where it came from.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/logo/mark-64.png">
+<link rel="preload" href="/fonts/instrument-serif-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/instrument-sans-400.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:"Instrument Serif";font-weight:400;font-display:swap;src:url(/fonts/instrument-serif-400.woff2) format("woff2")}
+@font-face{font-family:"Instrument Sans";font-weight:400;font-display:swap;src:url(/fonts/instrument-sans-400.woff2) format("woff2")}
+@font-face{font-family:"Instrument Sans";font-weight:600;font-display:swap;src:url(/fonts/instrument-sans-600.woff2) format("woff2")}
+@font-face{font-family:"JetBrains Mono";font-weight:400;font-display:swap;src:url(/fonts/jetbrains-mono-400.woff2) format("woff2")}
+@font-face{font-family:Unbounded;font-weight:600;font-display:swap;src:url(/fonts/unbounded-600.woff2) format("woff2")}
+@font-face{font-family:"Rupee Text";font-weight:100 900;font-display:swap;unicode-range:U+20B9;src:url(/fonts/rupee-text.woff2) format("woff2")}
+:root{color-scheme:dark;--ink:#f3f5ff;--mist:#bfc7ee;--dim:#9aa5d8;--line:rgba(255,255,255,.13);--line2:rgba(255,255,255,.26);--teal:#19e0cc;--blue:#3d5cff;--link:#a3b3ff;--serif:"Instrument Serif","Rupee Text",Georgia,serif;--sans:"Instrument Sans","Rupee Text",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--brand:Unbounded,system-ui,sans-serif;--pad:max(5vw,20px);--gut:84px;--node:44px}
+*{box-sizing:border-box;min-width:0}
+html{background:#000}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+body{margin:0;color:var(--ink);font:17px/1.6 var(--sans);-webkit-font-smoothing:antialiased;background:#000 radial-gradient(1100px 620px at 78% -8%,rgba(61,92,255,.2),rgba(0,0,0,0) 62%) no-repeat}
+h1,h2,h3,p,ol,figure{margin:0}
+ol{padding:0;list-style:none}
+a{color:var(--link);text-underline-offset:3px}
+b{font-weight:600;color:var(--ink)}
+.nw{white-space:nowrap}
+img{display:block;max-width:100%}
+:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.skip{position:absolute;left:var(--pad);top:-60px;z-index:9;padding:10px 16px;border-radius:6px;background:#fff;color:#000;font-weight:600;text-decoration:none}
+.skip:focus{top:12px}
+
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1240px;margin:0 auto;padding:20px var(--pad)}
+.brand{display:flex;align-items:center;gap:10px;color:#fff;text-decoration:none;font:600 18px/1 var(--brand);letter-spacing:-.01em}
+.mk{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:8px;background:#fff}
+.mk img{width:25px;height:auto}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 20px;border-radius:6px;border:1px solid rgba(255,255,255,.42);background:rgba(0,0,0,.35);color:#fff;font:600 15px/1 var(--sans);text-decoration:none;white-space:nowrap}
+.btn:hover{background:rgba(255,255,255,.1)}
+.btn.blue{background:var(--blue);border-color:var(--blue)}
+.btn.blue:hover{background:#5370ff}
+
+.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:56px 72px;align-items:center;max-width:1240px;margin:0 auto;padding:clamp(40px,7vw,104px) var(--pad) clamp(72px,9vw,132px)}
+h1{font:400 clamp(50px,7.2vw,104px)/.96 var(--serif);letter-spacing:-.015em;text-wrap:balance}
+.lead{max-width:34em;margin-top:26px;font-size:clamp(18px,1.5vw,20px);color:var(--mist)}
+.where{max-width:34em;margin-top:16px;color:var(--mist)}
+.note{max-width:36em;margin-top:22px;padding-top:16px;border-top:1px solid var(--line);font-size:14px;color:var(--dim)}
+
+.trace{padding:28px 0 0}
+.trace ol ol{margin:16px 0 0 9px;padding-left:24px;border-left:2px solid var(--teal)}
+.trace li+li{margin-top:16px}
+.tl{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:4px 20px}
+.t2 .tl{display:block}
+.what{color:var(--ink);text-wrap:balance}
+.amt{font-variant-numeric:tabular-nums;white-space:nowrap}
+.t0>li>.tl .what{font-size:18px}
+.t0>li>.tl .amt{font:400 clamp(40px,4.6vw,60px)/1 var(--serif);color:#fff}
+.t1>li>.tl .amt{font:400 clamp(28px,3vw,36px)/1 var(--serif);color:#fff}
+.how{margin-top:4px;font-size:15px;color:var(--dim)}
+.t2 li{position:relative}
+.t2 li::before{content:"";position:absolute;left:-24px;top:.8em;width:16px;border-top:2px solid var(--teal)}
+.src{display:block;margin-top:2px;font:400 13.5px/1.5 var(--mono);color:var(--teal)}
+.trace figcaption{margin-top:22px;font-size:14px;color:var(--dim)}
+
+.steps{position:relative;max-width:1240px;margin:0 auto;padding:0 var(--pad)}
+.steps::before{content:"";position:absolute;top:10px;bottom:24px;left:calc(var(--pad) + var(--gut) / 2 - 1px);width:2px;background:linear-gradient(var(--teal),rgba(25,224,204,.35) 85%,rgba(25,224,204,0))}
+.phase{position:relative;padding-left:var(--gut)}
+.phase+.phase{margin-top:clamp(40px,5vw,72px)}
+.phase>h2{position:relative;margin-bottom:clamp(36px,4vw,56px);font:400 clamp(36px,4.4vw,60px)/1.02 var(--serif);letter-spacing:-.01em}
+.phase>h2::before{content:"";position:absolute;left:calc(var(--gut) / -2 - 7px);top:.42em;width:14px;height:14px;border-radius:3px;background:var(--teal);transform:rotate(45deg)}
+.step{position:relative}
+.step+.step{margin-top:clamp(64px,8vw,112px)}
+.step h3{position:relative;font:600 clamp(21px,2vw,25px)/1.25 var(--sans)}
+.n{position:absolute;left:calc(var(--gut) / -2 - var(--node) / 2);top:50%;display:grid;place-items:center;width:var(--node);height:var(--node);margin-top:calc(var(--node) / -2);border:2px solid var(--teal);border-radius:50%;background:#000;color:#fff;font:600 16px/1 var(--brand)}
+.step p{max-width:62ch;margin-top:10px;color:var(--mist)}
+.shot{margin-top:26px;overflow:hidden;border:1px solid var(--line2);border-radius:10px;background:#fff;box-shadow:0 44px 100px -56px rgba(61,92,255,.6)}
+.shot img{width:100%;height:auto}
+
+.end{max-width:1240px;margin:0 auto;padding:clamp(96px,11vw,160px) var(--pad) clamp(80px,9vw,128px)}
+.end h2{font:400 clamp(38px,4.8vw,64px)/1.04 var(--serif);letter-spacing:-.01em;max-width:18ch}
+.end p{max-width:40em;margin-top:16px;color:var(--mist)}
+.ctas{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
+
+.foot{border-top:1px solid var(--line)}
+.fwrap{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:20px 32px;max-width:1240px;margin:0 auto;padding:36px var(--pad) 44px}
+.fwrap nav{display:flex;flex-wrap:wrap;gap:4px 20px}
+.fwrap nav a{display:inline-block;padding:10px 0;color:var(--mist);font-size:15px}
+.fine{width:100%;font-size:13px;color:var(--dim)}
+
+@media (max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.tl{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:640px){
+:root{--gut:46px;--node:32px}
+.n{font-size:13px}
+.shot{margin-left:calc(var(--gut) * -1)}
+.top .btn{padding:0 14px}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#steps">Skip to the steps</a>
+<header class="top">
+<a class="brand" href="/"><span class="mk"><img src="/logo/mark-64.png" width="97" height="64" alt=""></span>ArthTrace</a>
+<a class="btn" href="/#run">Watch a real run</a>
+</header>
+
+<main>
+<section class="hero" aria-labelledby="title">
+<div>
+<h1 id="title">How a CA uses ArthTrace</h1>
+<p class="lead">Twelve steps on the real screens, from opening the program to downloading the evidence pack. On the way, every figure leads back to the row of the client&#39;s file it came from.</p>
+<p class="where">ArthTrace runs on the firm&#39;s own computer and opens in the browser, like a website. The cases and the client&#39;s files stay on that computer.</p>
+<p class="note">These are the screens of ArthTrace, engine version 0.2.0. Every file in them is made up: two sample broker tradebooks for <span class="nw">FY 2025-26</span>.</p>
+</div>
+<figure class="trace" aria-labelledby="trace-cap">
+<ol class="t0">
+<li>
+<div class="tl"><span class="what">F&amp;O gross profit or loss</span><span class="amt">₹4,77,541.75</span></div>
+<p class="how">45 closed quantities, matched first in, first out</p>
+<ol class="t1">
+<li>
+<div class="tl"><span class="what">BANKNIFTY 24 Apr 2025 53100&nbsp;CE, 90&nbsp;closed</span><span class="amt">₹24,552.00</span></div>
+<p class="how">(563 sold − 290.2 bought) × 90</p>
+<ol class="t2">
+<li><div class="tl"><span class="what">Bought 90 at 290.2 on 16 Apr 2025</span><span class="src">tradebook-FO-2025-26.csv, row 2</span></div></li>
+<li><div class="tl"><span class="what">Sold 90 at 563 on 16 Apr 2025</span><span class="src">tradebook-FO-2025-26.csv, row 8</span></div></li>
+</ol>
+</li>
+</ol>
+</li>
+</ol>
+<figcaption id="trace-cap">One figure from the sample run, followed down to the two rows of the file it came from. Steps 7 to 10 show the same trail on the screens.</figcaption>
+</figure>
+</section>
+
+<div class="steps" id="steps">
+
+<section class="phase" aria-labelledby="open-h">
+<h2 id="open-h">Open a case</h2>
+<ol class="list" role="list">
+<li class="step" id="step-1">
+<h3><span class="n">1</span> Set up the firm</h3>
+<p>Start ArthTrace on the firm&#39;s computer. The first time, it asks for the firm&#39;s reference, a short code such as <span class="nw">FIRM-SHARMA</span>. Type it and press <b>Save and start a case</b>. Every case is filed under that reference, and it is printed on every working paper.</p>
+<figure class="shot"><img src="/how-it-works/01-firm.webp" width="1600" height="711" alt="The first screen, Set up ArthTrace for your firm, with FIRM-SHARMA typed as the firm reference and the Save and start a case button ringed. Below it, the screen offers a sample case to see a finished run first." decoding="async"></figure>
+</li>
+<li class="step" id="step-2">
+<h3><span class="n">2</span> Choose the workflow</h3>
+<p>Pick what the engine should check. Here it is <b><span class="nw">ITR-3</span> for a trader with equity and F&amp;O activity</b>. Each workflow reads its own statements and applies its own rules. Then press <b>Continue</b>.</p>
+<figure class="shot"><img src="/how-it-works/02-workflow.webp" width="1600" height="456" alt="The New case screen at its first step, Workflow, with the card ITR-3 for a trader with equity and F&amp;O activity chosen and ringed, beside the cards for dividends received from abroad and a broker's funds ledger." loading="lazy" decoding="async"></figure>
+</li>
+<li class="step" id="step-3">
+<h3><span class="n">3</span> Open a case for the client</h3>
+<p>Give the client a reference such as <span class="nw">CLIENT-0042</span>, never their name or PAN, and choose the tax year. Under Source files, choose <b>Real client files</b> for a client&#39;s statements, or <b>Synthetic test data</b> for made-up files like these. Then press <b>Create case</b>.</p>
+<figure class="shot"><img src="/how-it-works/03-case.webp" width="1600" height="1000" alt="The Case details step: firm reference FIRM-SHARMA, client reference CLIENT-0042 ringed, tax year FY 2025-26, and Source files set to Synthetic test data, above the Create case button." loading="lazy" decoding="async"></figure>
+</li>
+<li class="step" id="step-4">
+<h3><span class="n">4</span> Record consent</h3>
+<p>Before any file goes in, record the client&#39;s consent: the version of the notice they agreed to and how they gave it, such as a signed form. A run is refused without it. Made-up files get a test consent instead, which is never shown as a real client&#39;s. Press <b>Record consent</b>, then <b>Continue</b>.</p>
+<figure class="shot"><img src="/how-it-works/04-consent.webp" width="1600" height="1000" alt="The Consent step for this case of made-up files: it records the test consent, notice version synthetic-v1, with its box ticked and the Record consent button ringed." loading="lazy" decoding="async"></figure>
+</li>
+<li class="step" id="step-5">
+<h3><span class="n">5</span> Add the client&#39;s files</h3>
+<p>Drop in the statements as the broker issued them, or press <b>browse files</b>. Each file is checked as a run would check it: one ArthTrace cannot read is refused with its reason, and each one it takes says <b>Added to the case</b>. Then press <b>Continue</b>.</p>
+<figure class="shot"><img src="/how-it-works/05-files.webp" width="1600" height="808" alt="The Source documents step: below the area to drop files, the two tradebooks, tradebook-EQ-2025-26.csv and tradebook-FO-2025-26.csv, each marked Added to the case and ringed, then listed in the case with their size and SHA-256." loading="lazy" decoding="async"></figure>
+</li>
+</ol>
+</section>
+
+<section class="phase" aria-labelledby="run-h">
+<h2 id="run-h">Run the engine</h2>
+<ol class="list" role="list">
+<li class="step" id="step-6">
+<h3><span class="n">6</span> Check, then run</h3>
+<p>The last step lists what the run will read: the workflow, the case, the consent and the files, each with its tick. Press <b>Run reconciliation</b>.</p>
+<figure class="shot"><img src="/how-it-works/06-run.webp" width="1600" height="1000" alt="The Review and run step, with a tick beside the workflow, the case, the consent and the two source documents, and the Run reconciliation button ringed." loading="lazy" decoding="async"></figure>
+</li>
+<li class="step" id="step-7">
+<h3><span class="n">7</span> Read the figures</h3>
+<p>The run gives the figures for the return under their schedule headings, each with the rule that made it, such as an F&amp;O gross profit of ₹4,77,541.75 under <span class="nw">PNL-FIFO</span>. A figure says <b>Awaiting CA confirmation</b> while its rule waits for a CA of the firm to confirm it; once it is confirmed, each case&#39;s next run records the sign-off.</p>
+<figure class="shot"><img src="/how-it-works/07-figures.webp" width="1600" height="1000" alt="The run's page for CLIENT-0042, FY 2025-26: its run ID, engine 0.2.0 and the manifest's SHA-256, a note that two rules await a CA's sign-off, and the figures, starting with F&amp;O gross profit or loss of ₹4,77,541.75, whose Evidence button is ringed." loading="lazy" decoding="async"></figure>
+</li>
+</ol>
+</section>
+
+<section class="phase" aria-labelledby="proof-h">
+<h2 id="proof-h">Check the evidence</h2>
+<ol class="list" role="list">
+<li class="step" id="step-8">
+<h3><span class="n">8</span> Open a figure&#39;s evidence</h3>
+<p>Press <b>Evidence</b> beside a figure. It lists everything that makes the figure up: for the gross profit, 45 closed quantities, matched first in, first out.</p>
+<figure class="shot"><img src="/how-it-works/08-evidence.webp" width="1600" height="1000" alt="The evidence for F&amp;O gross profit or loss, ₹4,77,541.75: a table of closed quantities with the instrument, quantity, bought, sold and profit or loss, the first one, a BANKNIFTY option making ₹24,552.00, ringed." loading="lazy" decoding="async"></figure>
+</li>
+<li class="step" id="step-9">
+<h3><span class="n">9</span> Open one of them</h3>
+<p>Choose one to see its sum, (563 sold − 290.2 bought) × 90 = ₹24,552.00, and the two trades behind it, each with its file and row.</p>
+<figure class="shot"><img src="/how-it-works/09-trade.webp" width="1600" height="1000" alt="One closed quantity, BANKNIFTY 53100 CE expiring 24 April 2025, 90 closed for ₹24,552.00: its sum, (563 sold − 290.2 bought) × 90, and its two trades, the buy at row 2 and the sale at row 8 of tradebook-FO-2025-26.csv, with the first Source line button ringed." loading="lazy" decoding="async"></figure>
+</li>
+<li class="step" id="step-10">
+<h3><span class="n">10</span> See the line in the file</h3>
+<p>Press <b>Source line</b>. ArthTrace shows that row of the broker&#39;s file with every cell as the file wrote it, and marks the cells the engine read.</p>
+<figure class="shot"><img src="/how-it-works/10-source.webp" width="1600" height="1000" alt="Row 2 of tradebook-FO-2025-26.csv, trade 10000290 as the tradebook has it, ringed: every cell from auction to trade_type as the file wrote it, with the cells the engine read marked." loading="lazy" decoding="async"></figure>
+</li>
+<li class="step" id="step-11">
+<h3><span class="n">11</span> Decide each exception</h3>
+<p>What the engine could not settle on its own waits for a CA. Here it found the same trade written twice, in rows 11 and 12, and counted it once. Choose <b>Accept</b>, <b>Reject</b> or <b>Note</b>, with a reviewer reference such as <span class="nw">CA-01</span>. A decision makes a new run; this one stays as it is.</p>
+<figure class="shot"><img src="/how-it-works/11-exception.webp" width="1600" height="1000" alt="Exception E4, The same record appears twice and is counted once, for the trade in rows 11 and 12 of the file, with what it sets aside, and the three decisions, Accept, Reject and Note, ringed above the reviewer reference field." loading="lazy" decoding="async"></figure>
+</li>
+</ol>
+</section>
+
+<section class="phase" aria-labelledby="hand-h">
+<h2 id="hand-h">Hand it over</h2>
+<ol class="list" role="list">
+<li class="step" id="step-12">
+<h3><span class="n">12</span> Download the evidence pack</h3>
+<p>Press <b>Download evidence pack</b>. The zip holds the working paper in Excel, with its formulas, and the run&#39;s records: everything a reviewer needs to check the run without ArthTrace. The client&#39;s own files are not in it.</p>
+<figure class="shot"><img src="/how-it-works/12-evidence-pack.webp" width="1600" height="1000" alt="The Evidence pack section: the working paper with its formulas, the manifest and its hash, the exceptions, the source files' names, sizes and SHA-256, and the figures, with a note that open exceptions are included as open and the Download evidence pack button ringed." loading="lazy" decoding="async"></figure>
+</li>
+</ol>
+</section>
+
+</div>
+
+<section class="end" aria-labelledby="end-h">
+<h2 id="end-h">See the engine run a case</h2>
+<p>The home page runs the same engine on the same made-up tradebooks, stage by stage, with the trail behind every number.</p>
+<div class="ctas"><a class="btn blue" href="/#run">Watch a real run</a><a class="btn" href="https://github.com/saksham869/ArthTrace">Read the code on GitHub</a></div>
+</section>
+</main>
+
+<footer class="foot">
+<div class="fwrap">
+<a class="brand" href="/"><span class="mk"><img src="/logo/mark-64.png" width="97" height="64" alt=""></span>ArthTrace</a>
+<nav aria-label="Site"><a href="/">Home</a><a href="/#run">A real run</a><a href="https://github.com/saksham869/ArthTrace">GitHub</a></nav>
+<p class="fine">© 2026 ArthTrace. All rights reserved.</p>
+</div>
+</footer>
+</body>
+</html>
