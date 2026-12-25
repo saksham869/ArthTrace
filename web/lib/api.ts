@@ -600,13 +600,32 @@ export type CheckedBankPayment = {
   reason: string;
 };
 
+// A line of a payment gateway's settlement report as a tried map reads it.
+export type CheckedSettlementLine = {
+  page?: number | null; // a PDF's
+  row: number;
+  type: "payment" | "refund" | "chargeback" | "adjustment";
+  entity_id: string;
+  order_id: string; // "" where the report gives none
+  created_on: string;
+  amount: string;
+  fee: string;
+  tax: string;
+  net: string; // what the line gave its settlement, below zero for what it took
+  currency: string;
+  settlement_id: string; // "" while the line is not settled
+  settlement_utr: string; // "" where the report gives none
+  settled_on: string; // "" while the line is not settled
+};
+
 export type StatusTotal = { count: number; amount: string };
 
 export type CurrencyTotal = { currency: string; gross: string; tax_withheld: string; count: number };
 
 // A map tried on a file, as a run would read it. fits false: said is why. Else refused is the first row the map
 // refuses, in the engine's words, or the records it read (the first 50) and what its kind says of them all: a
-// bank statement's balances, a dividend list's totals by currency, with summary in a sentence.
+// bank statement's balances, a dividend list's totals by currency, a payment file's or a settlement report's
+// totals, with summary in a sentence.
 export type MapCheck = {
   kind?: string;
   fits: boolean;
@@ -622,7 +641,7 @@ export type MapCheck = {
   count?: number;
   balances_follow?: boolean;
   breaks?: number;
-  lines?: (CheckedLine | CheckedDividend | CheckedPayment | CheckedBankPayment)[];
+  lines?: (CheckedLine | CheckedDividend | CheckedPayment | CheckedBankPayment | CheckedSettlementLine)[];
   rows?: [number, number];
   opening?: string;
   closing?: string;
@@ -636,6 +655,14 @@ export type MapCheck = {
   returned?: StatusTotal;
   with_payment_id?: number;
   names_debit_account?: boolean;
+  settlements?: number; // a settlement report's, as are with_utr, settled_net, not_settled and each type's total
+  with_utr?: number;
+  settled_net?: string;
+  not_settled?: StatusTotal;
+  payment?: StatusTotal;
+  refund?: StatusTotal;
+  chargeback?: StatusTotal;
+  adjustment?: StatusTotal;
   summary?: string;
 };
 

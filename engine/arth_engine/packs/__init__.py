@@ -8,10 +8,10 @@ Packs may import the kernel; the kernel never imports a pack.
     foreign_income/   dividends from abroad: the dividend schedule, FSI-DIVIDENDS, the FSI workbook
     funds/            a client's money at a broker: the funds ledger, LEDGER-BALANCE, LEDGER-TOTALS
     india_tax/        Indian tax rules several workflows share, such as FX-SBI-TT for foreign income
-    payments/         a payment gateway's settlement report: the template, SETTLEMENT-LINES, SETTLEMENT-SAME and
-                      SETTLEMENT-PENDING
-    assurance/        a company's approved payments and its bank's payment report: the two templates, and
-                      PAYMENT-APPROVER
+    payments/         a payment gateway's settlement report: the template, the map of a gateway's own report,
+                      SETTLEMENT-LINES, SETTLEMENT-SAME and SETTLEMENT-PENDING
+    assurance/        a company's approved payments and its bank's payment report: the two templates, the maps
+                      of an ERP's and a bank's own files, and PAYMENT-APPROVER
     reconciliation/   two sources paired: MATCH-LEDGER-BANK, MATCH-SETTLEMENT-BANK and MATCH-PAYMENT-EXECUTION, their
                       totals and working papers
     itr3_fno.py       ITR-3 for a trader with equity and F&O activity, wired from capital_markets

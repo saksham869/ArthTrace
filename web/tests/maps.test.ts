@@ -22,6 +22,7 @@ import {
   place,
   REPORT_KIND,
   samplesUnder,
+  SETTLEMENT_KIND,
   stillNeeded,
   teachableKinds,
   titleKey,
@@ -253,6 +254,8 @@ describe("when a refused upload can be mapped", () => {
   it("offers both kinds a payments case reads, in the workflow's order, for the CA to say which the file is", () => {
     const payments = { maps: ["company.approved_payments", "bank.payment_report"] };
     expect(teachableKinds(payments, "erp-export.xlsx", 422, unknown)).toEqual(["company.approved_payments", "bank.payment_report"]);
+    const settlements = { maps: ["gateway.settlement_report", "bank.statement"] };
+    expect(teachableKinds(settlements, "gateway-export.csv", 422, unknown)).toEqual(["gateway.settlement_report", "bank.statement"]);
   });
 
   it("does not for another form, another refusal, a kind the screen cannot build, or a workflow that reads no maps", () => {
@@ -587,5 +590,47 @@ describe("a map of a bank's payment report", () => {
     const map = buildMap(marked, HEADER_B, 1, FORMAT, REPORT);
     expect([map.types, map.sides, map.tax_sign]).toEqual([{ SUCCESS: "paid", FAILED: "rejected", RETURNED: "returned" }, undefined, undefined]);
     expect(describeMap(map)).toEqual(expect.arrayContaining([["Status marks", "SUCCESS paid, FAILED rejected, RETURNED returned"]]));
+  });
+});
+
+describe("a map of a gateway's settlement report", () => {
+  const SETTLE = KINDS[SETTLEMENT_KIND];
+  const HEADER_G = ["Txn Id", "Txn Type", "Order Ref", "Txn Date", "Amount", "Gateway Fee", "GST on Fee", "Net Amount", "Settlement Id", "Settlement UTR", "Settlement Date"];
+  const columns = { entity_id: "Txn Id", created_on: "Txn Date", amount: "Amount", fee: "Gateway Fee", settlement_id: "Settlement Id", settled_on: "Settlement Date" };
+  const report = (changes: Partial<MapDraft> = {}): MapDraft => ({
+    ...emptyDraft(SETTLE),
+    headerRow: 4,
+    columns,
+    dates: "DD-MM-YYYY",
+    numbers: "1,23,456.78",
+    end: "Total",
+    title: "Example Gateway (made up): settlement report",
+    ...changes,
+  });
+
+  it("needs a debit and a credit column, or one net column, for what each line gave or took", () => {
+    expect(stillNeeded(report(), SETTLE)).toEqual(["a column for Debit", "a column for Credit"]);
+    expect(stillNeeded(report({ amounts: "one" }), SETTLE)).toEqual(["a column for Net"]);
+    const net = report({ amounts: "one", columns: { ...columns, net: "Net Amount", tax: "GST on Fee" } });
+    expect(stillNeeded(net, SETTLE)).toEqual([]);
+    const map = buildMap(net, HEADER_G, 1, FORMAT, SETTLE);
+    expect([map.columns.net, map.columns.debit, map.columns.tax, map.currency, map.order, map.types]).toEqual(["Net Amount", undefined, "GST on Fee", "INR", undefined, undefined]);
+  });
+
+  it("reads every line as a payment without a type column, and asks what each type means once one is chosen", () => {
+    const typed = report({ amounts: "one", columns: { ...columns, net: "Net Amount", type: "Txn Type" } });
+    expect(stillNeeded(typed, SETTLE)).toEqual(["which type means a payment, and what each other type means"]);
+    expect(stillNeeded({ ...typed, sides: { Refund: "refund" } }, SETTLE)).toEqual(["which type means a payment, and what each other type means"]);
+    const marked = { ...typed, sides: { Sale: "payment", Refund: "refund", Dispute: "chargeback", Adjustment: "adjustment" } } as MapDraft;
+    expect(stillNeeded(marked, SETTLE)).toEqual([]);
+    const map = buildMap(marked, HEADER_G, 1, FORMAT, SETTLE);
+    expect([map.types, map.sides]).toEqual([{ Sale: "payment", Refund: "refund", Dispute: "chargeback", Adjustment: "adjustment" }, undefined]);
+    expect(describeMap(map)).toEqual(expect.arrayContaining([["Types", "Sale payment, Refund refund, Dispute chargeback, Adjustment adjustment"]]));
+    const untyped = buildMap(report({ amounts: "one", columns: { ...columns, net: "Net Amount" }, sides: { Sale: "payment" } }), HEADER_G, 1, FORMAT, SETTLE);
+    expect(untyped.types).toBeUndefined();
+  });
+
+  it("words its guidance for a settlement report's own rows", () => {
+    expect([SETTLE.rowNoun, SETTLE.endExample, SETTLE.skipExample, SETTLE.skipPlaceholder]).toEqual(["report line", "Total", "a settlement's subtotal", "Settlement total"]);
   });
 });

@@ -10,12 +10,13 @@ export const BANK_KIND = "bank.statement";
 export const DIVIDEND_KIND = "foreign.dividends";
 export const APPROVED_KIND = "company.approved_payments";
 export const REPORT_KIND = "bank.payment_report";
+export const SETTLEMENT_KIND = "gateway.settlement_report";
 
 export type FieldSpec = { field: string; label: string; help: string };
 
 // What a map of one kind of document names, and which of a map's parts it gives, as the engine's adapter
-// for that kind reads it: packs/banking/adapters/bank_map.py, packs/foreign_income/adapters/dividend_map.py, and
-// packs/assurance/adapters/approved_map.py and report_map.py.
+// for that kind reads it: packs/banking/adapters/bank_map.py, packs/foreign_income/adapters/dividend_map.py,
+// packs/assurance/adapters/approved_map.py and report_map.py, and packs/payments/adapters/settlement_map.py.
 export type KindSpec = {
   kind: string;
   document: string; // what the file is, for people
@@ -222,6 +223,59 @@ export const KINDS: Record<string, KindSpec> = {
     wrapping: ["beneficiary", "reason"],
     currencyNeed: "a currency column, or the three-letter currency every line is in",
   },
+  [SETTLEMENT_KIND]: {
+    kind: SETTLEMENT_KIND,
+    document: "settlement report",
+    noun: ["line", "lines"],
+    required: [
+      { field: "entity_id", label: "Line id", help: "The gateway's own id for the payment, refund or other line." },
+      { field: "created_on", label: "Date", help: "The day of the payment, refund or other line." },
+      { field: "amount", label: "Amount", help: "What the line was for, before the gateway's fee." },
+      { field: "fee", label: "Fee", help: "The gateway's fee for the line. If it includes its tax, leave Tax on the fee unset." },
+      { field: "settlement_id", label: "Settlement", help: "The settlement the line was paid out in, empty while it is not settled." },
+      { field: "settled_on", label: "Settled on", help: "The day that settlement was paid out." },
+    ],
+    optional: [
+      { field: "type", label: "Type", help: "Whether a line is a payment, refund, chargeback or adjustment. Without it, every line reads as a payment." },
+      { field: "tax", label: "Tax on the fee", help: "The tax on the gateway's fee, if the file prints it on its own." },
+      { field: "settlement_utr", label: "UTR", help: "The settlement's bank transfer reference. Without it, settlements pair with the bank by amount and date." },
+      { field: "order_id", label: "Order id", help: "The merchant's order the line belongs to." },
+      { field: "currency", label: "Currency", help: "Only if the file prints each line's currency." },
+    ],
+    amounts: {
+      two: [
+        { field: "debit", label: "Debit", help: "What a refund or a chargeback took from its settlement." },
+        { field: "credit", label: "Credit", help: "What a payment gave its settlement, after the fee and tax." },
+      ],
+      one: [{ field: "net", label: "Net", help: "What each line gave its settlement, written below zero for what it took." }],
+    },
+    amountsLabels: ["Debit and credit columns", "One net column"],
+    markerField: "type",
+    markerAlone: true,
+    markerPart: "types",
+    markerOptions: [
+      { value: "payment", label: "A payment" },
+      { value: "refund", label: "A refund" },
+      { value: "chargeback", label: "A chargeback" },
+      { value: "adjustment", label: "An adjustment" },
+    ],
+    markerNeed: ["payment"],
+    markerAsk: "which type means a payment, and what each other type means",
+    markerWords: "Types",
+    order: false,
+    marks: false,
+    currencyColumn: true,
+    dateField: "created_on",
+    numberField: "amount",
+    numberLabel: "amount",
+    rowNoun: "report line",
+    endExample: "Total",
+    skipExample: "a settlement's subtotal",
+    skipPlaceholder: "Settlement total",
+    compared: "with the report as the gateway gave it: their dates, types, amounts and settlements",
+    wrapping: [],
+    currencyNeed: "a currency column, or the three-letter currency every line is in",
+  },
 };
 const BANK = KINDS[BANK_KIND];
 
@@ -232,7 +286,20 @@ const MAX_TITLES = 100;
 const MAX_TITLE = 200;
 export const MAX_SIDES = 6;
 
-export type Side = "" | "debit" | "credit" | "dividend" | "tax" | "other" | "paid" | "rejected" | "returned";
+export type Side =
+  | ""
+  | "debit"
+  | "credit"
+  | "dividend"
+  | "tax"
+  | "other"
+  | "paid"
+  | "rejected"
+  | "returned"
+  | "payment"
+  | "refund"
+  | "chargeback"
+  | "adjustment";
 
 export type MapDraft = {
   headerRow: number | null; // the file's row number of the header, as a person finds it; a PDF's line on its page

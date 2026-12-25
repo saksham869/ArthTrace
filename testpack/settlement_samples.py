@@ -13,11 +13,17 @@ statement of the account it pays into, for reconciling settlements against the b
                 of the third settlement's amount the day after the first (E16), and a payment taken on 12 March and
                 not settled by the report's end on 30 March (E23)
     WORKBOOK    REPORT as an Excel workbook a CA might keep: dates as date cells, amounts as numbers
-    CASE        a case.json for REPORT and BANK; PROBLEM_CASE for PROBLEMS and PROBLEM_BANK
+    GATEWAY_EXPORT  REPORT as Example Gateway's own dashboard exports it: its name, the merchant and the period
+                above the header, its own words for each line's type (Sale, Refund, Dispute, Adjustment), dates
+                DD-MM-YYYY, amounts grouped the Indian way, one net column below zero for what a line took, and a
+                total row; GATEWAY_MAP is the map a CA of the firm would make for it
+    CASE        a case.json for REPORT and BANK; PROBLEM_CASE for PROBLEMS and PROBLEM_BANK; MAPPED_CASE for
+                GATEWAY_EXPORT and BANK, with GATEWAY_MAP
 
 Sample Store, Example Gateway, every UTR and every amount are made up; no gateway or bank issued these files.
 
-    python3 testpack/settlement_samples.py   writes them to testpack/out/settlements and settlements-problems
+    python3 testpack/settlement_samples.py   writes them to testpack/out/settlements, settlements-problems and
+                                             settlements-mapped
 """
 from __future__ import annotations
 
@@ -183,6 +189,70 @@ CASE = {
 PROBLEM_CASE = dict(CASE, case_ref="SYN-SETTLE-002")
 
 
+# Example Gateway's settlement report as its dashboard exports it (made up): a line per payment, refund, dispute
+# or adjustment, with what the line gave its settlement or took from it in one net column, below zero for a take.
+GATEWAY_HEADER = ["Txn Id", "Txn Type", "Order Ref", "Txn Date", "Amount", "Gateway Fee", "GST on Fee", "Net Amount",
+                  "Settlement Id", "Settlement UTR", "Settlement Date"]  # fmt: skip
+GATEWAY_TYPE = {"payment": "Sale", "refund": "Refund", "chargeback": "Dispute", "adjustment": "Adjustment"}
+
+
+def _grouped(value: Decimal) -> str:
+    """A number grouped the Indian way, with a minus sign below zero: 1,23,456.78 and -2,999.00."""
+    head, cents = f"{abs(value):.2f}".split(".")
+    groups, rest = [head[-3:]], head[:-3]
+    while rest:
+        groups.insert(0, rest[-2:])
+        rest = rest[:-2]
+    return ("-" if value < 0 else "") + ",".join(groups) + "." + cents
+
+
+def _dmy(day: str) -> str:
+    year, month, number = day.split("-")
+    return f"{number}-{month}-{year}"
+
+
+def gateway_export(lines: tuple = LINES, changes: dict | None = None) -> bytes:
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["Example Gateway (made up): settlement report"])
+    writer.writerow(["Merchant: Sample Store (made up)", "Period: 01-03-2026 to 31-03-2026"])
+    writer.writerow([])
+    writer.writerow(GATEWAY_HEADER)
+    totals = [Decimal("0.00")] * 4
+    for row in rows(lines, changes):
+        net = Decimal(row["credit"]) - Decimal(row["debit"])
+        figures = [Decimal(row["amount"]), Decimal(row["fee"]), Decimal(row["tax"]), net]
+        totals = [total + figure for total, figure in zip(totals, figures)]
+        writer.writerow([row["entity_id"], GATEWAY_TYPE[row["type"]], row["order_id"], _dmy(row["created_on"]),
+                         *(_grouped(figure) for figure in figures), row["settlement_id"], row["settlement_utr"],
+                         _dmy(row["settled_on"]) if row["settled_on"] else ""])  # fmt: skip
+    writer.writerow(["Total", "", "", "", *(_grouped(total) for total in totals), "", "", ""])
+    return out.getvalue().encode("utf-8")
+
+
+GATEWAY_MAP = {
+    "format": "arthtrace.statement_map/v1",
+    "id": "example-gateway-settlements",
+    "version": 1,
+    "kind": "gateway.settlement_report",
+    "title": "Example Gateway (made up): settlement report",
+    "currency": "INR",
+    "header": GATEWAY_HEADER,
+    "columns": {"entity_id": "Txn Id", "type": "Txn Type", "order_id": "Order Ref", "created_on": "Txn Date",
+                "amount": "Amount", "fee": "Gateway Fee", "tax": "GST on Fee", "net": "Net Amount",
+                "settlement_id": "Settlement Id", "settlement_utr": "Settlement UTR", "settled_on": "Settlement Date"},
+    "dates": "DD-MM-YYYY",
+    "numbers": "1,23,456.78",
+    "end": ["Total"],
+    "types": {"Sale": "payment", "Refund": "refund", "Dispute": "chargeback", "Adjustment": "adjustment"},
+    "confirmed_by": "CA-01",
+    "confirmed_on": "2026-12-25",
+}  # fmt: skip
+GATEWAY_EXPORT = gateway_export()
+GATEWAY_FILE, GATEWAY_MAP_FILE = "example-gateway-settlements.csv", "example-gateway.map.json"
+MAPPED_CASE = dict(CASE, case_ref="SYN-SETTLE-MAP", documents=[GATEWAY_FILE, "bank.csv"], maps=[GATEWAY_MAP_FILE])
+
+
 def write(folder: Path, settlement_report: bytes = REPORT, bank: bytes = BANK, case: dict = CASE) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "settlements.csv").write_bytes(settlement_report)
@@ -191,7 +261,18 @@ def write(folder: Path, settlement_report: bytes = REPORT, bank: bytes = BANK, c
     return folder
 
 
+def write_mapped(folder: Path) -> Path:
+    """The gateway's own export and the bank statement, with the CA's map of the export, as a case."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / GATEWAY_FILE).write_bytes(GATEWAY_EXPORT)
+    (folder / "bank.csv").write_bytes(BANK)
+    (folder / GATEWAY_MAP_FILE).write_text(json.dumps(GATEWAY_MAP, indent=2) + "\n", encoding="utf-8")
+    (folder / "case.json").write_text(json.dumps(MAPPED_CASE, indent=2) + "\n", encoding="utf-8")
+    return folder
+
+
 if __name__ == "__main__":
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / "out"
     print(write(out / "settlements"))
     print(write(out / "settlements-problems", PROBLEMS, PROBLEM_BANK, PROBLEM_CASE))
+    print(write_mapped(out / "settlements-mapped"))

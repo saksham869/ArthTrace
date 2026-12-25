@@ -175,7 +175,8 @@ def summary(lines: list[BankPayment]) -> MapSummary:
              for status, chosen in done.items() if chosen]  # fmt: skip
     said = f"{len(ordered)} lines in {currency}: {', '.join(parts)}; {with_id} give a payment id"
     if not named:
-        said += "; the report does not name the account each was paid from, so a payment from another account (E32) is not checked"
+        said += ("; the report does not name the account each was paid from, so a run cannot check for a payment from "
+                 "another account (E32)")  # fmt: skip
 
     def text(line: BankPayment) -> str:
         where, money = maps.at(line.source.page, line.source.row), f"{line.amount.amount} {line.amount.currency}"

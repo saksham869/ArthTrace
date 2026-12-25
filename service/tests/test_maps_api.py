@@ -85,6 +85,7 @@ def test_each_map_version_is_kept_and_the_next_must_be_one_more(client):
     assert [item["version"] for item in listed["history"]] == [1, 2]
     kinds = {kind["kind"]: kind["workflows"] for kind in listed["kinds"]}
     assert kinds == {"bank.statement": ["ledger_bank", "settlement_bank"], "foreign.dividends": ["fsi_dividends"],
+                     "gateway.settlement_report": ["settlement_bank"],
                      "company.approved_payments": ["payment_execution"], "bank.payment_report": ["payment_execution"]}
 
 
@@ -199,7 +200,7 @@ def test_the_screens_learn_what_a_map_may_declare_and_which_workflows_read_maps(
     assert "DD/MM/YYYY" in listed["dates"] and listed["numbers"] == ["1,23,456.78", "123,456.78", "123456.78"]
     reads = {workflow["id"]: workflow["maps"] for workflow in client.get("/workflows").json()}
     assert reads == {"itr3_fno": [], "fsi_dividends": ["foreign.dividends"], "funds_ledger": [], "ledger_bank": ["bank.statement"],
-                     "settlement_bank": ["bank.statement"],
+                     "settlement_bank": ["gateway.settlement_report", "bank.statement"],
                      "payment_execution": ["company.approved_payments", "bank.payment_report"]}
 
 

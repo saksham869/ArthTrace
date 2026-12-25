@@ -1,8 +1,9 @@
 """Gateway settlements against the bank statement: every settlement matched to the bank line it was paid in.
 
 The fifth workflow, and the first of Banking and Settlement: settlement verification and payment-to-bank matching. It reads a payment gateway's settlement report in
-ArthTrace's template (payments/adapters/settlement_report.py), as a CSV file or an Excel workbook, and the
-bank statements of the account the gateway pays into: ArthTrace's template, or a bank's own download or PDF
+ArthTrace's template (payments/adapters/settlement_report.py), as a CSV file or an Excel workbook, or the
+gateway's own report in a layout a CA has mapped (payments/adapters/settlement_map.py), and the bank
+statements of the account the gateway pays into: ArthTrace's template, or a bank's own download or PDF
 statement in a layout a CA has mapped (banking/adapters/bank_map.py). It only reads: it moves no money and
 changes nothing at the gateway or the bank.
 
@@ -29,6 +30,7 @@ from .banking import balance as bank_balance
 from .banking.adapters import bank_map
 from .banking.adapters.bank_statement import BankStatementTemplate
 from .payments import lines, pending, settlements
+from .payments.adapters import settlement_map
 from .payments.adapters.settlement_report import SettlementReportTemplate
 from .reconciliation import settlement_bank, settlement_totals, settlement_workbook
 from .reconciliation.settlement_bank import SettlementBankMatch, amount
@@ -102,11 +104,16 @@ SETTLEMENT_BANK = WorkflowPack(
     reads=(
         "a payment gateway's settlement report in ArthTrace's template (type, entity_id, order_id, created_on, currency, "
         "amount, fee, tax, debit, credit, settlement_id, settlement_utr, settled_on) as a CSV file or an Excel workbook, "
-        "and the bank statement in ArthTrace's template (date, value_date, narration, reference, currency, debit, credit, "
-        "balance), or a bank's own download or PDF statement in a layout the firm has mapped"
+        "or the gateway's own report in a layout the firm has mapped, and the bank statement in ArthTrace's template (date, "
+        "value_date, narration, reference, currency, debit, credit, balance), or a bank's own download or PDF statement "
+        "in a layout the firm has mapped"
     ),
     rule_catalog=(settlement_bank.INFO, settlement_totals.INFO),
-    maps=(MapKind(bank_map.KIND, bank_map.FIELDS, bank_map.check, bank_map.MappedBankStatement, bank_map.summary),),
+    maps=(
+        MapKind(settlement_map.KIND, settlement_map.FIELDS, settlement_map.check, settlement_map.MappedSettlementReport,
+                settlement_map.summary),
+        MapKind(bank_map.KIND, bank_map.FIELDS, bank_map.check, bank_map.MappedBankStatement, bank_map.summary),
+    ),
 )
 
 __all__ = ["SETTLEMENT_BANK", "amount"]

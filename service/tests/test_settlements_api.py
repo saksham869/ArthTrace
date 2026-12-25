@@ -51,7 +51,7 @@ def test_the_workflow_is_listed_with_its_purpose_and_both_files(client):
     listed = {item["id"]: item for item in client.get("/workflows").json()}
     assert listed["settlement_bank"]["purpose"] == "payment_reconciliation"
     assert listed["settlement_bank"]["inputs"] == ["gateway.settlement_report", "bank.statement"]
-    assert listed["settlement_bank"]["maps"] == ["bank.statement"]
+    assert listed["settlement_bank"]["maps"] == ["gateway.settlement_report", "bank.statement"]
     assert listed["ledger_bank"]["purpose"] == "tax_working_paper"
 
 

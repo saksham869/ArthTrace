@@ -6,6 +6,7 @@ import {
   api,
   problemText,
   type CheckedBankPayment,
+  type CheckedSettlementLine,
   type CheckedDividend,
   type CheckedLine,
   type CheckedPayment,
@@ -21,6 +22,7 @@ import {
   DIVIDEND_KIND,
   KINDS,
   REPORT_KIND,
+  SETTLEMENT_KIND,
   CA_REFERENCE,
   buildMap,
   columnName,
@@ -458,7 +460,11 @@ export default function MapBuilder({
               </h3>
               {spec.amounts && (
                 <div className="segmented" role="group" aria-label={`How the ${spec.document} prints amounts`}>
-                  <button type="button" aria-pressed={draft.amounts === "two"} onClick={() => change({ amounts: "two", sides: {}, taxSign: "" })}>
+                  <button
+                    type="button"
+                    aria-pressed={draft.amounts === "two"}
+                    onClick={() => change({ amounts: "two", taxSign: "", ...(spec.markerAlone ? {} : { sides: {} }) })}
+                  >
                     {spec.amountsLabels?.[0] ?? "Two columns"}
                   </button>
                   <button type="button" aria-pressed={draft.amounts === "one"} onClick={() => change({ amounts: "one" })}>
@@ -887,6 +893,73 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
                   </td>
                   <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.amount, item.currency)}>
                     {money(item.amount, item.currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {more}
+      </div>
+    );
+  }
+  if (spec.kind === SETTLEMENT_KIND) {
+    const lines = shown as CheckedSettlementLine[];
+    return (
+      <div className="stack" style={{ gap: 10 }}>
+        <Notice tone="good">
+          {read} {result.summary}.
+        </Notice>
+        {passed}
+        <div className="table-wrap" style={frame} role="region" tabIndex={0} aria-label="The report's lines the map reads">
+          <table className="table" aria-label="The report's lines the map reads">
+            <thead>
+              <tr>
+                <th scope="col" className="num">
+                  {label}
+                </th>
+                <th scope="col">Date</th>
+                <th scope="col">Type</th>
+                <th scope="col">Line id</th>
+                <th scope="col">Settlement</th>
+                <th scope="col" className="num">
+                  Amount
+                </th>
+                <th scope="col" className="num">
+                  Net
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((item) => (
+                <tr key={`${item.page ?? 0}-${item.row}`}>
+                  <td className="num mono tiny faint" style={{ whiteSpace: "nowrap" }}>
+                    {at(item)}
+                  </td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.created_on}
+                  </td>
+                  <td className="small">{item.type[0].toUpperCase() + item.type.slice(1)}</td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.entity_id}
+                  </td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.settlement_id ? (
+                      <>
+                        {item.settlement_id}
+                        <span className="faint tiny" style={{ display: "block" }}>
+                          on {item.settled_on}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="faint">Not settled yet</span>
+                    )}
+                  </td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.amount, item.currency)}>
+                    {money(item.amount, item.currency)}
+                  </td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.net, item.currency)}>
+                    {money(item.net, item.currency)}
                   </td>
                 </tr>
               ))}

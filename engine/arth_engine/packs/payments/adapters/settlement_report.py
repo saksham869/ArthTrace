@@ -3,9 +3,9 @@ CSV file or an Excel workbook (kernel/templates.py).
 
     type,entity_id,order_id,created_on,currency,amount,fee,tax,debit,credit,settlement_id,settlement_utr,settled_on
 
-It is ArthTrace's own template, for a report downloaded from a gateway and put into these columns;
-adapters for gateways' own reports come with consented files. Columns are matched by name, every row is
-kept as written, and any other set of columns is refused.
+It is ArthTrace's own template, for a report downloaded from a gateway and put into these columns; a
+gateway's own report is read through a map a CA of the firm makes once (settlement_map.py), with the same
+checks. Columns are matched by name, every row is kept as written, and any other set of columns is refused.
 
 type is payment, refund, chargeback or adjustment. entity_id is the gateway's id for the line and order_id
 the merchant's order, which may be empty. Dates are YYYY-MM-DD; in a workbook, a date cell reads that way
@@ -20,6 +20,7 @@ gives one. The same line twice in one report is refused.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
@@ -86,28 +87,44 @@ class SettlementReportTemplate:
         return rows
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[SettlementLine]:
-        lines: list[SettlementLine] = []
-        seen: dict[tuple[str, str], int] = {}
-        for sequence, row in enumerate(rows, start=1):
-            item = line(row, name, sequence, {column: value.strip() for column, value in row.cells})
-            key = (item.type, item.entity_id)
-            if key in seen:
-                said = f"repeats row {seen[key]}: the same {item.type} twice in one report"
-                raise RowError(name, row.source.row, "entity_id", said)
-            seen[key] = row.source.row
-            lines.append(item)
-        currencies = sorted({item.amount.currency for item in lines})
-        if len(currencies) > 1:
-            said = f"one report is in one currency, not {', '.join(currencies)}"
-            raise RowError(name, rows[0].source.row, "currency", said)
-        return lines
+        return lines_of(rows, name, lambda row, sequence: line(row, name, sequence, cells_of(row)))
 
 
-def line(row: RawRow, name: str, sequence: int, cells: dict[str, str]) -> SettlementLine:
-    """A settlement line, checked, from the template's fields as text."""
+def cells_of(row: RawRow) -> dict[str, str]:
+    """A raw row's cells by their column, as text, trimmed."""
+    return {column: value.strip() for column, value in row.cells}
+
+
+def lines_of(rows: list[RawRow], name: str, read: Callable[[RawRow, int], SettlementLine],
+             columns: dict[str, str] | None = None) -> list[SettlementLine]:  # fmt: skip
+    """Each row's line, read by the template or a CA's map: one report gives each line once, in one currency. A
+    refusal names the file's own column (columns, by field; the template's names by default)."""
+    titles = columns or {}
+    lines: list[SettlementLine] = []
+    seen: dict[tuple[str, str], int] = {}
+    for sequence, row in enumerate(rows, start=1):
+        item = read(row, sequence)
+        key = (item.type, item.entity_id)
+        if key in seen:
+            said = f"repeats row {seen[key]}: the same {item.type} twice in one report"
+            raise RowError(name, row.source.row, titles.get("entity_id", "entity_id"), said, page=row.source.page)
+        seen[key] = row.source.row
+        lines.append(item)
+    currencies = sorted({item.amount.currency for item in lines})
+    if len(currencies) > 1:
+        said = f"one report is in one currency, not {', '.join(currencies)}"
+        raise RowError(name, rows[0].source.row, titles.get("currency", "currency"), said, page=rows[0].source.page)
+    return lines
+
+
+def line(row: RawRow, name: str, sequence: int, cells: dict[str, str], columns: dict[str, str] | None = None) -> SettlementLine:
+    """A settlement line, checked, from its fields as text: the template's cells, or what a CA's map read (its
+    dates already YYYY-MM-DD, its numbers plain and its type one of TYPES). A refusal names the file's own column
+    for the field (columns; the template's name by default)."""
+    titles = columns or {}
 
     def refuse(column: str, message: str) -> RowError:
-        return RowError(name, row.source.row, column, message, page=row.source.page)
+        return RowError(name, row.source.row, titles.get(column, column), message, page=row.source.page)
 
     def day(column: str) -> str:
         text = cells[column]
