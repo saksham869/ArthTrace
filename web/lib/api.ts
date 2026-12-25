@@ -565,6 +565,43 @@ export type CheckedDividend = {
   tax_withheld: string;
 };
 
+// An approved payment as a tried map reads it from a company's own list (an ERP's export, say).
+export type CheckedPayment = {
+  page?: number | null; // a PDF's
+  row: number;
+  payment_id: string;
+  beneficiary: string;
+  account: string;
+  bank_code: string;
+  source_account: string; // "" where the file names none
+  amount: string;
+  currency: string;
+  pay_from: string;
+  pay_until: string;
+  prepared_by: string; // "" where the file names none
+  approved_by: string;
+  approved_on: string;
+};
+
+// A line of a bank's payment report as a tried map reads it.
+export type CheckedBankPayment = {
+  page?: number | null; // a PDF's
+  row: number;
+  executed_on: string;
+  status: "paid" | "rejected" | "returned";
+  amount: string;
+  currency: string;
+  account: string;
+  bank_code: string;
+  debit_account: string; // "" where the report names none
+  beneficiary: string;
+  payment_id: string;
+  bank_reference: string;
+  reason: string;
+};
+
+export type StatusTotal = { count: number; amount: string };
+
 export type CurrencyTotal = { currency: string; gross: string; tax_withheld: string; count: number };
 
 // A map tried on a file, as a run would read it. fits false: said is why. Else refused is the first row the map
@@ -585,12 +622,20 @@ export type MapCheck = {
   count?: number;
   balances_follow?: boolean;
   breaks?: number;
-  lines?: (CheckedLine | CheckedDividend)[];
+  lines?: (CheckedLine | CheckedDividend | CheckedPayment | CheckedBankPayment)[];
   rows?: [number, number];
   opening?: string;
   closing?: string;
   currency?: string;
   totals?: CurrencyTotal[];
+  approved_total?: string; // an approved payment list's
+  names_preparer?: boolean;
+  names_source_account?: boolean;
+  paid?: StatusTotal; // a bank payment report's, as are rejected, returned, with_payment_id and names_debit_account
+  rejected?: StatusTotal;
+  returned?: StatusTotal;
+  with_payment_id?: number;
+  names_debit_account?: boolean;
   summary?: string;
 };
 

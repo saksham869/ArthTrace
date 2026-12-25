@@ -4,7 +4,7 @@ import { AlertCircle, CheckCircle2, FileJson, FileText, Loader2, Lock, ScanText,
 import { useRef, useState } from "react";
 import { api, ApiError, problemText, type CaseRecord, type StoredMap, type Workflow } from "@/lib/api";
 import { fileSize } from "@/lib/format";
-import { teachableKind } from "@/lib/maps";
+import { KINDS, teachableKinds } from "@/lib/maps";
 import { scanRefusal, sha256Hex } from "@/lib/scans";
 import { refusalKind } from "@/lib/uploads";
 import MapBuilder from "../maps/MapBuilder";
@@ -18,10 +18,13 @@ type Item = {
   state: "queued" | "uploading" | "added" | "refused" | "locked";
   progress: number;
   message: string;
-  teach: string | null; // the kind of map a CA of the firm could teach, when no reader knows its layout
+  teach: string[]; // the kinds of map a CA of the firm could teach, when no reader knows its layout
   sha: string | null; // the file's SHA-256, once known: a scan's reading is kept by it
   scan: "check" | "unread" | null; // a scan the service read by OCR, or one it cannot read on this computer
 };
+
+// A file a CA is teaching ArthTrace to read, and the kind of document the CA says it is.
+type Teaching = { item: Item; kind: string };
 
 // A scan's reading open for a CA to check: for a file just refused, saving sends it again.
 type Checking = { sha: string; name: string; refusal: string; item: Item | null };
@@ -42,7 +45,7 @@ export default function DocumentUploader({
   const [passwords, setPasswords] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState("");
-  const [teaching, setTeaching] = useState<Item | null>(null);
+  const [teaching, setTeaching] = useState<Teaching | null>(null);
   const [checking, setChecking] = useState<Checking | null>(null);
   const readingPicker = useRef<HTMLInputElement>(null);
   const readingFor = useRef<Item | null>(null);
@@ -62,7 +65,7 @@ export default function DocumentUploader({
   }
 
   async function send(item: Item, password?: string) {
-    update(item.key, { state: "uploading", progress: 0, message: "", teach: null, scan: null });
+    update(item.key, { state: "uploading", progress: 0, message: "", teach: [], scan: null });
     try {
       const result = await api.uploadDocument(kase.id, item.file, { password, onProgress: (progress) => update(item.key, { progress }) });
       const kept = result.added.find((stored) => stored.unlocked_from) ? "Unlocked and added; the password was used once and not kept." : "Added to the case.";
@@ -71,7 +74,7 @@ export default function DocumentUploader({
     } catch (problem) {
       const message = problemText(problem, "The file was not added.");
       const status = problem instanceof ApiError ? problem.status : 0;
-      const teach = teachableKind(workflow, item.file.name, status, message);
+      const teach = teachableKinds(workflow, item.file.name, status, message);
       const scan = status === 422 ? scanRefusal(message) : null;
       update(item.key, { state: refusalKind(status, message, item.file.name), progress: 0, message, teach, scan });
       if (scan) {
@@ -102,7 +105,7 @@ export default function DocumentUploader({
   function add(files: FileList | File[]) {
     const fresh = Array.from(files).map((file) => {
       counter.current += 1;
-      return { key: `${counter.current}-${file.name}`, file, state: "queued" as const, progress: 0, message: "", teach: null, sha: null, scan: null };
+      return { key: `${counter.current}-${file.name}`, file, state: "queued" as const, progress: 0, message: "", teach: [], sha: null, scan: null };
     });
     if (!fresh.length) return;
     queue.current = [...queue.current, ...fresh];
@@ -141,7 +144,7 @@ export default function DocumentUploader({
   // The CA confirmed a map of the file's layout: the file is sent again, and the service reads it with the map. A
   // password-protected PDF goes with the password the CA gave the panel, for this one upload.
   function recorded(map: StoredMap, password: string) {
-    const item = teaching;
+    const item = teaching?.item;
     setTeaching(null);
     toast("good", `Map ${map.id} version ${map.version} is recorded for ${kase.firm_ref}. Adding ${item?.file.name ?? "the file"} again.`);
     if (item) void send(item, password || undefined);
@@ -284,12 +287,24 @@ export default function DocumentUploader({
                     <span className="tiny faint">Made with arth ocr on a computer with Tesseract; the scan is then sent again.</span>
                   </span>
                 )}
-                {item.state === "refused" && item.teach && (
+                {item.state === "refused" && item.teach.length === 1 && (
                   <span className="row" style={{ gap: 8 }}>
-                    <button type="button" className="btn sm" onClick={() => setTeaching(item)}>
+                    <button type="button" className="btn sm" onClick={() => setTeaching({ item, kind: item.teach[0] })}>
                       <TableProperties size={14} aria-hidden="true" /> Teach ArthTrace this layout
                     </button>
                     <span className="tiny faint">A CA of {kase.firm_ref} maps it once; then the firm&apos;s files in this layout are read.</span>
+                  </span>
+                )}
+                {item.state === "refused" && item.teach.length > 1 && (
+                  <span className="stack" style={{ gap: 6 }}>
+                    <span className="row" style={{ gap: 8 }} role="group" aria-label={`Teach ArthTrace the layout of ${item.file.name}`}>
+                      {item.teach.map((kind) => (
+                        <button type="button" className="btn sm" key={kind} onClick={() => setTeaching({ item, kind })}>
+                          <TableProperties size={14} aria-hidden="true" /> Map it as {article(KINDS[kind].document)} {KINDS[kind].document}
+                        </button>
+                      ))}
+                    </span>
+                    <span className="tiny faint">Say which file this is. A CA of {kase.firm_ref} maps its layout once; then the firm&apos;s files in that layout are read.</span>
                   </span>
                 )}
                 {item.state === "locked" && (
@@ -386,8 +401,8 @@ export default function DocumentUploader({
       <MapBuilder
         open={teaching !== null}
         firm={kase.firm_ref}
-        kind={teaching?.teach ?? ""}
-        file={teaching?.file ?? null}
+        kind={teaching?.kind ?? ""}
+        file={teaching?.item.file ?? null}
         caseId={kase.id}
         onClose={() => setTeaching(null)}
         onRecorded={recorded}
@@ -425,4 +440,9 @@ function scanNote(brief: { pages: number; low_lines: number; corrections: number
   const corrections = brief.corrections === 1 ? "one correction" : `${brief.corrections} corrections`;
   const unsure = brief.low_lines === 1 ? "one line" : `${brief.low_lines} lines`;
   return `Read from a scan by OCR: unsure of words in ${unsure}, ${corrections}.`;
+}
+
+// "a" or "an" before a document's name, as a sentence says it.
+function article(words: string): string {
+  return /^[aeiou]/i.test(words) ? "an" : "a";
 }

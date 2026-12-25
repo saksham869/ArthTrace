@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type MapPreview, type StoredMap } from "@/lib/api";
 import {
+  APPROVED_KIND,
   BANK_KIND,
   buildMap,
   columnName,
@@ -19,9 +20,10 @@ import {
   onlyIn,
   passedOver,
   place,
+  REPORT_KIND,
   samplesUnder,
   stillNeeded,
-  teachableKind,
+  teachableKinds,
   titleKey,
   titlesOf,
   versionState,
@@ -241,20 +243,25 @@ describe("when a refused upload can be mapped", () => {
   const unknown = "bank.csv is not a file ArthTrace reads for this case yet (a funds ledger and a bank statement), so nothing was added.";
 
   it("offers the workflow's kind for a CSV file, a workbook or a PDF no reader knows", () => {
-    expect(teachableKind(recon, "bank.csv", 422, unknown)).toBe("bank.statement");
-    expect(teachableKind(recon, "Bank.XLSX", 422, unknown)).toBe("bank.statement");
-    expect(teachableKind(recon, "statement.xls", 422, unknown)).toBe("bank.statement");
-    expect(teachableKind(recon, "Statement.PDF", 422, unknown)).toBe("bank.statement");
-    expect(teachableKind({ maps: ["foreign.dividends"] }, "report.csv", 422, unknown)).toBe("foreign.dividends");
+    expect(teachableKinds(recon, "bank.csv", 422, unknown)).toEqual(["bank.statement"]);
+    expect(teachableKinds(recon, "Bank.XLSX", 422, unknown)).toEqual(["bank.statement"]);
+    expect(teachableKinds(recon, "statement.xls", 422, unknown)).toEqual(["bank.statement"]);
+    expect(teachableKinds(recon, "Statement.PDF", 422, unknown)).toEqual(["bank.statement"]);
+    expect(teachableKinds({ maps: ["foreign.dividends"] }, "report.csv", 422, unknown)).toEqual(["foreign.dividends"]);
+  });
+
+  it("offers both kinds a payments case reads, in the workflow's order, for the CA to say which the file is", () => {
+    const payments = { maps: ["company.approved_payments", "bank.payment_report"] };
+    expect(teachableKinds(payments, "erp-export.xlsx", 422, unknown)).toEqual(["company.approved_payments", "bank.payment_report"]);
   });
 
   it("does not for another form, another refusal, a kind the screen cannot build, or a workflow that reads no maps", () => {
-    expect(teachableKind(recon, "bank.ods", 422, unknown)).toBeNull();
-    expect(teachableKind(recon, "bank.csv", 409, "bank.csv is already in this case")).toBeNull();
-    expect(teachableKind(recon, "bank.csv", 422, "bank.csv is a bank.statement file, which this workflow does not read")).toBeNull();
-    expect(teachableKind({ maps: ["broker.contract_notes"] }, "bank.csv", 422, unknown)).toBeNull();
-    expect(teachableKind({ maps: [] }, "bank.csv", 422, unknown)).toBeNull();
-    expect(teachableKind({}, "bank.csv", 422, unknown)).toBeNull();
+    expect(teachableKinds(recon, "bank.ods", 422, unknown)).toEqual([]);
+    expect(teachableKinds(recon, "bank.csv", 409, "bank.csv is already in this case")).toEqual([]);
+    expect(teachableKinds(recon, "bank.csv", 422, "bank.csv is a bank.statement file, which this workflow does not read")).toEqual([]);
+    expect(teachableKinds({ maps: ["broker.contract_notes"] }, "bank.csv", 422, unknown)).toEqual([]);
+    expect(teachableKinds({ maps: [] }, "bank.csv", 422, unknown)).toEqual([]);
+    expect(teachableKinds({}, "bank.csv", 422, unknown)).toEqual([]);
   });
 });
 
@@ -491,5 +498,94 @@ describe("a map of a PDF", () => {
     expect(onlyIn(pdfSplit, 1, 2, "Statement Summary")).toBe(1);
     expect(onlyIn(pdfSplit, 1, 0, "Statement Summary")).toBe(0);
     expect(onlyIn(pdfSplit, 1, -1)).toBe(0);
+  });
+});
+
+describe("a map of a company's approved payments", () => {
+  const APPROVED = KINDS[APPROVED_KIND];
+  // Made-up columns in the layout of Example ERP, invented for the test pack (testpack/payment_samples.py).
+  const HEADER_E = ["Voucher No", "Batch", "Vendor", "Vendor A/c No", "IFSC", "Pay From A/c", "Amount (INR)", "Value Date", "Pay By", "Prepared By", "Approved By", "Approved On"];
+  const columns = {
+    payment_id: "Voucher No",
+    beneficiary: "Vendor",
+    beneficiary_account: "Vendor A/c No",
+    beneficiary_bank_code: "IFSC",
+    amount: "Amount (INR)",
+    pay_from: "Value Date",
+    approved_by: "Approved By",
+    approved_on: "Approved On",
+  };
+  const payment = (changes: Partial<MapDraft> = {}): MapDraft => ({
+    ...emptyDraft(APPROVED),
+    headerRow: 4,
+    columns,
+    dates: "DD/MM/YYYY",
+    numbers: "1,23,456.78",
+    end: "Total",
+    title: "Example ERP (made up): approved payment runs",
+    ...changes,
+  });
+
+  it("asks for each payment's fields and no order, in rupees until the CA says otherwise", () => {
+    expect(fieldsFor(emptyDraft(APPROVED), APPROVED).map((field) => field.field)).toEqual([
+      "payment_id", "beneficiary", "beneficiary_account", "beneficiary_bank_code", "amount", "pay_from", "approved_by", "approved_on",
+      "pay_until", "prepared_by", "source_account", "batch_id", "currency",
+    ]);
+    expect(emptyDraft(APPROVED).currency).toBe("INR");
+    expect(stillNeeded(payment(), APPROVED)).toEqual([]);
+    expect(stillNeeded(payment({ columns: { ...columns, approved_on: "" } }), APPROVED)).toEqual(["a column for Approved on"]);
+    expect(stillNeeded(payment({ currency: "" }), APPROVED)).toEqual(["a currency column, or the three-letter currency every payment is in"]);
+  });
+
+  it("builds a map with the optional columns the file prints, no order, marks, sides or types", () => {
+    const all = { ...columns, pay_until: "Pay By", prepared_by: "Prepared By", source_account: "Pay From A/c", batch_id: "Batch" };
+    const map = buildMap(payment({ columns: all, marks: true, order: "oldest first" }), HEADER_E, 1, FORMAT, APPROVED);
+    expect(map).toEqual({
+      format: FORMAT,
+      id: "example-erp-made-up-approved-payment-runs",
+      version: 1,
+      kind: "company.approved_payments",
+      title: "Example ERP (made up): approved payment runs",
+      currency: "INR",
+      header: HEADER_E,
+      columns: all,
+      dates: "DD/MM/YYYY",
+      numbers: "1,23,456.78",
+      end: ["Total"],
+    });
+    expect(describeMap(map)).toEqual(expect.arrayContaining([["Currency of every payment", "INR"], ["Prepared by", "Prepared By"]]));
+  });
+});
+
+describe("a map of a bank's payment report", () => {
+  const REPORT = KINDS[REPORT_KIND];
+  const HEADER_B = ["Sr No", "Customer Ref", "UTR No", "Debit Account", "Beneficiary Name", "Beneficiary A/c", "IFSC", "Amount", "Txn Date", "Status", "Remarks"];
+  const columns = { beneficiary_account: "Beneficiary A/c", beneficiary_bank_code: "IFSC", amount: "Amount", executed_on: "Txn Date" };
+  const report = (changes: Partial<MapDraft> = {}): MapDraft => ({
+    ...emptyDraft(REPORT),
+    headerRow: 4,
+    columns,
+    dates: "DD-MMM-YYYY",
+    numbers: "123456.78",
+    end: "End of report",
+    title: "Example Bank (made up): bulk payment status report",
+    ...changes,
+  });
+
+  it("reads every line as paid when the file prints no status column, and sends no types", () => {
+    expect(stillNeeded(report(), REPORT)).toEqual([]);
+    const map = buildMap(report({ sides: { SUCCESS: "paid" } }), HEADER_B, 1, FORMAT, REPORT);
+    expect([map.types, map.sides, map.columns.status]).toEqual([undefined, undefined, undefined]);
+  });
+
+  it("asks what each status means once a status column is chosen, needing one that means paid", () => {
+    const withStatus = report({ columns: { ...columns, status: "Status", payment_id: "Customer Ref" } });
+    expect(stillNeeded(withStatus, REPORT)).toEqual(["which status means paid, and what each other status means"]);
+    expect(stillNeeded({ ...withStatus, sides: { FAILED: "rejected" } }, REPORT)).toEqual(["which status means paid, and what each other status means"]);
+    const marked = { ...withStatus, sides: { SUCCESS: "paid", FAILED: "rejected", RETURNED: "returned", PENDING: "" } } as MapDraft;
+    expect(stillNeeded(marked, REPORT)).toEqual([]);
+    const map = buildMap(marked, HEADER_B, 1, FORMAT, REPORT);
+    expect([map.types, map.sides, map.tax_sign]).toEqual([{ SUCCESS: "paid", FAILED: "rejected", RETURNED: "returned" }, undefined, undefined]);
+    expect(describeMap(map)).toEqual(expect.arrayContaining([["Status marks", "SUCCESS paid, FAILED rejected, RETURNED returned"]]));
   });
 });

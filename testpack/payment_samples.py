@@ -16,12 +16,19 @@ of the payments it made, in ArthTrace's bank payment report template, for checki
                 of the company's accounts (E32), and a portal payment that fits two approved payments (E16)
     WORKBOOK, REPORT_WORKBOOK  PAYMENTS and REPORT as Excel workbooks a firm might keep: dates as date cells,
                 amounts as numbers
-    CASE        a case.json for PAYMENTS and REPORT; PROBLEM_CASE for PROBLEMS and PROBLEM_REPORT
+    ERP_EXPORT, BANK_DOWNLOAD  the same payments and lines in layouts no template reads: the payment run Example
+                ERP (made up) exports, dates DD/MM/YYYY and amounts 48,500.00, under a few lines naming the run;
+                and Example Bank's bulk payment status report, dates 03-Mar-2026, statuses SUCCESS and FAILED,
+                under the bank's name and the account, ending at End of report. ERP_MAP and BANK_MAP are a CA's
+                maps of them (kernel/maps.py), and read them into the same records as PAYMENTS and REPORT.
+    CASE        a case.json for PAYMENTS and REPORT; PROBLEM_CASE for PROBLEMS and PROBLEM_REPORT; MAPPED_CASE for
+                ERP_EXPORT and BANK_DOWNLOAD, with their maps
 
 Sample Traders, Example Bank, every supplier, account, bank code, reference and amount are made up; no
 company or bank issued these files.
 
-    python3 testpack/payment_samples.py   writes them to testpack/out/payments and payments-problems
+    python3 testpack/payment_samples.py   writes them to testpack/out/payments, payments-problems and
+                                          payments-mapped
 """
 from __future__ import annotations
 
@@ -175,6 +182,116 @@ CASE = {
 }
 PROBLEM_CASE = dict(CASE, case_ref="SYN-PAY-002")
 
+# Example ERP's export of its approved payment runs (made up), as a firm downloads it: a few lines naming the
+# export, then the header, a row per payment and a total. Amounts are grouped the Indian way.
+ERP_HEADER = ["Voucher No", "Batch", "Vendor", "Vendor A/c No", "IFSC", "Pay From A/c", "Amount (INR)", "Value Date",
+              "Pay By", "Prepared By", "Approved By", "Approved On"]  # fmt: skip
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+def _indian(amount: str) -> str:
+    """An amount grouped the Indian way, as 48,500.00 or 1,23,456.78."""
+    whole, _, cents = amount.partition(".")
+    head, tail = whole[:-3], whole[-3:]
+    groups = []
+    while len(head) > 2:
+        groups.insert(0, head[-2:])
+        head = head[:-2]
+    return ",".join(([head] if head else []) + groups + [tail]) + "." + cents
+
+
+def _dmy(day: str, sep: str = "/") -> str:
+    year, month, number = day.split("-")
+    return f"{number}{sep}{month}{sep}{year}"
+
+
+def _bank_day(day: str) -> str:
+    year, month, number = day.split("-")
+    return f"{number}-{MONTHS[int(month) - 1]}-{year}"
+
+
+def erp_export(table: list[dict[str, str]] | None = None) -> bytes:
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["Example ERP (made up): approved payment runs"])
+    writer.writerow(["Company: Sample Traders (made up)"])
+    writer.writerow([])
+    writer.writerow(ERP_HEADER)
+    total = 0.0
+    for row in table if table is not None else rows():
+        writer.writerow([row["payment_id"], row["batch_id"], row["beneficiary"], row["beneficiary_account"],
+                         row["beneficiary_bank_code"], row["source_account"], _indian(row["amount"]), _dmy(row["pay_from"]),
+                         _dmy(row["pay_until"]), row["prepared_by"], row["approved_by"], _dmy(row["approved_on"])])  # fmt: skip
+        total += float(row["amount"])
+    writer.writerow(["Total", "", "", "", "", "", _indian(f"{total:.2f}"), "", "", "", "", ""])
+    return out.getvalue().encode("utf-8")
+
+
+ERP_MAP = {
+    "format": "arthtrace.statement_map/v1",
+    "id": "example-erp-payment-runs",
+    "version": 1,
+    "kind": "company.approved_payments",
+    "title": "Example ERP (made up): approved payment runs",
+    "currency": "INR",
+    "header": ERP_HEADER,
+    "columns": {"payment_id": "Voucher No", "batch_id": "Batch", "beneficiary": "Vendor",
+                "beneficiary_account": "Vendor A/c No", "beneficiary_bank_code": "IFSC", "source_account": "Pay From A/c",
+                "amount": "Amount (INR)", "pay_from": "Value Date", "pay_until": "Pay By", "prepared_by": "Prepared By",
+                "approved_by": "Approved By", "approved_on": "Approved On"},
+    "dates": "DD/MM/YYYY",
+    "numbers": "1,23,456.78",
+    "end": ["Total"],
+    "confirmed_by": "CA-01",
+    "confirmed_on": "2026-12-25",
+}  # fmt: skip
+
+# Example Bank's bulk payment status report (made up): the bank's name, the account and the period above the
+# header, a row per payment it was asked to make, and a closing line. Amounts carry no commas.
+BANK_HEADER = ["Sr No", "Customer Ref", "UTR No", "Debit Account", "Beneficiary Name", "Beneficiary A/c", "IFSC", "Amount",
+               "Txn Date", "Status", "Remarks"]  # fmt: skip
+BANK_STATUS = {"paid": "SUCCESS", "rejected": "FAILED", "returned": "RETURNED"}
+
+
+def bank_download(lines: tuple = LINES) -> bytes:
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(["Example Bank (made up)"])
+    writer.writerow(["Bulk payment status report", "Account 0001 2233 4455", "01-Mar-2026 to 31-Mar-2026"])
+    writer.writerow([])
+    writer.writerow(BANK_HEADER)
+    for number, (pid, ref, source, name, account, code, amount, day, status, reason) in enumerate(lines, start=1):
+        writer.writerow([number, pid, ref, source.replace(" ", ""), name, account, code, amount, _bank_day(day),
+                         BANK_STATUS[status], reason])  # fmt: skip
+    writer.writerow(["End of report"])
+    return out.getvalue().encode("utf-8")
+
+
+BANK_MAP = {
+    "format": "arthtrace.statement_map/v1",
+    "id": "example-bank-payment-status",
+    "version": 1,
+    "kind": "bank.payment_report",
+    "title": "Example Bank (made up): bulk payment status report",
+    "currency": "INR",
+    "header": BANK_HEADER,
+    "columns": {"payment_id": "Customer Ref", "bank_reference": "UTR No", "debit_account": "Debit Account",
+                "beneficiary": "Beneficiary Name", "beneficiary_account": "Beneficiary A/c",
+                "beneficiary_bank_code": "IFSC", "amount": "Amount", "executed_on": "Txn Date", "status": "Status",
+                "reason": "Remarks"},
+    "dates": "DD-MMM-YYYY",
+    "numbers": "123456.78",
+    "end": ["End of report"],
+    "types": {"SUCCESS": "paid", "FAILED": "rejected", "RETURNED": "returned"},
+    "confirmed_by": "CA-01",
+    "confirmed_on": "2026-12-25",
+}  # fmt: skip
+ERP_EXPORT = erp_export()
+BANK_DOWNLOAD = bank_download()
+ERP_FILE, BANK_FILE = "example-erp-payments.csv", "example-bank-payments.csv"
+ERP_MAP_FILE, BANK_MAP_FILE = "example-erp.map.json", "example-bank-payments.map.json"
+MAPPED_CASE = dict(CASE, case_ref="SYN-PAY-MAP", documents=[ERP_FILE, BANK_FILE], maps=[ERP_MAP_FILE, BANK_MAP_FILE])
+
 
 def write(folder: Path, approved: bytes = PAYMENTS, report: bytes = REPORT, case: dict = CASE) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
@@ -184,7 +301,19 @@ def write(folder: Path, approved: bytes = PAYMENTS, report: bytes = REPORT, case
     return folder
 
 
+def write_mapped(folder: Path) -> Path:
+    """The ERP's export and the bank's download, with the CA's maps of them, as a case."""
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ERP_FILE).write_bytes(ERP_EXPORT)
+    (folder / BANK_FILE).write_bytes(BANK_DOWNLOAD)
+    (folder / ERP_MAP_FILE).write_text(json.dumps(ERP_MAP, indent=2) + "\n", encoding="utf-8")
+    (folder / BANK_MAP_FILE).write_text(json.dumps(BANK_MAP, indent=2) + "\n", encoding="utf-8")
+    (folder / "case.json").write_text(json.dumps(MAPPED_CASE, indent=2) + "\n", encoding="utf-8")
+    return folder
+
+
 if __name__ == "__main__":
     out = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parent / "out"
     print(write(out / "payments"))
     print(write(out / "payments-problems", PROBLEMS, PROBLEM_REPORT, PROBLEM_CASE))
+    print(write_mapped(out / "payments-mapped"))

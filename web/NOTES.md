@@ -261,3 +261,13 @@ The website shows payment assurance's first workflow (approved payments and the 
 The note for a run whose files name no holder now says only that, as the engine does: approved payments and bank reports print accounts, so "none of these files prints an account" was not true of them.
 
 Checked through the one program on a new data folder: the empty case list, the payments sample's run, the drawer from a figure to a payment and its bank lines, a line's source row, a payment that could pair two ways, the exception list, a new payments case's consent step, both themes and a 390 pixel window. An automatic accessibility check found nothing on any of them, and nothing scrolls sideways.
+
+## Update 58
+
+Maps for payment files. A company's approved payments as its ERP exports them, and its bank's report of the payments it made as the bank gives it, are read through maps the firm's CA makes once, as bank statements and lists of dividends already are. A refused file that could be either offers both: "Map it as an approved payment list" and "Map it as a bank payment report". The builder asks for the columns each needs, and for a report's status column, what each of its markers means: paid, rejected or returned. An ERP that does not export who prepared each payment, or the account each is paid from, is mapped without those columns: the tried map says in a warning that a run cannot check E24 or E32, and the engine leaves those checks out for its payments. The tried map lists the payments with the days each is to be paid, or the bank's lines with their statuses.
+
+The builder's guidance now names each kind's own rows and examples (a payment, Total, a batch's subtotal) where it named a bank statement's. Its result tables scroll in a frame that takes keyboard focus, the column of row actions in the file's rows has a name for screen readers, and the Maps page's copy buttons now have "Copy JSON" in their names, as they show.
+
+Checked through the one program on a new data folder: a payments case refused Example ERP's export and Example Bank's report; each was mapped on screen, tried and confirmed by CA-01; both files were added; and the run read 8 approved payments and 8 bank lines with no finding, as the template case does. Then at phone width in the dark theme: a renamed column refused, both kinds offered, and the builder tried without the optional columns. The accessibility check found nothing on any screen, light or dark, at 1440 or 390 wide, and nothing scrolled sideways.
+
+The website says that payment assurance reads an ERP's export and a bank's report in their own layouts once each is mapped, and counts 1,088 tests.

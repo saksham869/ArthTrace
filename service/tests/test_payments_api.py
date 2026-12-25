@@ -59,7 +59,7 @@ def test_the_workflow_is_listed_with_its_purpose_and_both_files(client):
     listed = {item["id"]: item for item in client.get("/workflows").json()}
     assert listed["payment_execution"]["purpose"] == "payment_assurance"
     assert listed["payment_execution"]["inputs"] == ["company.approved_payments", "bank.payment_report"]
-    assert listed["payment_execution"]["maps"] == []
+    assert listed["payment_execution"]["maps"] == ["company.approved_payments", "bank.payment_report"]
 
 
 def test_the_run_shows_the_flow_from_approved_to_paid_and_each_payment_by_status(client):

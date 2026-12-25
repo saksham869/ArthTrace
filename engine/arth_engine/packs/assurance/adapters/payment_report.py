@@ -20,6 +20,8 @@ left and came back), and reason is why the bank rejected or returned it, where t
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from arth_engine.errors import RowError
 from arth_engine.kernel import templates
 from arth_engine.kernel.ids import record_id
@@ -79,35 +81,52 @@ class PaymentReportTemplate:
         return rows
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[BankPayment]:
-        lines: list[BankPayment] = []
-        seen: dict[str, int] = {}
-        for sequence, row in enumerate(rows, start=1):
-            line = bank_payment(row, name, sequence, {column: value.strip() for column, value in row.cells})
-            if line.bank_reference in seen:
-                said = f"repeats row {seen[line.bank_reference]}: the same bank reference twice in one report"
-                raise RowError(name, row.source.row, "bank_reference", said)
-            if line.bank_reference:
-                seen[line.bank_reference] = row.source.row
-            lines.append(line)
-        currencies = sorted({line.amount.currency for line in lines})
-        if len(currencies) > 1:
-            said = f"one report is in one currency, not {', '.join(currencies)}"
-            raise RowError(name, rows[0].source.row, "currency", said)
-        return lines
+        return lines_of(rows, name, lambda row, sequence: bank_payment(row, name, sequence, cells_of(row)))
 
 
-def bank_payment(row: RawRow, name: str, sequence: int, cells: dict[str, str]) -> BankPayment:
-    """A line of the bank's payment report, checked column by column, from the template's fields as text."""
-    read = Cells(row, name, cells)
+def cells_of(row: RawRow) -> dict[str, str]:
+    """A raw row's cells by their column, as text, trimmed."""
+    return {column: value.strip() for column, value in row.cells}
+
+
+def lines_of(rows: list[RawRow], name: str, read: Callable[[RawRow, int], BankPayment],
+             columns: dict[str, str] | None = None) -> list[BankPayment]:  # fmt: skip
+    """Each row's line, read by the template or a CA's map: one report gives each bank reference once, in one
+    currency. A refusal names the file's own column (columns, by field; the template's names by default)."""
+    titles = columns or {}
+    lines: list[BankPayment] = []
+    seen: dict[str, int] = {}
+    for sequence, row in enumerate(rows, start=1):
+        line = read(row, sequence)
+        key = line.bank_reference.casefold()
+        if key in seen:
+            said = f"repeats row {seen[key]}: the same bank reference twice in one report"
+            raise RowError(name, row.source.row, titles.get("bank_reference", "bank_reference"), said, page=row.source.page)
+        if key:
+            seen[key] = row.source.row
+        lines.append(line)
+    currencies = sorted({line.amount.currency for line in lines})
+    if len(currencies) > 1:
+        said = f"one report is in one currency, not {', '.join(currencies)}"
+        raise RowError(name, rows[0].source.row, titles.get("currency", "currency"), said, page=rows[0].source.page)
+    return lines
+
+
+def bank_payment(row: RawRow, name: str, sequence: int, values: dict[str, str], columns: dict[str, str] | None = None,
+                 given: tuple[str, ...] = COLUMNS) -> BankPayment:  # fmt: skip
+    """A line of the bank's payment report, checked field by field, from its values as text: the template's cells,
+    or what a CA's map read (its date already YYYY-MM-DD, its number plain and its status one of STATUSES). A map
+    may leave out debit_account, which is then empty and unchecked."""
+    read = Cells(row, name, values, columns)
     payment_id, bank_reference = read.text("payment_id", required=False), read.text("bank_reference", required=False)
-    debit_account = read.account("debit_account")
+    debit_account = read.account("debit_account") if "debit_account" in given else ""
     beneficiary = read.text("beneficiary", required=False)
     account, bank_code = read.account("beneficiary_account"), read.account("beneficiary_bank_code")
     amount = read.amount("amount", read.currency())
     executed_on = read.day("executed_on")
-    status = cells["status"].lower()
+    status = values.get("status", "").lower()
     if status not in STATUSES:
-        raise read.refuse("status", f"{cells['status']!r} is not one of {', '.join(STATUSES)}")
+        raise read.refuse("status", f"{values.get('status', '')!r} is not one of {', '.join(STATUSES)}")
     return BankPayment(
         id=record_id("bankpayment", row.source.document_sha256, row.source.page, row.source.row),
         raw_row_id=row.id,

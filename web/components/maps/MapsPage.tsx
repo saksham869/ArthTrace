@@ -238,7 +238,7 @@ function MapCard({ item, firm, onWithdrawn }: { item: StoredMap; firm: string; o
           </span>
         </div>
         <div className="row">
-          <CopyButton text={JSON.stringify(item.map, null, 2)} label="Copy JSON" describe={`Copy the JSON of ${item.id} version ${item.version}`} />
+          <CopyButton text={JSON.stringify(item.map, null, 2)} label="Copy JSON" describe={`Copy JSON of ${item.id} version ${item.version}`} />
           {asking ? (
             <>
               <button type="button" className="btn sm danger" onClick={withdraw} disabled={busy}>

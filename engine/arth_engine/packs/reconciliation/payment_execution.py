@@ -10,7 +10,8 @@ checked against its approval:
 
     E26, beneficiary changed (high): the bank paid an account or a bank code other than the approved one.
     E27, amount differs (high): the bank paid more or less than the approved amount.
-    E32, paid from another account (high): the bank paid it from an account other than the approved one.
+    E32, paid from another account (high): the bank paid it from an account other than the approved one;
+         checked where both files name the account, as a list or a report a CA's map reads may not.
     E31, paid before it was approved (high): the bank paid it before the day it was approved.
     E30, paid outside its window (medium): the bank paid it after it was approved, but before or after the
          days its approval covers.
@@ -154,7 +155,7 @@ class PaymentExecutionMatch:
             codes.append(BENEFICIARY)
         if line.amount.amount != payment.amount.amount:
             codes.append(AMOUNT)
-        if line.debit_account != payment.source_account:
+        if payment.source_account and line.debit_account and line.debit_account != payment.source_account:
             codes.append(SOURCE)
         if line.executed_on < payment.approved_on:
             codes.append(BEFORE)

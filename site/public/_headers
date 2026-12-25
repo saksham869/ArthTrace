@@ -2,7 +2,7 @@
 # another host, set the same headers in its settings. The page runs one script of its own, allowed by its SHA-256:
 # after the script changes, python3 site/check.py fails and prints the new value for script-src.
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'sha256-3zdbXJzI9uPYwTozYKh7fhd6x4NbPuCxGdma33OQKFI='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'sha256-kwTO+w63YV678V6iQhUrjRX7pe+uiNeLq8tSgwNzlyo='; style-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

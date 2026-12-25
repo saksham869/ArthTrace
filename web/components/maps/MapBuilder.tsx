@@ -2,11 +2,25 @@
 
 import { FlaskConical, KeyRound, Loader2, ShieldCheck, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
-import { api, problemText, type CheckedDividend, type CheckedLine, type FirmMaps, type MapCheck, type MapPreview, type StatementMapJson, type StoredMap } from "@/lib/api";
+import {
+  api,
+  problemText,
+  type CheckedBankPayment,
+  type CheckedDividend,
+  type CheckedLine,
+  type CheckedPayment,
+  type FirmMaps,
+  type MapCheck,
+  type MapPreview,
+  type StatementMapJson,
+  type StoredMap,
+} from "@/lib/api";
 import { exactTitle, formatInr } from "@/lib/format";
 import {
+  APPROVED_KIND,
   DIVIDEND_KIND,
   KINDS,
+  REPORT_KIND,
   CA_REFERENCE,
   buildMap,
   columnName,
@@ -17,6 +31,7 @@ import {
   idOf,
   mapIdFrom,
   mapCurrency,
+  markersApply,
   markersUnder,
   newestVersion,
   nextVersion,
@@ -229,7 +244,7 @@ export default function MapBuilder({
   const readable = Boolean(result?.fits && !result.refused && (result.count ?? 0) > 0);
   const width = Math.max(1, ...rows.rows.map((row) => row.cells.length));
   const markerField = spec.markerField ?? "side";
-  const numberField = draft.amounts === "one" && markerField === "type" ? "amount" : spec.numberField; // whose values show the style
+  const numberField = spec.taxSign && draft.amounts === "one" ? "amount" : spec.numberField; // whose values show the style
   const side = markersUnder(rows, headerIndex, column(draft.columns[markerField]), draft.end, draft.skip);
   // The row the table ends at, as the engine finds it: the first under the header whose first cell starts
   // with the end text, capitals and spaces aside.
@@ -328,7 +343,7 @@ export default function MapBuilder({
               ? pdf
                 ? "Click the line that names the columns. It may be on any page, and on a page that prints it again the lines above it, such as the bank's name, are not read."
                 : `Click the row that names the columns. A map looks for it among the first ${rows.max_preamble} rows with text; the rows above it, such as the bank's name and the account, are not read.`
-              : `${where({ row: draft.headerRow, page: draft.headerPage ?? undefined })} names the columns. Under it, press "Ends the table" on the first ${pdf ? "line" : "row"} that is not a statement line, such as a summary, and "Pass over" on any other that is not, such as an opening balance${pdf ? ", a balance carried forward or a page footer" : ""}.`}
+              : `${where({ row: draft.headerRow, page: draft.headerPage ?? undefined })} names the columns. Under it, press "Ends the table" on the first ${pdf ? "line" : "row"} that is not a ${spec.rowNoun}, such as ${spec.endExample}, and "Pass over" on any other that is not, such as ${spec.skipExample}${pdf ? ", a balance carried forward or a page footer" : ""}.`}
           </p>
           {headerLine?.below && (
             <label className="check small">
@@ -351,7 +366,11 @@ export default function MapBuilder({
                       {columnName(index, rows.form)}
                     </th>
                   ))}
-                  {draft.headerRow !== null && <th scope="col" />}
+                  {draft.headerRow !== null && (
+                    <th scope="col">
+                      <span className="sr-only">Ends the table or passed over</span>
+                    </th>
+                  )}
                 </tr>
               </thead>
               <tbody>
@@ -495,7 +514,7 @@ export default function MapBuilder({
                     })}
                 </div>
               )}
-              {spec.amounts && draft.amounts === "one" && draft.columns[markerField] && (
+              {markersApply(draft, spec) && (
                 <div className="stack" style={{ gap: 8 }}>
                   <span className="small" style={{ fontWeight: 500 }}>
                     What each mark in {draft.columns[markerField]} means
@@ -559,10 +578,10 @@ export default function MapBuilder({
                     ))}
                   </select>
                   <span className="hint">
-                    {samples(numberField).length ? `The ${numberField === "amount" ? "amount" : spec.kind === DIVIDEND_KIND ? "gross" : "balance"} column shows ${samples(numberField).join(" · ")}` : "A number with no commas reads in every style."}
+                    {samples(numberField).length ? `The ${numberField === "amount" ? "amount" : spec.numberLabel} column shows ${samples(numberField).join(" · ")}` : "A number with no commas reads in every style."}
                   </span>
                 </div>
-                {spec.amounts && draft.amounts === "one" && markerField === "type" && (
+                {spec.taxSign && spec.amounts && draft.amounts === "one" && (
                   <div className="field">
                     <label htmlFor="map-tax-sign">A tax row prints the tax as</label>
                     <select id="map-tax-sign" value={draft.taxSign} onChange={(event) => change({ taxSign: event.target.value as MapDraft["taxSign"] })}>
@@ -591,7 +610,7 @@ export default function MapBuilder({
                 )}
                 <div className="field">
                   <label htmlFor="map-end">The table ends at a {pdf ? "line" : "row"} starting</label>
-                  <input id="map-end" type="text" value={draft.end} onChange={(event) => change({ end: event.target.value })} autoComplete="off" spellCheck={false} placeholder="Such as Statement Summary" />
+                  <input id="map-end" type="text" value={draft.end} onChange={(event) => change({ end: event.target.value })} autoComplete="off" spellCheck={false} placeholder={`Such as ${spec.endExample}`} />
                   <span className="hint">Optional: leave it empty when the lines run to the file&apos;s end.</span>
                 </div>
                 <div className="field" style={{ gridColumn: "1 / -1" }}>
@@ -611,7 +630,7 @@ export default function MapBuilder({
                       }}
                       autoComplete="off"
                       spellCheck={false}
-                      placeholder="Such as Opening Balance, or a page footer"
+                      placeholder={`Such as ${spec.skipPlaceholder}`}
                     />
                     <button
                       type="button"
@@ -760,6 +779,124 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
   const label = result.form === "pdf" ? "Page · line" : "Row";
   const at = (item: { page?: number | null; row: number }) => (item.page ? `${item.page} · ${item.row}` : item.row);
   const frame = { maxHeight: 280, overflowY: "auto" as const, border: "1px solid var(--border)", borderRadius: 8 };
+  if (spec.kind === APPROVED_KIND) {
+    const payments = shown as CheckedPayment[];
+    const unchecked = result.names_preparer === false || result.names_source_account === false;
+    return (
+      <div className="stack" style={{ gap: 10 }}>
+        <Notice tone={unchecked ? "warn" : "good"}>
+          {read} {result.summary}.
+        </Notice>
+        {passed}
+        <div className="table-wrap" style={frame} role="region" tabIndex={0} aria-label="The approved payments the map reads">
+          <table className="table" aria-label="The approved payments the map reads">
+            <thead>
+              <tr>
+                <th scope="col" className="num">
+                  {label}
+                </th>
+                <th scope="col">Payment id</th>
+                <th scope="col">Beneficiary</th>
+                <th scope="col">Account</th>
+                <th scope="col">To be paid</th>
+                <th scope="col">Approved by</th>
+                <th scope="col" className="num">
+                  Amount
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {payments.map((item) => (
+                <tr key={`${item.page ?? 0}-${item.row}`}>
+                  <td className="num mono tiny faint" style={{ whiteSpace: "nowrap" }}>
+                    {at(item)}
+                  </td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.payment_id}
+                  </td>
+                  <td className="small">{item.beneficiary}</td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.account}
+                    <span className="faint tiny" style={{ display: "block" }}>
+                      {item.bank_code}
+                    </span>
+                  </td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.pay_from}
+                    {item.pay_from !== item.pay_until && (
+                      <span className="faint tiny" style={{ display: "block" }}>
+                        to {item.pay_until}
+                      </span>
+                    )}
+                  </td>
+                  <td className="small" style={{ whiteSpace: "nowrap" }}>
+                    {item.approved_by}
+                    <span className="faint tiny mono" style={{ display: "block" }}>
+                      on {item.approved_on}
+                    </span>
+                  </td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.amount, item.currency)}>
+                    {money(item.amount, item.currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {more}
+      </div>
+    );
+  }
+  if (spec.kind === REPORT_KIND) {
+    const lines = shown as CheckedBankPayment[];
+    return (
+      <div className="stack" style={{ gap: 10 }}>
+        <Notice tone={result.names_debit_account === false ? "warn" : "good"}>
+          {read} {result.summary}.
+        </Notice>
+        {passed}
+        <div className="table-wrap" style={frame} role="region" tabIndex={0} aria-label="The bank's lines the map reads">
+          <table className="table" aria-label="The bank's lines the map reads">
+            <thead>
+              <tr>
+                <th scope="col" className="num">
+                  {label}
+                </th>
+                <th scope="col">Date</th>
+                <th scope="col">Status</th>
+                <th scope="col">Payment id</th>
+                <th scope="col">Account</th>
+                <th scope="col" className="num">
+                  Amount
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {lines.map((item) => (
+                <tr key={`${item.page ?? 0}-${item.row}`}>
+                  <td className="num mono tiny faint" style={{ whiteSpace: "nowrap" }}>
+                    {at(item)}
+                  </td>
+                  <td className="mono small" style={{ whiteSpace: "nowrap" }}>
+                    {item.executed_on}
+                  </td>
+                  <td className="small">{item.status[0].toUpperCase() + item.status.slice(1)}</td>
+                  <td className="mono small">{item.payment_id || <span className="faint">None given</span>}</td>
+                  <td className="mono small">
+                    {item.account} <span className="faint">{item.bank_code}</span>
+                  </td>
+                  <td className="num mono small" style={{ whiteSpace: "nowrap" }} title={exactTitle(item.amount, item.currency)}>
+                    {money(item.amount, item.currency)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {more}
+      </div>
+    );
+  }
   if (spec.kind === DIVIDEND_KIND) {
     const dividends = shown as CheckedDividend[];
     return (
@@ -768,7 +905,7 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
           {read} {result.summary}.
         </Notice>
         {passed}
-        <div className="table-wrap" style={frame}>
+        <div className="table-wrap" style={frame} role="region" tabIndex={0} aria-label="The dividends the map reads">
           <table className="table" aria-label="The dividends the map reads">
             <thead>
               <tr>
@@ -824,7 +961,7 @@ function TryResult({ result, spec }: { result: MapCheck; spec: KindSpec }) {
           : `${result.breaks} balances do not follow from the line before: check the debit and credit columns and the order. If the statement itself breaks there, a run shows it as finding E3.`}
       </Notice>
       {passed}
-      <div className="table-wrap" style={frame}>
+      <div className="table-wrap" style={frame} role="region" tabIndex={0} aria-label="The lines the map reads">
         <table className="table" aria-label="The lines the map reads">
           <thead>
             <tr>
@@ -950,7 +1087,11 @@ function ConfirmForm({
             I compared the {result.count} {spec.noun[result.count === 1 ? 0 : 1]} this map reads {spec.compared}.
           </span>
         </label>
-        {touched && !compared && <span className="field-error">Tick this once you have compared the lines with the statement.</span>}
+        {touched && !compared && (
+          <span className="field-error">
+            Tick this once you have compared the {spec.noun[1]} with the {spec.document}.
+          </span>
+        )}
         <p className="tiny faint">
           The service records today&apos;s date. From then on {firm}&apos;s uploads and runs read files in this layout, and each run records the map version that
           read its files. A map is never changed: a change is a new version.

@@ -8,11 +8,14 @@ import type { MapPreview, PreviewRow, StatementMapJson, StoredMap, Workflow } fr
 
 export const BANK_KIND = "bank.statement";
 export const DIVIDEND_KIND = "foreign.dividends";
+export const APPROVED_KIND = "company.approved_payments";
+export const REPORT_KIND = "bank.payment_report";
 
 export type FieldSpec = { field: string; label: string; help: string };
 
 // What a map of one kind of document names, and which of a map's parts it gives, as the engine's adapter
-// for that kind reads it: packs/banking/adapters/bank_map.py and packs/foreign_income/adapters/dividend_map.py.
+// for that kind reads it: packs/banking/adapters/bank_map.py, packs/foreign_income/adapters/dividend_map.py, and
+// packs/assurance/adapters/approved_map.py and report_map.py.
 export type KindSpec = {
   kind: string;
   document: string; // what the file is, for people
@@ -21,10 +24,21 @@ export type KindSpec = {
   optional: FieldSpec[];
   amounts?: { two: FieldSpec[]; one: FieldSpec[] }; // two amount columns, or one amount column and a marker column
   amountsLabels?: [string, string]; // the two ways, for people
-  markerField?: string; // in the one-column way, the field whose markers say what each row is
+  markerField?: string; // the field whose markers say what each row is: in the one-column way, or always (markerAlone)
+  markerAlone?: boolean; // the marker column is a field of its own, such as a payment report's status
+  markerPart?: "sides" | "types"; // the part of the map that holds the markers' meanings
   markerOptions?: { value: Side; label: string }[];
   markerNeed?: Side[]; // the meanings a map must give a marker
   markerAsk?: string;
+  markerWords?: string; // what the markers are, when a map is described
+  taxSign?: boolean; // in the one-column way, a tax row prints the tax as a negative or a positive amount
+  numberLabel: string; // the column whose values show the number style, for people
+  rowNoun: string; // what each row under the header is, for people: "statement line", "payment"
+  endExample: string; // a row a table of this kind ends at, such as a summary, for people
+  skipExample: string; // a row under the header to pass over, such as an opening balance, for people
+  skipPlaceholder: string; // the start of such a row as a file writes it, for the pass-over box
+  currencyNeed?: string; // what the form needs when the file prints no currency column
+  foreignOnly?: boolean; // the records are never in rupees, as foreign dividends are not
   order: boolean; // the map says which line comes first
   marks: boolean; // balances may carry Cr or Dr
   currencyColumn: boolean; // the file may print each record's currency; else the map gives one for them all
@@ -66,11 +80,18 @@ export const KINDS: Record<string, KindSpec> = {
     ],
     markerNeed: ["debit", "credit"],
     markerAsk: "which markers mean debit and which credit",
+    markerPart: "sides",
+    markerWords: "Side marks",
     order: true,
     marks: true,
     currencyColumn: false,
     dateField: "date",
     numberField: "balance",
+    numberLabel: "balance",
+    rowNoun: "statement line",
+    endExample: "Statement Summary",
+    skipExample: "an opening balance",
+    skipPlaceholder: "Opening Balance, or a page footer",
     compared: "with the statement as the bank printed it: their dates, amounts and balances",
     wrapping: ["narration", "reference"],
   },
@@ -104,13 +125,102 @@ export const KINDS: Record<string, KindSpec> = {
     ],
     markerNeed: ["dividend", "tax"],
     markerAsk: "which markers mean a dividend and which its tax",
+    markerPart: "types",
+    markerWords: "Types",
+    taxSign: true,
     order: false,
     marks: false,
     currencyColumn: true,
     dateField: "pay_date",
     numberField: "gross",
+    numberLabel: "gross",
+    rowNoun: "dividend",
+    endExample: "End of report",
+    skipExample: "a subtotal",
+    skipPlaceholder: "Subtotal",
     compared: "with the report as the broker or the firm wrote it: their dates, amounts, ISINs and countries",
     wrapping: ["payer"],
+    currencyNeed: "a currency column, or the three-letter currency every dividend is paid in",
+    foreignOnly: true,
+  },
+  [APPROVED_KIND]: {
+    kind: APPROVED_KIND,
+    document: "approved payment list",
+    noun: ["payment", "payments"],
+    required: [
+      { field: "payment_id", label: "Payment id", help: "The company's own id for the payment, such as a voucher number." },
+      { field: "beneficiary", label: "Beneficiary", help: "Whom the payment pays." },
+      { field: "beneficiary_account", label: "Beneficiary account", help: "The account the payment was approved to, in full." },
+      { field: "beneficiary_bank_code", label: "Bank code", help: "The beneficiary's bank and branch code, such as an IFSC." },
+      { field: "amount", label: "Amount", help: "The approved amount." },
+      { field: "pay_from", label: "Pay from", help: "The first day the payment may be made, or its one payment date." },
+      { field: "approved_by", label: "Approved by", help: "The company's reference for the person who approved it." },
+      { field: "approved_on", label: "Approved on", help: "The day it was approved." },
+    ],
+    optional: [
+      { field: "pay_until", label: "Pay until", help: "The last day it may be made. Without it, the one day in Pay from." },
+      { field: "prepared_by", label: "Prepared by", help: "Who prepared it. Without it, approval by the preparer is not checked." },
+      { field: "source_account", label: "Paid from", help: "The company's account it is paid from. Without it, that is not checked." },
+      { field: "batch_id", label: "Batch", help: "The payment run it was approved in." },
+      { field: "currency", label: "Currency", help: "Only if the file prints each payment's currency." },
+    ],
+    order: false,
+    marks: false,
+    currencyColumn: true,
+    dateField: "pay_from",
+    numberField: "amount",
+    numberLabel: "amount",
+    rowNoun: "payment",
+    endExample: "Total",
+    skipExample: "a batch's subtotal",
+    skipPlaceholder: "Batch subtotal",
+    compared: "with the list as the company's system exported it: their payment ids, accounts, amounts and dates",
+    wrapping: ["beneficiary"],
+    currencyNeed: "a currency column, or the three-letter currency every payment is in",
+  },
+  [REPORT_KIND]: {
+    kind: REPORT_KIND,
+    document: "bank payment report",
+    noun: ["line", "lines"],
+    required: [
+      { field: "beneficiary_account", label: "Beneficiary account", help: "The account the bank sent the money to, in full." },
+      { field: "beneficiary_bank_code", label: "Bank code", help: "That account's bank and branch code, such as an IFSC." },
+      { field: "amount", label: "Amount", help: "The payment's amount." },
+      { field: "executed_on", label: "Date", help: "The day the bank paid, rejected or returned it." },
+    ],
+    optional: [
+      { field: "payment_id", label: "Payment id", help: "The company's payment id, as the bank gives it back." },
+      { field: "status", label: "Status", help: "Whether the bank paid, rejected or returned it. Without it, every line reads as paid." },
+      { field: "bank_reference", label: "Bank reference", help: "The bank's own reference, such as a UTR." },
+      { field: "debit_account", label: "Paid from", help: "The company's account the bank paid it from." },
+      { field: "beneficiary", label: "Beneficiary", help: "The beneficiary's name as the bank shows it." },
+      { field: "reason", label: "Reason", help: "Why the bank rejected or returned it." },
+      { field: "currency", label: "Currency", help: "Only if the file prints each line's currency." },
+    ],
+    markerField: "status",
+    markerAlone: true,
+    markerPart: "types",
+    markerOptions: [
+      { value: "paid", label: "Paid: the money left" },
+      { value: "rejected", label: "Rejected: no money left" },
+      { value: "returned", label: "Returned: it left and came back" },
+    ],
+    markerNeed: ["paid"],
+    markerAsk: "which status means paid, and what each other status means",
+    markerWords: "Status marks",
+    order: false,
+    marks: false,
+    currencyColumn: true,
+    dateField: "executed_on",
+    numberField: "amount",
+    numberLabel: "amount",
+    rowNoun: "payment line",
+    endExample: "End of report",
+    skipExample: "a subtotal",
+    skipPlaceholder: "Subtotal",
+    compared: "with the report as the bank gave it: their dates, statuses, accounts and amounts",
+    wrapping: ["beneficiary", "reason"],
+    currencyNeed: "a currency column, or the three-letter currency every line is in",
   },
 };
 const BANK = KINDS[BANK_KIND];
@@ -122,7 +232,7 @@ const MAX_TITLES = 100;
 const MAX_TITLE = 200;
 export const MAX_SIDES = 6;
 
-export type Side = "" | "debit" | "credit" | "dividend" | "tax" | "other";
+export type Side = "" | "debit" | "credit" | "dividend" | "tax" | "other" | "paid" | "rejected" | "returned";
 
 export type MapDraft = {
   headerRow: number | null; // the file's row number of the header, as a person finds it; a PDF's line on its page
@@ -145,7 +255,7 @@ export type MapDraft = {
 };
 
 export function emptyDraft(spec: KindSpec = BANK): MapDraft {
-  const currency = spec.currencyColumn ? "" : "INR"; // a bank account is in rupees until the CA says otherwise; dividends never are
+  const currency = spec.foreignOnly ? "" : "INR"; // in rupees until the CA says otherwise; foreign dividends never are
   return {
     headerRow: null,
     headerPage: null,
@@ -243,10 +353,17 @@ export function fieldsFor(draft: Pick<MapDraft, "amounts">, spec: KindSpec = BAN
   return [...spec.required, ...spec.optional, ...amounts];
 }
 
-// Whether the map gives one currency for every record: always for a bank statement, and for a dividend list
-// whose file prints no currency column.
+// Whether the map gives one currency for every record: always for a bank statement, and for a dividend list or a
+// payment file whose file prints no currency column.
 export function mapCurrency(draft: Pick<MapDraft, "columns">, spec: KindSpec = BANK): boolean {
   return !(spec.currencyColumn && draft.columns.currency);
+}
+
+// Whether the map says what each marker in a column means: a side or type column in the one-column way of writing
+// amounts, or a column of markers of its own, such as a payment report's status, once the CA picks it.
+export function markersApply(draft: Pick<MapDraft, "amounts" | "columns">, spec: KindSpec = BANK): boolean {
+  if (!spec.markerField || !draft.columns[spec.markerField]) return false;
+  return Boolean(spec.markerAlone || (spec.amounts && draft.amounts === "one"));
 }
 
 // The map the CA's choices make, in the engine's format. Only fields given a column are named, and only the
@@ -281,14 +398,11 @@ export function buildMap(
   const end = draft.end.trim();
   if (end) map.end = [end];
   if (spec.marks && draft.marks) map.balance_marks = { Cr: "plus", Dr: "minus" };
-  if (spec.amounts && draft.amounts === "one") {
+  if (markersApply(draft, spec)) {
     const marked = Object.fromEntries(Object.entries(draft.sides).filter(([, side]) => side !== ""));
-    if (spec.markerField === "type") {
-      map.types = marked;
-      if (draft.taxSign) map.tax_sign = draft.taxSign;
-    } else {
-      map.sides = marked;
-    }
+    if (spec.markerPart === "types") map.types = marked;
+    else map.sides = marked;
+    if (spec.taxSign && draft.taxSign) map.tax_sign = draft.taxSign;
   }
   const skip = draft.skip.map((text) => text.trim()).filter(Boolean);
   if (skip.length) map.skip = skip;
@@ -312,12 +426,11 @@ export function stillNeeded(draft: MapDraft, spec: KindSpec = BANK, form: MapPre
     .filter(Boolean);
   const twice = chosen.find((title, at) => chosen.indexOf(title) !== at);
   if (twice) needed.push(`one field for ${twice}: it is chosen for two`);
-  const markerField = spec.markerField ?? "side";
-  if (spec.amounts && draft.amounts === "one" && draft.columns[markerField]) {
+  if (markersApply(draft, spec)) {
     const meant = new Set(Object.values(draft.sides));
     if (!(spec.markerNeed ?? []).every((side) => meant.has(side))) needed.push(spec.markerAsk ?? "what each marker means");
   }
-  if (spec.amounts && draft.amounts === "one" && markerField === "type" && !draft.taxSign) needed.push("how a tax row prints the tax");
+  if (spec.taxSign && spec.amounts && draft.amounts === "one" && !draft.taxSign) needed.push("how a tax row prints the tax");
   if (!draft.dates) needed.push("the date format");
   if (!draft.numbers) needed.push("the number style");
   if (spec.order && !draft.order) needed.push("the order of the lines");
@@ -326,8 +439,8 @@ export function stillNeeded(draft: MapDraft, spec: KindSpec = BANK, form: MapPre
   const currency = draft.currency.trim().toUpperCase();
   if (!spec.currencyColumn && !CURRENCY.test(currency)) needed.push("the account's three-letter currency");
   if (spec.currencyColumn && mapCurrency(draft, spec)) {
-    if (!CURRENCY.test(currency)) needed.push("a currency column, or the three-letter currency every dividend is paid in");
-    else if (currency === "INR") needed.push("a currency other than INR: a dividend paid in rupees is not foreign income");
+    if (!CURRENCY.test(currency)) needed.push(spec.currencyNeed ?? "a currency column, or the one three-letter currency of the file");
+    else if (spec.foreignOnly && currency === "INR") needed.push("a currency other than INR: a dividend paid in rupees is not foreign income");
   }
   return needed;
 }
@@ -404,13 +517,14 @@ export function nextVersion(history: StoredMap[], id: string): number {
   return (newestVersion(history, id)?.version ?? 0) + 1;
 }
 
-// The kind of map a refused upload could be taught as, or null: a CSV file, a workbook (.xlsx or .xls, which may be a
-// web page saved under that name) or a PDF in a workflow that reads a kind this screen can build, refused because no
-// reader knows its layout. The service's
-// refusals carry words only (API_GAPS.md, 5).
-export function teachableKind(workflow: Pick<Workflow, "maps">, filename: string, status: number, message: string): string | null {
-  if (status !== 422 || !/\.(csv|xlsx|xls|pdf)$/i.test(filename) || !/is not a file ArthTrace reads/.test(message)) return null;
-  return workflow.maps?.find((kind) => kind in KINDS) ?? null;
+// The kinds of map a refused upload could be taught as, in the workflow's order, or none: a CSV file, a workbook
+// (.xlsx or .xls, which may be a web page saved under that name) or a PDF in a workflow that reads a kind this screen
+// can build, refused because no reader knows its layout. A workflow that reads two kinds, such as approved payments
+// and a bank's payment report, offers both, and the CA says which the file is. The service's refusals carry words
+// only (API_GAPS.md, 5).
+export function teachableKinds(workflow: Pick<Workflow, "maps">, filename: string, status: number, message: string): string[] {
+  if (status !== 422 || !/\.(csv|xlsx|xls|pdf)$/i.test(filename) || !/is not a file ArthTrace reads/.test(message)) return [];
+  return (workflow.maps ?? []).filter((kind) => kind in KINDS);
 }
 
 // Where a recorded version stands: the firm reads with the newest version of each map unless it was withdrawn.
@@ -442,7 +556,7 @@ export function describeMap(map: StatementMapJson): [string, string][] {
     ...(map.skip?.length ? [["Passed over", `lines starting ${map.skip.join(" or ")}`] as [string, string]] : []),
     ...(marks.length ? [["Balance marks", marks.join(", ")] as [string, string]] : []),
     ...(sides.length ? [["Side marks", sides.join(", ")] as [string, string]] : []),
-    ...(map.types ? [["Types", Object.entries(map.types).map(([marker, meaning]) => `${marker} ${meaning}`).join(", ")] as [string, string]] : []),
+    ...(map.types ? [[spec.markerWords ?? "Types", Object.entries(map.types).map(([marker, meaning]) => `${marker} ${meaning}`).join(", ")] as [string, string]] : []),
     ...(map.tax_sign ? [["Tax rows print the tax as", map.tax_sign === "minus" ? "a negative amount" : "a positive amount"] as [string, string]] : []),
     ...(map.currency ? [[spec.currencyColumn ? `Currency of every ${spec.noun[0]}` : "Currency", map.currency] as [string, string]] : []),
     ["Header", map.header.join(" · ")],

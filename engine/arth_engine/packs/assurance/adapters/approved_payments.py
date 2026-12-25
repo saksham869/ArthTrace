@@ -20,6 +20,8 @@ was approved.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from arth_engine.errors import RowError
 from arth_engine.kernel import templates
 from arth_engine.kernel.ids import record_id
@@ -79,31 +81,50 @@ class ApprovedPaymentsTemplate:
         return rows
 
     def map(self, rows: list[RawRow], layout: str, name: str) -> list[ApprovedPayment]:
-        payments: list[ApprovedPayment] = []
-        seen: dict[str, int] = {}
-        for sequence, row in enumerate(rows, start=1):
-            payment = approved(row, name, sequence, {column: value.strip() for column, value in row.cells})
-            if payment.payment_id in seen:
-                said = f"repeats row {seen[payment.payment_id]}: the same payment id twice in one list"
-                raise RowError(name, row.source.row, "payment_id", said)
-            seen[payment.payment_id] = row.source.row
-            payments.append(payment)
-        currencies = sorted({payment.amount.currency for payment in payments})
-        if len(currencies) > 1:
-            said = f"one list is in one currency, not {', '.join(currencies)}"
-            raise RowError(name, rows[0].source.row, "currency", said)
-        return payments
+        return payments_of(rows, name, lambda row, sequence: approved(row, name, sequence, cells_of(row)))
 
 
-def approved(row: RawRow, name: str, sequence: int, cells: dict[str, str]) -> ApprovedPayment:
-    """An approved payment, checked column by column, from the template's fields as text."""
-    read = Cells(row, name, cells)
+def cells_of(row: RawRow) -> dict[str, str]:
+    """A raw row's cells by their column, as text, trimmed."""
+    return {column: value.strip() for column, value in row.cells}
+
+
+def payments_of(rows: list[RawRow], name: str, read: Callable[[RawRow, int], ApprovedPayment],
+                columns: dict[str, str] | None = None) -> list[ApprovedPayment]:  # fmt: skip
+    """Each row's approved payment, read by the template or a CA's map: one list gives each payment id once, in
+    one currency. A refusal names the file's own column (columns, by field; the template's names by default)."""
+    titles = columns or {}
+    payments: list[ApprovedPayment] = []
+    seen: dict[str, int] = {}
+    for sequence, row in enumerate(rows, start=1):
+        payment = read(row, sequence)
+        key = payment.payment_id.casefold()
+        if key in seen:
+            said = f"repeats row {seen[key]}: the same payment id twice in one list"
+            raise RowError(name, row.source.row, titles.get("payment_id", "payment_id"), said, page=row.source.page)
+        seen[key] = row.source.row
+        payments.append(payment)
+    currencies = sorted({payment.amount.currency for payment in payments})
+    if len(currencies) > 1:
+        said = f"one list is in one currency, not {', '.join(currencies)}"
+        raise RowError(name, rows[0].source.row, titles.get("currency", "currency"), said, page=rows[0].source.page)
+    return payments
+
+
+def approved(row: RawRow, name: str, sequence: int, values: dict[str, str], columns: dict[str, str] | None = None,
+             given: tuple[str, ...] = COLUMNS) -> ApprovedPayment:  # fmt: skip
+    """An approved payment, checked field by field, from its values as text: the template's cells, or what a CA's
+    map read (its dates already YYYY-MM-DD and its numbers plain). A field the file gives must have a value, but
+    batch_id; a map may leave out source_account and prepared_by, which are then empty and unchecked, and
+    pay_until, which is then pay_from: a window of one day."""
+    read = Cells(row, name, values, columns)
     payment_id, batch_id = read.text("payment_id"), read.text("batch_id", required=False)
     beneficiary = read.text("beneficiary")
     account, bank_code = read.account("beneficiary_account"), read.account("beneficiary_bank_code")
-    source_account = read.account("source_account")
+    source_account = read.account("source_account") if "source_account" in given else ""
     amount = read.amount("amount", read.currency())
-    pay_from, pay_until = read.day("pay_from"), read.day("pay_until")
+    pay_from = read.day("pay_from")
+    pay_until = read.day("pay_until") if "pay_until" in given else pay_from
     if pay_until < pay_from:
         raise read.refuse("pay_until", f"{pay_until} is before pay_from, {pay_from}; a window ends on or after its first day")
     return ApprovedPayment(
@@ -119,7 +140,7 @@ def approved(row: RawRow, name: str, sequence: int, cells: dict[str, str]) -> Ap
         amount=amount,
         pay_from=pay_from,
         pay_until=pay_until,
-        prepared_by=read.text("prepared_by"),
+        prepared_by=read.text("prepared_by") if "prepared_by" in given else "",
         approved_by=read.text("approved_by"),
         approved_on=read.day("approved_on"),
         source=row.source,

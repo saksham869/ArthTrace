@@ -17,6 +17,11 @@ more than once, E29 one not paid once its window closed, E25 a paid line no appr
 pairing that could go more than one way. PAYMENT-EXECUTION-TOTALS shows how the approved total became what
 the bank paid. It writes payments.json and a working paper whose figures are formulas over the approvals and
 the bank's lines.
+
+A firm's CA can map a layout neither template reads, once, such as the payment run its ERP exports or its
+bank's payment status report (kernel/maps.py): a map of kind company.approved_payments
+(assurance/adapters/approved_map.py) or bank.payment_report (assurance/adapters/report_map.py) reads the
+file into the same records, with the same checks.
 """
 from __future__ import annotations
 
@@ -26,9 +31,10 @@ from typing import Any
 from arth_engine.export import formula_check
 from arth_engine.model import CaseInput, RunResult
 from arth_engine.outputs import write_json
-from arth_engine.workflow import Computation, WorkflowPack
+from arth_engine.workflow import Computation, MapKind, WorkflowPack
 
 from .assurance import approvals
+from .assurance.adapters import approved_map, report_map
 from .assurance.adapters.approved_payments import ApprovedPaymentsTemplate
 from .assurance.adapters.payment_report import PaymentReportTemplate
 from .reconciliation import payment_execution, payment_totals, payment_workbook
@@ -112,9 +118,14 @@ PAYMENT_EXECUTION = WorkflowPack(
         "beneficiary_bank_code, source_account, currency, amount, pay_from, pay_until, prepared_by, approved_by, "
         "approved_on) and the bank's payment report in ArthTrace's template (payment_id, bank_reference, debit_account, "
         "beneficiary, beneficiary_account, beneficiary_bank_code, currency, amount, executed_on, status, reason), each "
-        "as a CSV file or an Excel workbook"
+        "as a CSV file or an Excel workbook; or either in a layout the firm's CA has mapped"
     ),
     rule_catalog=(payment_execution.INFO, payment_totals.INFO),
+    maps=(
+        MapKind(approved_map.KIND, approved_map.FIELDS, approved_map.check, approved_map.MappedApprovedPayments,
+                approved_map.summary),
+        MapKind(report_map.KIND, report_map.FIELDS, report_map.check, report_map.MappedPaymentReport, report_map.summary),
+    ),  # fmt: skip
 )
 
 __all__ = ["PAYMENT_EXECUTION"]

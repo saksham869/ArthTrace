@@ -4,7 +4,8 @@ A company's own rule for payments is that one person prepares a payment and anot
 one person can send money alone. An approved payment whose approved_by is its prepared_by (in any case)
 raises E24, "approved by its preparer" (high): the list shows no second person's approval for it. The
 payment is still checked against the bank like any other; a CA's decision on the finding records the
-review and changes no figure.
+review and changes no figure. A list a CA's map reads may give no preparer: who prepared a payment is then
+not known, and the check is not made for it.
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ def place(record: Any, role: str) -> dict[str, Any]:
 def run(records: tuple[object, ...]) -> list[Finding]:
     findings = []
     for payment in (record for record in records if isinstance(record, ApprovedPayment)):
-        if payment.prepared_by.casefold() != payment.approved_by.casefold():
+        if not payment.prepared_by or payment.prepared_by.casefold() != payment.approved_by.casefold():
             continue
         findings.append(
             Finding(

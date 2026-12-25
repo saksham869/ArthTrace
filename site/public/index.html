@@ -363,7 +363,7 @@ main{position:relative;z-index:2}
 <ul class="cards">
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg><b>6</b><span>workflows built, from F&amp;O returns to payment checks</span></li>
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="2"/><path d="M12 3.5v3M12 17.5v3M3.5 12h3M17.5 12h3"/></svg><b>9</b><span>engine stages, from intake to a sealed run</span></li>
-<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 12.5l2.8 2.8L16.5 9"/></svg><b>1,058</b><span>automated tests on every change</span></li>
+<li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="2"/><path d="M8 12.5l2.8 2.8L16.5 9"/></svg><b>1,088</b><span>automated tests on every change</span></li>
 <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4M10 8.5l4 1.5-4 1.5z"/></svg><b>15</b><span>start checks for the Windows program</span></li>
 </ul>
 <p class="fine">The sample run, 31ab87fe0c45beaa, uses made-up files. Real, consented records come next.</p>
@@ -696,7 +696,7 @@ main{position:relative;z-index:2}
 <div class="svc">
 <article><span class="tag live">Ready for pilots</span><h3>ArthTrace for CA firms</h3><p>The engine, the screens and the six workflows as one program for Windows. The firm unzips it, starts it with a double click, and its client files never leave its computer.</p></article>
 <article><span class="tag next">From February 2027</span><h3>Pilots</h3><p>We set ArthTrace up with each pilot on its own computer and run real, consented records with it. Two first workflows are tested: evidence for CA firms, and read-only payment checks for treasury teams.</p></article>
-<article><span class="tag next">In development</span><h3>Payment assurance, read-only</h3><p>Each payment compared with its approved intent and with what the bank actually executed. The first workflow is built and tested on made-up files. It reads records and never moves money.</p></article>
+<article><span class="tag next">In development</span><h3>Payment assurance, read-only</h3><p>Each payment compared with its approved intent and with what the bank actually executed. The first workflow is built and tested on made-up files, and reads an ERP's export and a bank's report in their own layouts once each layout is mapped. It reads records and never moves money.</p></article>
 <article><span class="tag plan">Planned</span><h3>Evidence API and private deployment</h3><p>Other systems send files and get figures back with their evidence, and institutions with strict data rules run ArthTrace in their own environment.</p></article>
 </div>
 </div>
@@ -714,7 +714,7 @@ main{position:relative;z-index:2}
 <div><h3>Backups that check themselves</h3><p>One zip of the data folder with each file's SHA-256. Restoring checks every file first and never changes one already there.</p></div>
 <div><h3>Erasure on request</h3><p>A case can be deleted with its files and runs, all or nothing, once its client reference is typed.</p></div>
 <div><h3>Decisions on the record</h3><p>Each exception decision and each rule sign-off is kept with the run, under a reference for the person who made it, never a name.</p></div>
-<div><h3>Tested on every change</h3><p>1,058 automated tests run for every change, the engine's and the service's again on Windows, and the Windows program passes 15 start checks.</p></div>
+<div><h3>Tested on every change</h3><p>1,088 automated tests run for every change, the engine's and the service's again on Windows, and the Windows program passes 15 start checks.</p></div>
 <div><h3>No client data in the code</h3><p>The data folder can never sit inside the code repository, and test files are made up.</p></div>
 </div>
 </div>
@@ -1365,7 +1365,7 @@ const F = {
   bank: ['File in', 'Bank statements', 'live', 'Built', 'A bank\'s PDF statement, Excel download or CSV, read through a layout map the CA confirms once, so every line keeps its page and row.', 'A layout a reader does not know can be taught on screen from the refused file.', '#engine', 'Back to the engine'],
   dividends: ['File in', 'Dividend statements', 'live', 'Built', 'Dividends paid from abroad and the tax withheld on them, from a PDF statement, a CSV or the firm\'s own register.', 'Each dividend is converted at the SBI TT buying rate for the foreign tax credit.', '#engine', 'Back to the engine'],
   ledger: ['File in', 'Broker funds ledgers', 'live', 'Built', 'The broker\'s record of a client\'s money, checked line by line, and matched to the bank statement.', 'Each running balance must follow from the one before it, line by line.', '#engine', 'Back to the engine'],
-  approvals: ['File in', 'Approved payments', 'live', 'Built', 'A company\'s approved payments and its bank\'s payment report, each in ArthTrace\'s template: whom each payment pays, how much, from which account, in which days and who approved it, and what the bank paid, rejected or returned.', 'An account written with hidden digits is refused: a few digits cannot show where the money went.', '#engine', 'Back to the engine'],
+  approvals: ['File in', 'Approved payments', 'live', 'Built', 'A company\'s approved payments and its bank\'s payment report, in ArthTrace\'s templates or in the ERP\'s and the bank\'s own layouts through a map confirmed once: whom each payment pays, how much, from which account, in which days and who approved it, and what the bank paid, rejected or returned.', 'An account written with hidden digits is refused: a few digits cannot show where the money went.', '#engine', 'Back to the engine'],
   settlements: ['File in', 'Gateway settlement reports', 'live', 'Built', 'A payment gateway\'s settlement report in ArthTrace\'s template: each payment, refund, chargeback and adjustment with its fee and the tax on that fee, and the settlement and UTR it was paid in.', 'Each line\'s credit or debit must follow from its amount, fee and tax, or it becomes an exception.', '#engine', 'Back to the engine'],
   scans: ['File in', 'Scanned statements', 'live', 'Built', 'A scanned PDF has no text of its own, so it is read once by OCR on the firm\'s computer, and the CA checks and corrects the reading before it counts.', 'The reading is kept with the case, with every correction on the record.', '#security', 'How files are kept'],
   ais: ['File in', 'AIS and Form 26AS', 'next', 'Next', 'The tax department\'s statements of a client\'s income and tax deducted, to be matched against what the broker and bank files show.', 'Built next, from real statements.', '#vision', 'See the roadmap'],
