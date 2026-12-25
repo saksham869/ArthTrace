@@ -1,17 +1,21 @@
 """Checks the public website in site/public before it goes online, with the standard library only.
 
-1. Every local file the page names (in its tags, its styles and its script) is in site/public.
+1. Every local file a page names (in its tags, its styles and its script) is in site/public.
 2. Nothing is loaded from another host: no script, stylesheet, font, image or frame from elsewhere. Links to other
    sites are fine, and use https.
-3. Every link to a part of the page (#name) has a part with that id.
-4. No email address or phone link is on the page: the public site carries no contact details. Nor are the names of
+3. Every link to a part of a page (#name) has a part with that id.
+4. No email address or phone link is on a page: the public site carries no contact details. Nor are the names of
    brokers or of other companies' products, which the site does not use.
-5. Every font in site/public/fonts has its licence beside it.
-6. Every file in site/public is one the page uses, a font's licence or _headers: everything in that folder is public,
-   so nothing else belongs there.
-7. The content security policy in _headers allows exactly the page's own scripts, by their SHA-256.
+5. Every page names its language and has a title.
+6. Every font in site/public/fonts has its licence beside it.
+7. Every file in site/public is a page, a file a page uses, a font's licence, _headers, robots.txt or sitemap.xml:
+   everything in that folder is public, so nothing else belongs there.
+8. The site's address is the same everywhere it is written: the canonical link, og:url, og:image, robots.txt and
+   sitemap.xml.
+9. The content security policy in _headers allows exactly the pages' own scripts, by their SHA-256.
 
-Run from the repository: python3 site/check.py
+Run from the repository: python3 site/check.py. Cloudflare Pages runs it too, as the build command, so a site that
+fails it is never published.
 """
 
 import base64
@@ -24,8 +28,9 @@ from urllib.parse import urlparse
 
 SITE = Path(__file__).resolve().parent
 PUBLIC = SITE / "public"
-PAGE = PUBLIC / "index.html"
+PAGES = ("index.html", "404.html")  # 404.html is what the host shows for an address with no page
 HEADERS = PUBLIC / "_headers"
+SITE_FILES = ("_headers", "robots.txt", "sitemap.xml")
 
 # Which licence covers which font file. rupee-text.woff2 is Inter's latin-ext file and rupee-mono.woff2 IBM Plex
 # Mono's, each as published, used for the rupee sign alone.
@@ -44,10 +49,11 @@ FONT_LICENCES = {
 NAMES_KEPT_OFF = ["Razorpay", "Vulcan", "Zerodha", "Groww", "Upstox", "design partner"]
 
 LOADS = {"img": "src", "script": "src", "source": "src", "iframe": "src", "video": "src", "audio": "src", "embed": "src"}
+LINK_LOADS = {"icon", "preload", "stylesheet", "manifest", "apple-touch-icon", "modulepreload", "prefetch"}
 EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 CSS_URL = re.compile(r"url\(\s*['\"]?([^'\")]+)['\"]?\s*\)")
 SCRIPT = re.compile(r"<script(\s[^>]*)?>(.*?)</script\s*>", re.S | re.I)
-SCRIPT_PATH = re.compile(r"['\"`]((?:fonts|logo)/[\w.-]+)['\"`]")
+SCRIPT_PATH = re.compile(r"['\"`](/?(?:fonts|logo)/[\w.-]+)['\"`]")
 IGNORED = {".DS_Store"}  # macOS writes these into folders; .gitignore keeps them out of the repository
 
 
@@ -55,21 +61,30 @@ class Page(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.loaded, self.links, self.ids, self.styles, self.text = [], [], set(), [], []
+        self.meta, self.canonical, self.lang, self.title = {}, None, None, ""
         self._in = None
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
         if "id" in a:
             self.ids.add(a["id"])
+        if tag == "html":
+            self.lang = a.get("lang")
         if tag in LOADS and a.get(LOADS[tag]):
             self.loaded.append(a[LOADS[tag]])
         if tag == "link" and a.get("href"):
-            self.loaded.append(a["href"])
+            rels = set((a.get("rel") or "").lower().split())
+            if rels & LINK_LOADS:
+                self.loaded.append(a["href"])
+            if "canonical" in rels:
+                self.canonical = a["href"]
+        if tag == "meta" and a.get("content") is not None:
+            self.meta[(a.get("property") or a.get("name") or "").lower()] = a["content"]
         if tag == "a" and a.get("href"):
             self.links.append(a["href"])
         if a.get("style"):
             self.styles.append(a["style"])
-        if tag in ("style", "script"):
+        if tag in ("style", "script", "title"):
             self._in = tag
 
     def handle_endtag(self, tag):
@@ -79,12 +94,18 @@ class Page(HTMLParser):
     def handle_data(self, data):
         if self._in == "style":
             self.styles.append(data)
+        elif self._in == "title":
+            self.title += data
         elif self._in is None:
             self.text.append(data)
 
 
 def local(path):
-    return PUBLIC / path.split("#", 1)[0].split("?", 1)[0]
+    """The file in site/public that a path names: /fonts/a.woff2 and fonts/a.woff2 alike, and / as index.html."""
+    clean = path.split("#", 1)[0].split("?", 1)[0].lstrip("/")
+    if clean == "" or clean.endswith("/"):
+        clean += "index.html"
+    return PUBLIC / clean
 
 
 def script_hashes(html):
@@ -112,9 +133,9 @@ def read_headers(path):
     return rules
 
 
-def main():
-    problems = []
-    html = PAGE.read_text(encoding="utf-8")
+def check_page(name, problems, used):
+    """The checks for one page. Returns what the address checks and the security policy need from it."""
+    html = (PUBLIC / name).read_text(encoding="utf-8")
     page = Page()
     page.feed(html)
     for css in page.styles:
@@ -122,15 +143,14 @@ def main():
     scripts = [body for attrs, body in SCRIPT.findall(html) if "src=" not in (attrs or "")]
     page.loaded.extend(p for body in scripts for p in SCRIPT_PATH.findall(body))
 
-    used = set()
     for ref in page.loaded:
         url = urlparse(ref)
         if ref.startswith("data:"):
             continue
         if url.scheme or ref.startswith("//"):
-            problems.append(f"loaded from another host: {ref}")
+            problems.append(f"{name}: loaded from another host: {ref}")
         elif not local(ref).is_file():
-            problems.append(f"named but not in site/public: {ref}")
+            problems.append(f"{name}: named but not in site/public: {ref}")
         else:
             used.add(local(ref).resolve())
 
@@ -138,23 +158,67 @@ def main():
         url = urlparse(ref)
         if ref.startswith("#"):
             if ref[1:] and ref[1:] not in page.ids:
-                problems.append(f"links to a part that is not on the page: {ref}")
+                problems.append(f"{name}: links to a part that is not on the page: {ref}")
         elif url.scheme in ("mailto", "tel"):
-            problems.append(f"a contact link, which the public site does not carry: {ref}")
+            problems.append(f"{name}: a contact link, which the public site does not carry: {ref}")
         elif url.scheme == "http":
-            problems.append(f"a link that is not https: {ref}")
-        elif not url.scheme:
+            problems.append(f"{name}: a link that is not https: {ref}")
+        elif not url.scheme and not ref.startswith("//"):
             if local(ref).is_file():
                 used.add(local(ref).resolve())
             else:
-                problems.append(f"links to a file that is not in site/public: {ref}")
+                problems.append(f"{name}: links to a file that is not in site/public: {ref}")
 
     words = " ".join(page.text) + " " + " ".join(scripts)
     for found in EMAIL.findall(words):
-        problems.append(f"an email address on the page: {found}")
-    for name in NAMES_KEPT_OFF:
-        if re.search(re.escape(name), words, re.I):
-            problems.append(f"a name the public site does not use: {name}")
+        problems.append(f"{name}: an email address on the page: {found}")
+    for kept_off in NAMES_KEPT_OFF:
+        if re.search(re.escape(kept_off), words, re.I):
+            problems.append(f"{name}: a name the public site does not use: {kept_off}")
+    if not page.lang:
+        problems.append(f"{name}: the page does not name its language (<html lang>)")
+    if not page.title.strip():
+        problems.append(f"{name}: the page has no title")
+    return page, script_hashes(html), len(scripts)
+
+
+def check_address(home, problems, used):
+    """The site's address, as the canonical link names it, is the one in og:url, og:image, robots.txt and the sitemap."""
+    address = home.canonical
+    if not address:
+        problems.append("index.html has no canonical link, the site's address")
+        return
+    if not (address.startswith("https://") and address.endswith("/")):
+        problems.append(f"the canonical link should be the site's https address, ending in /: {address}")
+        return
+    if home.meta.get("og:url") != address:
+        problems.append(f"og:url should be the canonical address {address}, not {home.meta.get('og:url')}")
+    image = home.meta.get("og:image", "")
+    if not image.startswith(address):
+        problems.append(f"og:image should be on the site's own address {address}: {image or 'missing'}")
+    elif not local(image[len(address):]).is_file():
+        problems.append(f"og:image names a file that is not in site/public: {image}")
+    else:
+        used.add(local(image[len(address):]).resolve())
+    robots, sitemap = PUBLIC / "robots.txt", PUBLIC / "sitemap.xml"
+    if robots.is_file() and f"Sitemap: {address}sitemap.xml" not in robots.read_text(encoding="utf-8"):
+        problems.append(f"robots.txt should name the sitemap as Sitemap: {address}sitemap.xml")
+    if sitemap.is_file() and f"<loc>{address}</loc>" not in sitemap.read_text(encoding="utf-8"):
+        problems.append(f"sitemap.xml should list the site's address <loc>{address}</loc>")
+
+
+def main():
+    problems, used, hashes, scripts = [], set(), [], 0
+    pages = {}
+    for name in PAGES:
+        if not (PUBLIC / name).is_file():
+            problems.append(f"site/public/{name} is missing")
+            continue
+        pages[name], page_hashes, n = check_page(name, problems, used)
+        hashes += page_hashes
+        scripts += n
+    if "index.html" in pages:
+        check_address(pages["index.html"], problems, used)
 
     fonts = PUBLIC / "fonts"
     licences = set()
@@ -167,10 +231,10 @@ def main():
         else:
             licences.add((fonts / licence).resolve())
 
-    expected = {PAGE.resolve(), HEADERS.resolve()} | used | licences
+    expected = {(PUBLIC / n).resolve() for n in PAGES + SITE_FILES} | used | licences
     for f in sorted(PUBLIC.rglob("*")):
         if f.is_file() and f.name not in IGNORED and f.resolve() not in expected:
-            problems.append(f"a file the page does not use, in the public folder: {f.relative_to(PUBLIC)}")
+            problems.append(f"a file no page uses, in the public folder: {f.relative_to(PUBLIC)}")
 
     if not HEADERS.is_file():
         problems.append("site/public/_headers is missing")
@@ -181,10 +245,10 @@ def main():
         else:
             directives = {d.split()[0]: d.split()[1:] for d in (x.strip() for x in csp.split(";")) if d}
             allowed = sorted(t for t in directives.get("script-src", []) if t.startswith("'sha256-"))
-            want = sorted(script_hashes(html))
+            want = sorted(set(hashes))
             if allowed != want:
-                problems.append("the content security policy does not allow the page's script as it is now; in _headers, set "
-                                f"script-src {' '.join(want)}")
+                problems.append("the content security policy does not allow the pages' scripts as they are now; in _headers, "
+                                f"set script-src {' '.join(want)}")
             for name, value in (("default-src", ["'none'"]), ("frame-ancestors", ["'none'"])):
                 if directives.get(name) != value:
                     problems.append(f"the content security policy should keep {name} {' '.join(value)}")
@@ -194,8 +258,8 @@ def main():
         for p in problems:
             print("  " + p)
         return 1
-    print(f"site check passed: {len(used)} files the page uses, {len(page.links)} links, {len(licences)} font licences, "
-          f"{len(scripts)} script allowed by its hash")
+    print(f"site check passed: {len(pages)} pages, {len(used)} files they use, {len(licences)} font licences, "
+          f"{scripts} script allowed by its hash, one address everywhere")
     return 0
 
 

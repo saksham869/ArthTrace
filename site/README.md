@@ -1,6 +1,6 @@
 # The website
 
-ArthTrace's public website. The folder `public/` is the whole site: one page, `index.html`, with its fonts, the logo's mark and `_headers`. There is no build step and no framework, and the page loads nothing from another host. This README and `check.py` stay outside `public/`, since everything in that folder is public.
+ArthTrace's public website, live at https://arthtrace.pages.dev. The folder `public/` is the whole site: the page `index.html`, the page `404.html` for an address with no page, their fonts, the logo's mark, the link preview `social.jpg`, `robots.txt`, `sitemap.xml` and `_headers`. There is no framework, and no page loads anything from another host. This README and `check.py` stay outside `public/`, since everything in that folder is public.
 
 ## What it shows
 
@@ -34,42 +34,52 @@ python3 -m http.server 8080
 
 Then open http://localhost:8080. Opened straight from the disk, the page shows its words, but the browser keeps the fonts and the logo's points from it.
 
-## Put it online
+## How it is published
 
-Any host of plain files serves `site/public` as it is. Connect the host to this repository on GitHub and give it these settings; each push to `main` then puts the new site online.
+Cloudflare Pages builds the site from this repository on GitHub. Each push to `main` that changes a file under `site/` publishes the new site within a minute; other pushes leave it as it is.
 
-| Setting | Value |
+| Setting in Cloudflare Pages | Value |
 |---|---|
-| Root, output or publish directory | `site/public` |
-| Build command | none |
-| Start page | `index.html` |
+| Project | `arthtrace`, at https://arthtrace.pages.dev |
+| Production branch | `main` |
+| Root directory | `site` |
+| Build command | `python3 check.py` |
+| Build output directory | `public` |
+| Build watch paths | include `site/*` |
 
-Before a push, run `python3 site/check.py`. CI runs it on every push too.
+The build command is the site check: when it fails, the build fails and the last good site stays online. The build log shows what failed. Cloudflare reaches the repository through its Workers and Pages app on GitHub; that app needs access to this repository only.
+
+## The address
+
+The site's address is written in five places: the canonical link and `og:url` in `index.html`, `og:image`, the `Sitemap:` line in `robots.txt`, and the `<loc>` in `sitemap.xml`. When the site moves to a domain of its own, change all five; `check.py` fails until they agree. `social.jpg`, 1200 by 630 pixels, is the picture a link to the site shows on LinkedIn and elsewhere.
 
 ## Security headers
 
-Cloudflare Pages and Netlify read `public/_headers` and send its headers with every file. On another host, set the same headers in its settings; without them the page works as it does on your computer.
+Cloudflare Pages reads `public/_headers` and sends its headers with every file, the 404 page included.
 
-- `Content-Security-Policy`: the page runs only its own script, allowed by the script's SHA-256, and takes styles, fonts and pictures only from the site itself. No other site can show it in a frame, and it sends no forms anywhere.
-- `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`: the usual protections for a page on its own.
+- `Content-Security-Policy`: the pages run only their own script, allowed by the script's SHA-256, and take styles, fonts and pictures only from the site itself. No other site can show them in a frame, and they send no forms anywhere. A script from another host, such as Cloudflare Web Analytics, is blocked until the policy allows it.
+- `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`: the usual protections for a site on its own.
 - `Permissions-Policy`: no camera, microphone, location, payment or USB.
 - `Strict-Transport-Security`: browsers use HTTPS for the site for a year after their first visit.
 
-When the script changes, its SHA-256 changes. `check.py` then fails and prints the new value for `script-src` in `_headers`. A host that applies the old value blocks the changed script, and the page shows only its words.
+When the script changes, its SHA-256 changes. `check.py` then fails and prints the new value for `script-src` in `_headers`, and Cloudflare does not publish until it is set.
 
 ## What check.py checks
 
-1. Every file the page names, in its tags, its styles and its script, is in `public/`.
+1. Every file a page names, in its tags, its styles and its script, is in `public/`.
 2. Nothing is loaded from another host. Links to other sites use https.
-3. Every link to a part of the page has a part with that id.
+3. Every link to a part of a page has a part with that id.
 4. No email address, phone link or name the site does not use (brokers, and other companies' products).
-5. Every font has its licence beside it.
-6. Every file in `public/` is one the page uses, a font's licence or `_headers`.
-7. The content security policy allows exactly the page's own script, keeps `default-src 'none'` and lets no site frame the page.
+5. Every page names its language and has a title.
+6. Every font has its licence beside it.
+7. Every file in `public/` is a page, a file a page uses, a font's licence, `_headers`, `robots.txt` or `sitemap.xml`.
+8. The site's address is the same in all five places.
+9. The content security policy allows exactly the pages' own scripts, keeps `default-src 'none'` and lets no site frame the pages.
 
 ## Changing it
 
 - The words are in `index.html`. A chapter's scene and camera are in `CAMS` in the script, and the scenes themselves in `SCENES`.
-- What the site says follows the company's rules: every claim matches what can be shown, anything not built yet is marked planned, every public figure carries its source, the sample run says its files are made up, the founder is Satyam Mishra, and the page carries no email address or phone number. `check.py` checks the files, the links, the contact details and the names; the rest is for whoever edits the words.
-- Accessibility: the chapters are real text, and the scene and its labels are hidden from screen readers. Pause the motion stops everything that moves on its own; the scenes still change as the page is scrolled. With reduced motion asked for, the scenes stand still and the words never fade. Without WebGL the page shows its words on a still starfield, and without JavaScript it shows its words on black. An automatic check (axe) found nothing at 1440 and 390 pixels wide.
+- `404.html` stands alone: its fonts, logo and links start with `/`, so it works at any address.
+- What the site says follows the company's rules: every claim matches what can be shown, anything not built yet is marked planned, every public figure carries its source, the sample run says its files are made up, the founder is Satyam Mishra, and the site carries no email address or phone number. `check.py` checks the files, the links, the contact details and the names; the rest is for whoever edits the words.
+- Accessibility: the chapters are real text, and the scene and its labels are hidden from screen readers. Pause the motion stops everything that moves on its own; the scenes still change as the page is scrolled. With reduced motion asked for, the scenes stand still and the words never fade. Without WebGL the page shows its words on a still starfield, and without JavaScript it shows its words on black. An automatic check (axe) found nothing on either page at 1440 and 390 pixels wide.
 - Fonts: Instrument Serif for the headlines, Instrument Sans for the text, JetBrains Mono for the labels and Unbounded for the name. None of these files has ₹, so ₹ alone comes from Inter (`rupee-text.woff2`) and IBM Plex Mono (`rupee-mono.woff2`), each file as published. Every font's licence is beside it in `public/fonts/`.
